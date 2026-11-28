@@ -1,0 +1,24 @@
+# macOS & Xcode
+.DS_Store
+.derivedData/
+.derivedData-release/
+build/
+*.ipa
+*.xcarchive
+*.dSYM
+*.dSYM.zip
+xcuserdata/
+*.xcuserstate
+DerivedData/
+
+#Signing & Secrets
+*.p12
+*.cer
+*.mobileprovision
+.env
+.env.*
+
+# Python
+__pycache__/
+*.pyc
+*.pyo

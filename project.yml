@@ -1,0 +1,65 @@
+name: GTA6Radio
+options:
+  bundleIdPrefix: com.leonida
+  deploymentTarget:
+    iOS: "17.0"
+  xcodeVersion: "16.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    SWIFT_STRICT_CONCURRENCY: minimal
+    TARGETED_DEVICE_FAMILY: "1,2"
+    ENABLE_USER_SCRIPT_SANDBOXING: "NO"
+
+targets:
+  GTA6Radio:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: GTA6Radio
+        excludes:
+          - "App/Info.plist"
+          - "Entitlements/GTA6Radio.entitlements"
+          - "Resources/StationLogos"
+          - "Resources/Backdrops"
+          - "Resources/gtavi_data.json"
+          - "Resources/Assets.xcassets"
+          - "CarPlay/CarPlaySceneDelegate.swift"
+      - path: GTA6Radio/Resources/Assets.xcassets
+      - path: GTA6Radio/Resources/gtavi_data.json
+        buildPhase: resources
+      - path: GTA6Radio/Resources/StationLogos
+        type: folder
+        buildPhase: resources
+      - path: GTA6Radio/Resources/Backdrops
+        type: folder
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.leonida.gta6radio
+        PRODUCT_NAME: GTA6Radio
+        INFOPLIST_FILE: GTA6Radio/App/Info.plist
+        CODE_SIGN_ENTITLEMENTS: GTA6Radio/Entitlements/GTA6Radio.entitlements
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        DEVELOPMENT_TEAM: ""
+    dependencies:
+      - sdk: AVFoundation.framework
+      - sdk: MediaPlayer.framework
+      - sdk: UniformTypeIdentifiers.framework
+
+  GTA6RadioTests:
+    type: bundle.unit-test
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: GTA6RadioTests
+    dependencies:
+      - target: GTA6Radio
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.leonida.gta6radio.tests
+        GENERATE_INFOPLIST_FILE: YES

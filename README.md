@@ -1,0 +1,59 @@
+# Vice Radio — 原生 iOS GTA 6 电台播放器
+
+> **by PorkLegoGuy** · 灵感与备用测试音源来自原作者 **ShrikarT** 的开源项目：[gta-radio-player](https://github.com/ShrikarT/gta-radio-player)（[gtamusic.fun](https://gtamusic.fun)）
+
+1:1 还原 **Grand Theft Auto VI** 电台交互体验的原生 SwiftUI + UIKit iOS 应用，收录全部 **23 个官方直播电台** 与 **On Demand 播客点播**，支持自定义 Cloudflare R2 / NAS 远端清单、本地离线缓存、原生灵动岛与锁屏全屏封面播放控制。
+
+---
+
+## 核心特性
+
+1. **双模式 GTA 电台交互（液态玻璃 UI）**
+   - **GTA VI 横向轮播条**：1:1 方形电台台标、底栏 `[L1] ━━▮━━━━ [R1]` 调节滑轨、双层 **`直播电台` ↔ `播客点播`** 切换、切台柔焦 / 播放清晰动态背景，完整适配竖屏与横屏。
+   - **经典 360° 圆形轮盘**：按住拖动选台即时放大、松手回弹、支持真机触觉棘轮震动反馈与 FM 调频电流声。
+   - **24/7 共享电台导演时间轴**：按真实时间确定性编排曲目、`DJ Intro / DJ Outro`、`DJ Into Ads`、广告、台呼与新闻插播，随时切换回来接续直播进度。
+
+2. **原生灵动岛 + 锁屏全屏专辑封面**
+   - 直接接入系统级 **`MPNowPlayingInfoCenter` + `MPRemoteCommandCenter`**（与 Apple 自带音乐一致，无多余实时活动卡片）：
+     - 后台播放时，灵动岛左侧显示电台方形封面、右侧显示系统动态音频图标；
+     - 锁屏卡片轻点封面即可**全屏放大**，按 `⏮ / ⏭` 直接上下切换电台。
+
+3. **自建远端音源（Cloudflare R2 / NAS）+ 备用试用源 + 离线缓存**
+   - **自定义远端源**：默认留空不内置私人链接，可在「电台与音源设置」填入自己的 `manifest.json` 或音频目录链接并点击 **保存**（与备用源二选一互斥，关闭后自动保留链接）。
+   - **单台离线缓存**：支持将任意电台缓存至本地（`Caches/StationCache/<station-id>/`），无网环境照常收听。
+   - **CarPlay 模块预留**：`GTA6Radio/CarPlay/CarPlaySceneDelegate.swift` 已实现完整 CarPlay 界面逻辑；当前工程默认关闭 CarPlay Entitlement 以便用免费个人 Apple ID 直接签名安装，拥有付费开发者证书后只需在 `project.yml` / `Info.plist` / `Entitlements` 中重新开启即可。
+
+---
+
+## 自建 Cloudflare R2 / NAS 音源清单工具
+
+使用 [`scripts/prepare_radio_pack.py`](scripts/prepare_radio_pack.py) 与 [`scripts/upload_to_r2.py`](scripts/upload_to_r2.py) 可将本地 `.ogg` / `.m4a` 电台包转码为轻量 `.m4a`、生成 `manifest.json` 并多线程上传至 Cloudflare R2（S3 API 密钥仅通过环境变量传入，绝不写入仓库）：
+
+```bash
+export R2_ACCOUNT_ID="your-account-id"
+export R2_ACCESS_KEY_ID="your-access-key-id"
+export R2_SECRET_ACCESS_KEY="your-secret-access-key"
+python3 scripts/upload_to_r2.py --pack-dir /path/to/pack --bucket your-bucket
+```
+
+上传完成后在 App 设置页填入你自己的清单地址（例如 `https://your-r2-domain.example.com/manifest.json`）并点击 **保存 → 同步并立即生效** 即可。
+
+---
+
+## 本地编译（Xcode + XcodeGen）
+
+```bash
+brew install xcodegen
+xcodegen generate
+open GTA6Radio.xcodeproj
+```
+
+- 在 **Signing & Capabilities** 选择你自己的个人或开发者 Team，直接运行到真机或模拟器即可。
+
+---
+
+## 致谢与许可
+
+- 本项目以 **MIT License** 开源（见 [`LICENSE`](LICENSE)）。
+- 感谢原作者 **ShrikarT** 开源的 [`ShrikarT/gta-radio-player`](https://github.com/ShrikarT/gta-radio-player)（[`https://gtamusic.fun`](https://gtamusic.fun)）提供本项目灵感、电台元数据、台标及默认备用测试源（见 [`CREDITS.md`](CREDITS.md)）。
+- 所有 Grand Theft Auto VI 相关商标与电台素材版权归 Rockstar Games 及其权利人所有；本仓库不包含任何受版权保护的游戏音频文件。

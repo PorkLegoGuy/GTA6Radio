@@ -1,0 +1,656 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		00D5746AAFE5023FEE4E5B0A /* PhoneSceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 97A2F5A652442ADAE329B18E /* PhoneSceneDelegate.swift */; };
+		0551122AA24BE16CABF2D620 /* SlowMoBackdropView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 58801F5EC742F43A182D12B3 /* SlowMoBackdropView.swift */; };
+		0BDD47CF738E6E28022437C5 /* RadioStation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 60898E448A9E2821ACFEC66F /* RadioStation.swift */; };
+		17C05482BD7727F66CF8AF3A /* CarPlayArtworkRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5FABF4FB425D2FF581B6935 /* CarPlayArtworkRenderer.swift */; };
+		2622E95BCCDBC1B79B041CFF /* RadioAudioController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3FC7EC48A26C2C8EEB2E3CA0 /* RadioAudioController.swift */; };
+		2D590FD8FCD6709B7ADB171F /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B089453A3AE87C2C0CD6D220 /* Assets.xcassets */; };
+		2E4C42EE3CE5A9A8DFCFCE8C /* AudioManifest.swift in Sources */ = {isa = PBXBuildFile; fileRef = A89CA0EFCEAB168D4955FB3F /* AudioManifest.swift */; };
+		314DB4843C61383F38A0E0CE /* MainRadioView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA3C129DC28C49D7DFEE34EB /* MainRadioView.swift */; };
+		3B4CD0AA9A6DA17F85D44CCC /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4AB1DE8A2BCA56C6165D669E /* AppDelegate.swift */; };
+		3C41290EF04976C9CADEF3FD /* LibrarySettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D28C652FDB167679C6F9DD5D /* LibrarySettingsView.swift */; };
+		4963649F56E6AF54D7A64953 /* StationEmblemView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDFF9A903E240D94448E487F /* StationEmblemView.swift */; };
+		496CB3D9536AFC46153AB0D4 /* AppLocalization.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9DE1B24AEDF045CB17B2564 /* AppLocalization.swift */; };
+		5DE7B86D4719A95D8411A8DE /* StaticNoiseGenerator.swift in Sources */ = {isa = PBXBuildFile; fileRef = F37BAB5C1AD1DBD69ED2B5F4 /* StaticNoiseGenerator.swift */; };
+		663A901B2E4926FA984ED69F /* ClassicRadioWheelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7991A3D5F8178FDF4B0C44E8 /* ClassicRadioWheelView.swift */; };
+		664317BB53DE7DD3A2111FDE /* StationLogos in Resources */ = {isa = PBXBuildFile; fileRef = DC951256F7D40BB98B74345C /* StationLogos */; };
+		6F02CEF0FD2D7540146FBC23 /* SignalWaveformView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0BEB0392C22EC02A756AA212 /* SignalWaveformView.swift */; };
+		75F9ACD6FB396DB4574165FD /* UniformTypeIdentifiers.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 05CF59B3733511E50F1F75D4 /* UniformTypeIdentifiers.framework */; };
+		77E872ED212E2A8B18D7931B /* RadioLibraryManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2774E1BC9E25B86BD2F6D2DB /* RadioLibraryManager.swift */; };
+		851C6B55BFCC8108A03F0ABD /* BroadcastTimelineEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = F69A3E8D5A3D3388B690979E /* BroadcastTimelineEngine.swift */; };
+		8FC333E7EA76548CCF164DB2 /* AVFoundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = DA08864D2560D6427F9DC9E9 /* AVFoundation.framework */; };
+		9D887AFB3752E67E2B3850AE /* LeonidaTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E6B7ED197784C0926B912D7 /* LeonidaTheme.swift */; };
+		A219470FD5B5DC4725E2652B /* ProceduralDemoSynth.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2543BC032F75ECE8B3F5B293 /* ProceduralDemoSynth.swift */; };
+		AA87C5386A4F84EB508F31C0 /* LiquidGlass.swift in Sources */ = {isa = PBXBuildFile; fileRef = 544FDFF8629718278CEA8689 /* LiquidGlass.swift */; };
+		B8046D297313B72B99551FAA /* gtavi_data.json in Resources */ = {isa = PBXBuildFile; fileRef = 2DDF0A03CEA12733EF96C5B4 /* gtavi_data.json */; };
+		B9136A52C947E2DBC88486BC /* OnDemandView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3069674DE1AB0CAD67986CA2 /* OnDemandView.swift */; };
+		BDAE9C972F85C5CF8299AE64 /* GTA6RadioCarouselView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9EADF6878F1112826F8CB23 /* GTA6RadioCarouselView.swift */; };
+		BE2E922C8234FE2D30FB8C4A /* BroadcastTimelineEngineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 19F6736B394E29ECB77C27F1 /* BroadcastTimelineEngineTests.swift */; };
+		C351CC76462A6379C4839492 /* Backdrops in Resources */ = {isa = PBXBuildFile; fileRef = 62A81A295590DF20C0FF6E10 /* Backdrops */; };
+		CCF79A9019C60C6904172A0A /* MediaPlayer.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 4A0987327A109D6251D55B4A /* MediaPlayer.framework */; };
+		CE27069F95A5FFBD08F517D2 /* RadioCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85F5CAFFD530CFA1CAC78DE3 /* RadioCatalog.swift */; };
+		D57ADEBE88E59F696FD7DA5E /* HapticManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = CCE02CE3D8795B21E4A639C5 /* HapticManager.swift */; };
+		EF7EF38D50D6E05D0A88123F /* RadioDisplayMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = 54FEDE150D608532B5BF79CE /* RadioDisplayMode.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		B1E4EC2352FB0CD63B73E83E /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 0EF0DC2F28B0480E0651B182 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 2D386CE0592A2D32F5B72ECE;
+			remoteInfo = GTA6Radio;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		05CF59B3733511E50F1F75D4 /* UniformTypeIdentifiers.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = UniformTypeIdentifiers.framework; path = System/Library/Frameworks/UniformTypeIdentifiers.framework; sourceTree = SDKROOT; };
+		0BEB0392C22EC02A756AA212 /* SignalWaveformView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SignalWaveformView.swift; sourceTree = "<group>"; };
+		19F6736B394E29ECB77C27F1 /* BroadcastTimelineEngineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BroadcastTimelineEngineTests.swift; sourceTree = "<group>"; };
+		1D478ECC3F7862B26EEE66FF /* GTA6RadioTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = GTA6RadioTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		1E6B7ED197784C0926B912D7 /* LeonidaTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LeonidaTheme.swift; sourceTree = "<group>"; };
+		2543BC032F75ECE8B3F5B293 /* ProceduralDemoSynth.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProceduralDemoSynth.swift; sourceTree = "<group>"; };
+		2774E1BC9E25B86BD2F6D2DB /* RadioLibraryManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RadioLibraryManager.swift; sourceTree = "<group>"; };
+		2DDF0A03CEA12733EF96C5B4 /* gtavi_data.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = gtavi_data.json; sourceTree = "<group>"; };
+		3069674DE1AB0CAD67986CA2 /* OnDemandView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnDemandView.swift; sourceTree = "<group>"; };
+		3FC7EC48A26C2C8EEB2E3CA0 /* RadioAudioController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RadioAudioController.swift; sourceTree = "<group>"; };
+		4A0987327A109D6251D55B4A /* MediaPlayer.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = MediaPlayer.framework; path = System/Library/Frameworks/MediaPlayer.framework; sourceTree = SDKROOT; };
+		4AB1DE8A2BCA56C6165D669E /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
+		544FDFF8629718278CEA8689 /* LiquidGlass.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiquidGlass.swift; sourceTree = "<group>"; };
+		54FEDE150D608532B5BF79CE /* RadioDisplayMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RadioDisplayMode.swift; sourceTree = "<group>"; };
+		58801F5EC742F43A182D12B3 /* SlowMoBackdropView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SlowMoBackdropView.swift; sourceTree = "<group>"; };
+		60898E448A9E2821ACFEC66F /* RadioStation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RadioStation.swift; sourceTree = "<group>"; };
+		62A81A295590DF20C0FF6E10 /* Backdrops */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Backdrops; path = GTA6Radio/Resources/Backdrops; sourceTree = SOURCE_ROOT; };
+		6D437FF021A5C3CFCF619E94 /* GTA6Radio.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = GTA6Radio.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		7991A3D5F8178FDF4B0C44E8 /* ClassicRadioWheelView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClassicRadioWheelView.swift; sourceTree = "<group>"; };
+		85F5CAFFD530CFA1CAC78DE3 /* RadioCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RadioCatalog.swift; sourceTree = "<group>"; };
+		97A2F5A652442ADAE329B18E /* PhoneSceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneSceneDelegate.swift; sourceTree = "<group>"; };
+		A89CA0EFCEAB168D4955FB3F /* AudioManifest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioManifest.swift; sourceTree = "<group>"; };
+		A9EADF6878F1112826F8CB23 /* GTA6RadioCarouselView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GTA6RadioCarouselView.swift; sourceTree = "<group>"; };
+		B089453A3AE87C2C0CD6D220 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		B9DE1B24AEDF045CB17B2564 /* AppLocalization.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLocalization.swift; sourceTree = "<group>"; };
+		CCE02CE3D8795B21E4A639C5 /* HapticManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HapticManager.swift; sourceTree = "<group>"; };
+		D28C652FDB167679C6F9DD5D /* LibrarySettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibrarySettingsView.swift; sourceTree = "<group>"; };
+		D5FABF4FB425D2FF581B6935 /* CarPlayArtworkRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CarPlayArtworkRenderer.swift; sourceTree = "<group>"; };
+		DA08864D2560D6427F9DC9E9 /* AVFoundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AVFoundation.framework; path = System/Library/Frameworks/AVFoundation.framework; sourceTree = SDKROOT; };
+		DA3C129DC28C49D7DFEE34EB /* MainRadioView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainRadioView.swift; sourceTree = "<group>"; };
+		DC951256F7D40BB98B74345C /* StationLogos */ = {isa = PBXFileReference; lastKnownFileType = folder; name = StationLogos; path = GTA6Radio/Resources/StationLogos; sourceTree = SOURCE_ROOT; };
+		DDFF9A903E240D94448E487F /* StationEmblemView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StationEmblemView.swift; sourceTree = "<group>"; };
+		F37BAB5C1AD1DBD69ED2B5F4 /* StaticNoiseGenerator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StaticNoiseGenerator.swift; sourceTree = "<group>"; };
+		F69A3E8D5A3D3388B690979E /* BroadcastTimelineEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BroadcastTimelineEngine.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		07D1C7C5F282515969C0FBDF /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				8FC333E7EA76548CCF164DB2 /* AVFoundation.framework in Frameworks */,
+				CCF79A9019C60C6904172A0A /* MediaPlayer.framework in Frameworks */,
+				75F9ACD6FB396DB4574165FD /* UniformTypeIdentifiers.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		07938EF4D5FF85537ABB653E /* GTA6RadioTests */ = {
+			isa = PBXGroup;
+			children = (
+				19F6736B394E29ECB77C27F1 /* BroadcastTimelineEngineTests.swift */,
+			);
+			path = GTA6RadioTests;
+			sourceTree = "<group>";
+		};
+		0C4EC587C2CDA536168B5726 /* Theme */ = {
+			isa = PBXGroup;
+			children = (
+				1E6B7ED197784C0926B912D7 /* LeonidaTheme.swift */,
+				544FDFF8629718278CEA8689 /* LiquidGlass.swift */,
+			);
+			path = Theme;
+			sourceTree = "<group>";
+		};
+		107FA35A747081893136ACE5 /* GTA6Carousel */ = {
+			isa = PBXGroup;
+			children = (
+				A9EADF6878F1112826F8CB23 /* GTA6RadioCarouselView.swift */,
+			);
+			path = GTA6Carousel;
+			sourceTree = "<group>";
+		};
+		16ACBE4DE877B0ACC83A0F30 /* CarPlay */ = {
+			isa = PBXGroup;
+			children = (
+				D5FABF4FB425D2FF581B6935 /* CarPlayArtworkRenderer.swift */,
+			);
+			path = CarPlay;
+			sourceTree = "<group>";
+		};
+		26B51745619661743BA42935 /* ClassicWheel */ = {
+			isa = PBXGroup;
+			children = (
+				7991A3D5F8178FDF4B0C44E8 /* ClassicRadioWheelView.swift */,
+			);
+			path = ClassicWheel;
+			sourceTree = "<group>";
+		};
+		2AD288A77443780780F7EEE4 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				DA08864D2560D6427F9DC9E9 /* AVFoundation.framework */,
+				4A0987327A109D6251D55B4A /* MediaPlayer.framework */,
+				05CF59B3733511E50F1F75D4 /* UniformTypeIdentifiers.framework */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		70D31B60FCE81E4FBDE709CE /* OnDemand */ = {
+			isa = PBXGroup;
+			children = (
+				3069674DE1AB0CAD67986CA2 /* OnDemandView.swift */,
+			);
+			path = OnDemand;
+			sourceTree = "<group>";
+		};
+		70E2AB40BF8E8CA35F914C7F /* App */ = {
+			isa = PBXGroup;
+			children = (
+				4AB1DE8A2BCA56C6165D669E /* AppDelegate.swift */,
+				97A2F5A652442ADAE329B18E /* PhoneSceneDelegate.swift */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		822D1F8991FEEA0038A5EF07 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				B089453A3AE87C2C0CD6D220 /* Assets.xcassets */,
+				62A81A295590DF20C0FF6E10 /* Backdrops */,
+				2DDF0A03CEA12733EF96C5B4 /* gtavi_data.json */,
+				DC951256F7D40BB98B74345C /* StationLogos */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		82BBDCDCBF2C6D5B151833F8 /* Library */ = {
+			isa = PBXGroup;
+			children = (
+				D28C652FDB167679C6F9DD5D /* LibrarySettingsView.swift */,
+			);
+			path = Library;
+			sourceTree = "<group>";
+		};
+		8A8F686976641FB1FA4EE779 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				6D437FF021A5C3CFCF619E94 /* GTA6Radio.app */,
+				1D478ECC3F7862B26EEE66FF /* GTA6RadioTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		A5A558A68BA4DA4E24313AD2 /* Shared */ = {
+			isa = PBXGroup;
+			children = (
+				B9DE1B24AEDF045CB17B2564 /* AppLocalization.swift */,
+			);
+			path = Shared;
+			sourceTree = "<group>";
+		};
+		C6ADA95BB484C3E6E02E606E = {
+			isa = PBXGroup;
+			children = (
+				FD6F764E13560B6A083052F8 /* GTA6Radio */,
+				07938EF4D5FF85537ABB653E /* GTA6RadioTests */,
+				2AD288A77443780780F7EEE4 /* Frameworks */,
+				8A8F686976641FB1FA4EE779 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		C95B2D2FC4B09D080411C479 /* Audio */ = {
+			isa = PBXGroup;
+			children = (
+				F69A3E8D5A3D3388B690979E /* BroadcastTimelineEngine.swift */,
+				CCE02CE3D8795B21E4A639C5 /* HapticManager.swift */,
+				2543BC032F75ECE8B3F5B293 /* ProceduralDemoSynth.swift */,
+				3FC7EC48A26C2C8EEB2E3CA0 /* RadioAudioController.swift */,
+				2774E1BC9E25B86BD2F6D2DB /* RadioLibraryManager.swift */,
+				F37BAB5C1AD1DBD69ED2B5F4 /* StaticNoiseGenerator.swift */,
+			);
+			path = Audio;
+			sourceTree = "<group>";
+		};
+		CAC7E2938970E5B8F8624D06 /* Models */ = {
+			isa = PBXGroup;
+			children = (
+				A89CA0EFCEAB168D4955FB3F /* AudioManifest.swift */,
+				85F5CAFFD530CFA1CAC78DE3 /* RadioCatalog.swift */,
+				54FEDE150D608532B5BF79CE /* RadioDisplayMode.swift */,
+				60898E448A9E2821ACFEC66F /* RadioStation.swift */,
+			);
+			path = Models;
+			sourceTree = "<group>";
+		};
+		D5C8F28EAD41F508E714FD04 /* UI */ = {
+			isa = PBXGroup;
+			children = (
+				DA3C129DC28C49D7DFEE34EB /* MainRadioView.swift */,
+				26B51745619661743BA42935 /* ClassicWheel */,
+				FB4E4BDF375E7E23D9D42881 /* Components */,
+				107FA35A747081893136ACE5 /* GTA6Carousel */,
+				82BBDCDCBF2C6D5B151833F8 /* Library */,
+				70D31B60FCE81E4FBDE709CE /* OnDemand */,
+				0C4EC587C2CDA536168B5726 /* Theme */,
+			);
+			path = UI;
+			sourceTree = "<group>";
+		};
+		FB4E4BDF375E7E23D9D42881 /* Components */ = {
+			isa = PBXGroup;
+			children = (
+				0BEB0392C22EC02A756AA212 /* SignalWaveformView.swift */,
+				58801F5EC742F43A182D12B3 /* SlowMoBackdropView.swift */,
+				DDFF9A903E240D94448E487F /* StationEmblemView.swift */,
+			);
+			path = Components;
+			sourceTree = "<group>";
+		};
+		FD6F764E13560B6A083052F8 /* GTA6Radio */ = {
+			isa = PBXGroup;
+			children = (
+				70E2AB40BF8E8CA35F914C7F /* App */,
+				C95B2D2FC4B09D080411C479 /* Audio */,
+				16ACBE4DE877B0ACC83A0F30 /* CarPlay */,
+				CAC7E2938970E5B8F8624D06 /* Models */,
+				822D1F8991FEEA0038A5EF07 /* Resources */,
+				A5A558A68BA4DA4E24313AD2 /* Shared */,
+				D5C8F28EAD41F508E714FD04 /* UI */,
+			);
+			path = GTA6Radio;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		2D386CE0592A2D32F5B72ECE /* GTA6Radio */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 4BC08E4AC7F19E7C283887F5 /* Build configuration list for PBXNativeTarget "GTA6Radio" */;
+			buildPhases = (
+				D46D5BFED4B4D91BD4E4BBC3 /* Sources */,
+				0100A42F02C00BE067E03FEC /* Resources */,
+				07D1C7C5F282515969C0FBDF /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = GTA6Radio;
+			packageProductDependencies = (
+			);
+			productName = GTA6Radio;
+			productReference = 6D437FF021A5C3CFCF619E94 /* GTA6Radio.app */;
+			productType = "com.apple.product-type.application";
+		};
+		A2E93E7BE2C3C16F4AD7493B /* GTA6RadioTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A24E7017C8680D74160B456F /* Build configuration list for PBXNativeTarget "GTA6RadioTests" */;
+			buildPhases = (
+				8CD9CB0C79F722A1A513EBFE /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				DD2544BAC729FE57C949EC64 /* PBXTargetDependency */,
+			);
+			name = GTA6RadioTests;
+			packageProductDependencies = (
+			);
+			productName = GTA6RadioTests;
+			productReference = 1D478ECC3F7862B26EEE66FF /* GTA6RadioTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		0EF0DC2F28B0480E0651B182 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					2D386CE0592A2D32F5B72ECE = {
+						DevelopmentTeam = "";
+					};
+				};
+			};
+			buildConfigurationList = BC24741A82B6F5CBF6B0980B /* Build configuration list for PBXProject "GTA6Radio" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = C6ADA95BB484C3E6E02E606E;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 8A8F686976641FB1FA4EE779 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				2D386CE0592A2D32F5B72ECE /* GTA6Radio */,
+				A2E93E7BE2C3C16F4AD7493B /* GTA6RadioTests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		0100A42F02C00BE067E03FEC /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				2D590FD8FCD6709B7ADB171F /* Assets.xcassets in Resources */,
+				C351CC76462A6379C4839492 /* Backdrops in Resources */,
+				664317BB53DE7DD3A2111FDE /* StationLogos in Resources */,
+				B8046D297313B72B99551FAA /* gtavi_data.json in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		8CD9CB0C79F722A1A513EBFE /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				BE2E922C8234FE2D30FB8C4A /* BroadcastTimelineEngineTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D46D5BFED4B4D91BD4E4BBC3 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				3B4CD0AA9A6DA17F85D44CCC /* AppDelegate.swift in Sources */,
+				496CB3D9536AFC46153AB0D4 /* AppLocalization.swift in Sources */,
+				2E4C42EE3CE5A9A8DFCFCE8C /* AudioManifest.swift in Sources */,
+				851C6B55BFCC8108A03F0ABD /* BroadcastTimelineEngine.swift in Sources */,
+				17C05482BD7727F66CF8AF3A /* CarPlayArtworkRenderer.swift in Sources */,
+				663A901B2E4926FA984ED69F /* ClassicRadioWheelView.swift in Sources */,
+				BDAE9C972F85C5CF8299AE64 /* GTA6RadioCarouselView.swift in Sources */,
+				D57ADEBE88E59F696FD7DA5E /* HapticManager.swift in Sources */,
+				9D887AFB3752E67E2B3850AE /* LeonidaTheme.swift in Sources */,
+				3C41290EF04976C9CADEF3FD /* LibrarySettingsView.swift in Sources */,
+				AA87C5386A4F84EB508F31C0 /* LiquidGlass.swift in Sources */,
+				314DB4843C61383F38A0E0CE /* MainRadioView.swift in Sources */,
+				B9136A52C947E2DBC88486BC /* OnDemandView.swift in Sources */,
+				00D5746AAFE5023FEE4E5B0A /* PhoneSceneDelegate.swift in Sources */,
+				A219470FD5B5DC4725E2652B /* ProceduralDemoSynth.swift in Sources */,
+				2622E95BCCDBC1B79B041CFF /* RadioAudioController.swift in Sources */,
+				CE27069F95A5FFBD08F517D2 /* RadioCatalog.swift in Sources */,
+				EF7EF38D50D6E05D0A88123F /* RadioDisplayMode.swift in Sources */,
+				77E872ED212E2A8B18D7931B /* RadioLibraryManager.swift in Sources */,
+				0BDD47CF738E6E28022437C5 /* RadioStation.swift in Sources */,
+				6F02CEF0FD2D7540146FBC23 /* SignalWaveformView.swift in Sources */,
+				0551122AA24BE16CABF2D620 /* SlowMoBackdropView.swift in Sources */,
+				5DE7B86D4719A95D8411A8DE /* StaticNoiseGenerator.swift in Sources */,
+				4963649F56E6AF54D7A64953 /* StationEmblemView.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		DD2544BAC729FE57C949EC64 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 2D386CE0592A2D32F5B72ECE /* GTA6Radio */;
+			targetProxy = B1E4EC2352FB0CD63B73E83E /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		1764D77ED601765552FD16C7 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = GTA6Radio/Entitlements/GTA6Radio.entitlements;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				DEVELOPMENT_TEAM = "";
+				INFOPLIST_FILE = GTA6Radio/App/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.leonida.gta6radio;
+				PRODUCT_NAME = GTA6Radio;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		7E4C3F75489CF1FFDE887631 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.leonida.gta6radio.tests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/GTA6Radio.app/GTA6Radio";
+			};
+			name = Release;
+		};
+		830AC43D7734080E254F035D /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_STRICT_CONCURRENCY = minimal;
+				SWIFT_VERSION = 5.9;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		844EBD8C5564400C4CC17050 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = GTA6Radio/Entitlements/GTA6Radio.entitlements;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				DEVELOPMENT_TEAM = "";
+				INFOPLIST_FILE = GTA6Radio/App/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.leonida.gta6radio;
+				PRODUCT_NAME = GTA6Radio;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		9E3455292FCA48E03D322657 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.leonida.gta6radio.tests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/GTA6Radio.app/GTA6Radio";
+			};
+			name = Debug;
+		};
+		F4A1895EB62767AC6CB04BFE /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_STRICT_CONCURRENCY = minimal;
+				SWIFT_VERSION = 5.9;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		4BC08E4AC7F19E7C283887F5 /* Build configuration list for PBXNativeTarget "GTA6Radio" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				844EBD8C5564400C4CC17050 /* Debug */,
+				1764D77ED601765552FD16C7 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		A24E7017C8680D74160B456F /* Build configuration list for PBXNativeTarget "GTA6RadioTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				9E3455292FCA48E03D322657 /* Debug */,
+				7E4C3F75489CF1FFDE887631 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		BC24741A82B6F5CBF6B0980B /* Build configuration list for PBXProject "GTA6Radio" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				830AC43D7734080E254F035D /* Debug */,
+				F4A1895EB62767AC6CB04BFE /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 0EF0DC2F28B0480E0651B182 /* Project object */;
+}
