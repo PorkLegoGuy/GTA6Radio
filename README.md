@@ -6,6 +6,8 @@
 ![Powered by Gemini](https://img.shields.io/badge/Model-Gemini-8E75B2?logo=googlegemini&logoColor=white)
 ![License: MIT](https://img.shields.io/badge/License-MIT-green)
 
+**语言 / Language:** **简体中文** | [English](README.en.md)
+
 > **by PorkLegoGuy** · 使用 **Google Antigravity（Gemini）** 协同开发 · 灵感与备用测试音源来自原作者 **ShrikarT** 的开源项目：[gta-radio-player](https://github.com/ShrikarT/gta-radio-player)（[gtamusic.fun](https://gtamusic.fun)）
 
 1:1 还原 **Grand Theft Auto VI** 电台交互体验的原生 SwiftUI + UIKit iOS 应用，收录全部 **23 个官方直播电台** 与 **On Demand 播客点播**，支持自定义 Cloudflare R2 / NAS 远端清单、本地离线缓存、原生灵动岛与锁屏全屏封面播放控制。
