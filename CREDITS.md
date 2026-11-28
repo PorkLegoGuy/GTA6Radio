@@ -1,6 +1,6 @@
 # Credits & Attribution
 
-- **Vice Radio (Native iOS App)** — built by **PorkLegoGuy** (MIT License)  
+- **Vice Radio (Native iOS App)** — by **PorkLegoGuy**, built with **Google Antigravity (Gemini)** (MIT License)  
   GitHub: https://github.com/PorkLegoGuy/GTA6Radio
 
 ## Original Inspiration & Backup Test Source

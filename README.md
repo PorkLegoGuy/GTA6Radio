@@ -1,6 +1,12 @@
 # Vice Radio — 原生 iOS GTA 6 电台播放器
 
-> **by PorkLegoGuy** · 灵感与备用测试音源来自原作者 **ShrikarT** 的开源项目：[gta-radio-player](https://github.com/ShrikarT/gta-radio-player)（[gtamusic.fun](https://gtamusic.fun)）
+![iOS 17+](https://img.shields.io/badge/iOS-17.0%2B-000000?logo=apple)
+![SwiftUI](https://img.shields.io/badge/SwiftUI-Native-F05138?logo=swift&logoColor=white)
+![Built with Antigravity](https://img.shields.io/badge/Built%20with-Google%20Antigravity-4285F4?logo=google&logoColor=white)
+![Powered by Gemini](https://img.shields.io/badge/Model-Gemini-8E75B2?logo=googlegemini&logoColor=white)
+![License: MIT](https://img.shields.io/badge/License-MIT-green)
+
+> **by PorkLegoGuy** · 使用 **Google Antigravity（Gemini）** 协同开发 · 灵感与备用测试音源来自原作者 **ShrikarT** 的开源项目：[gta-radio-player](https://github.com/ShrikarT/gta-radio-player)（[gtamusic.fun](https://gtamusic.fun)）
 
 1:1 还原 **Grand Theft Auto VI** 电台交互体验的原生 SwiftUI + UIKit iOS 应用，收录全部 **23 个官方直播电台** 与 **On Demand 播客点播**，支持自定义 Cloudflare R2 / NAS 远端清单、本地离线缓存、原生灵动岛与锁屏全屏封面播放控制。
 
@@ -52,8 +58,8 @@ open GTA6Radio.xcodeproj
 
 ---
 
-## 致谢与许可
+## 开发工具与致谢
 
-- 本项目以 **MIT License** 开源（见 [`LICENSE`](LICENSE)）。
-- 感谢原作者 **ShrikarT** 开源的 [`ShrikarT/gta-radio-player`](https://github.com/ShrikarT/gta-radio-player)（[`https://gtamusic.fun`](https://gtamusic.fun)）提供本项目灵感、电台元数据、台标及默认备用测试源（见 [`CREDITS.md`](CREDITS.md)）。
-- 所有 Grand Theft Auto VI 相关商标与电台素材版权归 Rockstar Games 及其权利人所有；本仓库不包含任何受版权保护的游戏音频文件。
+- **作者 & 协同开发**：由 **PorkLegoGuy** 使用 **Google Antigravity（Gemini）** + **Xcode / XcodeGen / SwiftUI** 协同构建，采用 **MIT License** 开源（见 [`LICENSE`](LICENSE)）。
+- **原作者致谢**：感谢 **ShrikarT** 开源的 [`ShrikarT/gta-radio-player`](https://github.com/ShrikarT/gta-radio-player)（[`https://gtamusic.fun`](https://gtamusic.fun)）提供本项目灵感、电台元数据、台标及默认备用测试源（见 [`CREDITS.md`](CREDITS.md)）。
+- **版权声明**：所有 Grand Theft Auto VI 相关商标与电台素材版权归 Rockstar Games 及其权利人所有；本仓库不包含任何受版权保护的游戏音频文件。
