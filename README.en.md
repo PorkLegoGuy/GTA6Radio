@@ -14,6 +14,16 @@ A native SwiftUI + UIKit iOS radio player faithfully recreating the **Grand Thef
 
 ---
 
+## Screenshots
+
+<p align="center">
+  <img src="docs/screenshots/portrait-carousel.jpg" alt="GTA VI Horizontal Carousel (V-ROCK)" width="270" />
+  <img src="docs/screenshots/portrait-wheel.jpg" alt="Classic 360° Radio Wheel (FLASH FM)" width="270" />
+  <img src="docs/screenshots/portrait-station2.jpg" alt="HD Character Backdrop & Cache (KALEIDOSCOPE FM)" width="270" />
+</p>
+
+---
+
 ## Key Features
 
 1. **Dual-Mode GTA Radio Experience (Liquid Glass UI)**

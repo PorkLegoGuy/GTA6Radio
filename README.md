@@ -14,6 +14,16 @@
 
 ---
 
+## 界面预览
+
+<p align="center">
+  <img src="docs/screenshots/portrait-carousel.jpg" alt="GTA VI 横向轮播条（V-ROCK）" width="270" />
+  <img src="docs/screenshots/portrait-wheel.jpg" alt="经典 360° 圆形轮盘（FLASH FM）" width="270" />
+  <img src="docs/screenshots/portrait-station2.jpg" alt="高清人物背景与离线缓存（KALEIDOSCOPE FM）" width="270" />
+</p>
+
+---
+
 ## 核心特性
 
 1. **双模式 GTA 电台交互（液态玻璃 UI）**
