@@ -17,18 +17,18 @@ A native SwiftUI + UIKit iOS radio player faithfully recreating the **Grand Thef
 ## Key Features
 
 1. **Dual-Mode GTA Radio Experience (Liquid Glass UI)**
-   - **GTA VI Horizontal Carousel**: 1:1 square station logos, bottom `[L1] ━━▮━━━━ [R1]` scrubber bar, dual-tier **`Live Radio` ↔ `On Demand`** toggle, subtle motion blur while tuning and crisp HD backdrops during playback, fully adaptive across Portrait and Landscape.
-   - **Classic 360° Radio Wheel**: Hold and drag to zoom-select any station, spring-back animation on release, native haptic detent feedback, and synthesized FM static tuning bursts.
-   - **24/7 Shared Broadcast Director**: Deterministic Unix-clock timeline scheduling tracks, matching `DJ Intro` / `DJ Outro` clips, `DJ Into Ads`, commercials, station idents, and news segments so stations stay live in the background.
+   - **GTA VI Horizontal Carousel**: 1:1 square station logos, bottom `[L1] ━━▮━━━━ [R1]` scrubber bar, dual-tier **`Live Radio` ↔ `On Demand`** toggle, **28 official GTA VI character, protagonist & key-art backdrops** (Portrait & Landscape), continuous FM tuning static with synchronized blur until playback begins (with automatic **30s timeout fallback** to built-in demo audio).
+   - **Classic 360° Radio Wheel**: Hold and drag to zoom-select any station, spring-back animation on release, native haptic detent feedback, and continuous analog FM static tuning bursts.
+   - **1:1 Dual-Deck DJ Voice-Over Mixing & 24/7 Director**: Real dual-`AVPlayer` crossfade engine that ducks music and layers `DJ Outro` / `Ident` over a song's ending, and sneaks the next song in underneath `DJ Intro` ("hitting the post") before swelling back to full volume.
 
 2. **Native Dynamic Island + Lock Screen Full-Screen Cover Art**
    - Built directly on **`MPNowPlayingInfoCenter` + `MPRemoteCommandCenter`** (matching Apple Music natively without extra Live Activity cards):
      - Compact Dynamic Island displays square station/episode artwork on the left and live system audio indicators on the right;
      - Tap the artwork on the Lock Screen to expand **full-screen cover art**, and press `⏮ / ⏭` to switch radio stations up or down.
 
-3. **Custom Remote Manifest (Cloudflare R2 / NAS) + Backup Source + Offline Cache**
+3. **Auto Offline Caching (v1.0.1) + Custom R2/NAS + Backup Source**
+   - **Auto-Cache Listened Stations**: Listened stations are automatically cached in the background (`Caches/StationCache/<station-id>/`, active + upcoming clips first, per-clip hybrid merge, LRU storage limit) for instant startup on weak cellular or offline.
    - **Custom Remote Source**: Left blank by default with no prefilled private URLs; enter your own `manifest.json` or audio base URL in **Stations & Sources** and tap **Save** (mutually exclusive with the backup source while preserving your saved URL).
-   - **Per-Station Offline Caching**: Cache any station locally (`Caches/StationCache/<station-id>/`) for uninterrupted offline listening.
    - **CarPlay Module Ready**: Full CarPlay templates exist in [`GTA6Radio/CarPlay/CarPlaySceneDelegate.swift`](GTA6Radio/CarPlay/CarPlaySceneDelegate.swift); CarPlay entitlements are disabled by default so you can sideload and sign with a free personal Apple ID, and can be re-enabled anytime with a paid Apple Developer account.
 
 ---

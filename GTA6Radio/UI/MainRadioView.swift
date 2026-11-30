@@ -48,6 +48,7 @@ struct MainRadioView: View {
                 accentHex: controller.currentStation.accentHex,
                 secondaryHex: controller.currentStation.secondaryHex,
                 isScrubbing: controller.isScrubbingSelector,
+                isBuffering: controller.isBuffering,
                 showSlideshow: controller.showBackdropSlideshow,
                 switchTrigger: controller.staticFlashCounter
             )

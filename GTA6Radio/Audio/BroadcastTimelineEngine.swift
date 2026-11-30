@@ -8,6 +8,40 @@ struct ResolvedBroadcastSegment: Sendable {
     let offsetInSegment: TimeInterval
     let segmentDuration: TimeInterval
     let isContinuousRecording: Bool
+    let scheduleIndex: Int?
+
+    init(
+        clip: AudioClip?,
+        title: String,
+        artist: String,
+        kind: BroadcastSegmentKind,
+        offsetInSegment: TimeInterval,
+        segmentDuration: TimeInterval,
+        isContinuousRecording: Bool,
+        scheduleIndex: Int? = nil
+    ) {
+        self.clip = clip
+        self.title = title
+        self.artist = artist
+        self.kind = kind
+        self.offsetInSegment = offsetInSegment
+        self.segmentDuration = segmentDuration
+        self.isContinuousRecording = isContinuousRecording
+        self.scheduleIndex = scheduleIndex
+    }
+}
+
+struct RadioMixCue: Equatable, Sendable {
+    enum Style: Equatable, Sendable {
+        case songIntoDJVoiceOver
+        case djIntroIntoSong
+        case musicCrossfade
+    }
+
+    let style: Style
+    let triggerBeforeEndSeconds: TimeInterval
+    let duckVolume: Float
+    let fadeDuration: TimeInterval
 }
 
 enum BroadcastTimelineEngine {
@@ -120,7 +154,8 @@ enum BroadcastTimelineEngine {
                         kind: clip.kind,
                         offsetInSegment: max(0.0, cursor - segStart),
                         segmentDuration: dur,
-                        isContinuousRecording: false
+                        isContinuousRecording: false,
+                        scheduleIndex: idx
                     )
                 }
             }
@@ -192,8 +227,107 @@ enum BroadcastTimelineEngine {
             kind: clip.kind,
             offsetInSegment: 0,
             segmentDuration: max(1.0, clip.duration),
-            isContinuousRecording: false
+            isContinuousRecording: false,
+            scheduleIndex: nextIdx
         )
+    }
+
+    /// Resolves a deterministic segment at an explicit schedule index (wrapping cleanly around the broadcast loop).
+    static func segment(
+        for station: RadioStation,
+        library: StationAudioLibrary?,
+        cadence: DJCadence,
+        atIndex index: Int
+    ) -> ResolvedBroadcastSegment? {
+        guard !station.isRadioOff, let library, !library.isEmpty, library.continuous == nil else {
+            return nil
+        }
+        let cached = cachedSchedule(for: station, library: library, cadence: cadence)
+        guard !cached.clips.isEmpty else { return nil }
+        let count = cached.clips.count
+        let wrapped = ((index % count) + count) % count
+        let clip = cached.clips[wrapped]
+        return ResolvedBroadcastSegment(
+            clip: clip,
+            title: clip.title,
+            artist: clip.artist.isEmpty ? station.name : clip.artist,
+            kind: clip.kind,
+            offsetInSegment: 0,
+            segmentDuration: max(1.0, clip.duration),
+            isContinuousRecording: false,
+            scheduleIndex: wrapped
+        )
+    }
+
+    /// Returns up to `count` upcoming scheduled segments starting from `index` (used for pre-warming & priority auto-caching).
+    static func upcomingSegments(
+        for station: RadioStation,
+        library: StationAudioLibrary?,
+        cadence: DJCadence,
+        fromIndex index: Int?,
+        count: Int
+    ) -> [ResolvedBroadcastSegment] {
+        guard count > 0, !station.isRadioOff, let library, !library.isEmpty else { return [] }
+        if library.continuous != nil {
+            return [currentSegment(for: station, library: library, cadence: cadence)]
+        }
+        let cached = cachedSchedule(for: station, library: library, cadence: cadence)
+        guard !cached.clips.isEmpty else { return [] }
+        let baseIdx = index ?? {
+            let cursor = liveOffset(duration: max(1.0, cached.totalDuration))
+            return scheduleIndex(cumulativeEndTimes: cached.cumulativeEndTimes, offset: cursor)
+        }()
+        let limit = min(count, cached.clips.count)
+        return (0..<limit).compactMap { offset in
+            segment(for: station, library: library, cadence: cadence, atIndex: baseIdx + offset)
+        }
+    }
+
+    /// Determines whether `current` and `next` should blend with authentic GTA RAGE-style dual-deck voice-over ducking.
+    static func mixCue(
+        current: ResolvedBroadcastSegment,
+        next: ResolvedBroadcastSegment?
+    ) -> RadioMixCue? {
+        guard !current.isContinuousRecording,
+              let next,
+              !next.isContinuousRecording else {
+            return nil
+        }
+
+        // Song -> DJ talk-over / Ident: duck music bed while DJ speaks over the song's outro
+        if current.kind == .music && (next.kind == .dj || next.kind == .ident) && current.segmentDuration >= 30 {
+            let lead = min(max(4.5, next.segmentDuration * 0.65), min(10.0, current.segmentDuration * 0.14))
+            return RadioMixCue(
+                style: .songIntoDJVoiceOver,
+                triggerBeforeEndSeconds: lead,
+                duckVolume: 0.34,
+                fadeDuration: 0.85
+            )
+        }
+
+        // DJ Intro / Ident -> Song ("hitting the post"): sneak song intro under DJ tail, swell to 1.0 when DJ finishes
+        if (current.kind == .dj || current.kind == .ident) && next.kind == .music && current.segmentDuration >= 3.0 {
+            let rawLead = min(max(2.2, current.segmentDuration * 0.45), 5.5)
+            let clampedLead = min(rawLead, max(0.8, current.segmentDuration - 1.2))
+            return RadioMixCue(
+                style: .djIntroIntoSong,
+                triggerBeforeEndSeconds: clampedLead,
+                duckVolume: 0.34,
+                fadeDuration: 0.80
+            )
+        }
+
+        // Song -> Song: tight 2.5s club-style tail blend
+        if current.kind == .music && next.kind == .music && current.segmentDuration >= 30 {
+            return RadioMixCue(
+                style: .musicCrossfade,
+                triggerBeforeEndSeconds: 2.5,
+                duckVolume: 0.0,
+                fadeDuration: 2.2
+            )
+        }
+
+        return nil
     }
 
     /// Builds a deterministic, seeded RAGE-style broadcast cycle interleaving Idents, song-matched DJ Intros & Outros, Tracks, DJ Into Ads + Commercials, and News.

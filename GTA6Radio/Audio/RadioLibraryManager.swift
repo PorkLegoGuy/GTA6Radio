@@ -12,6 +12,8 @@ final class RadioLibraryManager: ObservableObject {
     @Published private(set) var isRefreshingRemote = false
     @Published private(set) var lastSyncMessage: String?
     @Published private(set) var downloadingStations: Set<String> = []
+    @Published private(set) var cachedClipsCountByStation: [String: Int] = [:]
+    @Published private(set) var totalClipsCountByStation: [String: Int] = [:]
     @Published private(set) var libraryRevision: Int = 0
 
     @Published var useCustomRemoteSource: Bool {
@@ -68,6 +70,15 @@ final class RadioLibraryManager: ObservableObject {
         }
     }
 
+    @Published var autoCacheEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(autoCacheEnabled, forKey: Self.autoCacheEnabledKey)
+            if !autoCacheEnabled {
+                cancelAutoCache()
+            }
+        }
+    }
+
     private static let podcastOnlyStationIDs: Set<String> = [
         "the-sniper-of-la-perle",
         "drunk-kings",
@@ -76,10 +87,22 @@ final class RadioLibraryManager: ObservableObject {
     private static let useCustomRemoteKey = "gta6.useCustomRemoteSource"
     private static let remoteURLKey = "gta6.remoteManifestOrBaseURL"
     private static let useGTAMusicFunKey = "gta6.useGTAMusicFunSource"
+    private static let autoCacheEnabledKey = "gta6.autoCacheEnabled"
+    private static let maxAutoCacheBytes: Int64 = 2_500_000_000
     private static let supportedExtensions: Set<String> = ["m4a", "mp3", "aac", "wav", "caf", "mp4"]
 
     private var remoteManifest: AudioManifest?
     private var isAdjustingSourceToggles = false
+    private var autoCacheTask: Task<Void, Never>?
+    private var activeAutoCacheStationID: String?
+    private lazy var autoCacheSession: URLSession = {
+        let cfg = URLSessionConfiguration.default
+        cfg.waitsForConnectivity = true
+        cfg.timeoutIntervalForRequest = 30
+        cfg.timeoutIntervalForResource = 300
+        cfg.httpMaximumConnectionsPerHost = 1
+        return URLSession(configuration: cfg)
+    }()
 
     var documentsStationsURL: URL {
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -108,6 +131,7 @@ final class RadioLibraryManager: ObservableObject {
         self.useCustomRemoteSource = initialCustom
         self.remoteManifestOrBaseURL = resolvedRemote
         self.useGTAMusicFunSource = initialBackup
+        self.autoCacheEnabled = defaults.object(forKey: Self.autoCacheEnabledKey) as? Bool ?? true
         self.isAdjustingSourceToggles = false
 
         if defaults.object(forKey: Self.useCustomRemoteKey) as? Bool != initialCustom {
@@ -193,7 +217,46 @@ final class RadioLibraryManager: ObservableObject {
             }
         }
 
-        // 2. Scan offline cache (Caches/StationCache/<station-id>/...)
+        // 2. Merge custom remote manifest / base URL when custom remote source is enabled (attaching per-clip local cache)
+        if useCustomRemoteSource {
+            if let manifest = remoteManifest {
+                mergeRemoteManifest(manifest, into: &result, episodes: &importedEpisodes)
+            } else if !remoteManifestOrBaseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                      !remoteManifestOrBaseURL.lowercased().hasSuffix(".json") {
+                mergeSimpleBaseURL(remoteManifestOrBaseURL, into: &result)
+            }
+        }
+
+        // 3. Built-in backup trial stream from gtamusic.fun for stations without local/custom audio
+        if useGTAMusicFunSource {
+            for station in RadioCatalog.shared.playableStations {
+                guard result[station.id] == nil, let streamURL = station.defaultStreamURL else { continue }
+                let cachedURL = existingCachedURL(
+                    for: station.id,
+                    relativePath: streamURL.lastPathComponent,
+                    remoteURL: streamURL
+                )
+                let clip = AudioClip(
+                    id: "gtamusic-\(station.id)",
+                    title: station.name,
+                    artist: station.hosts,
+                    kind: station.isTalk ? .talk : .music,
+                    duration: station.duration,
+                    localURL: cachedURL,
+                    remoteURL: streamURL,
+                    relativePath: streamURL.lastPathComponent,
+                    byteSize: 0
+                )
+                var lib = StationAudioLibrary(
+                    stationId: station.id,
+                    sourceStatus: cachedURL != nil ? .cachedOffline : .remoteStream
+                )
+                lib.continuous = clip
+                result[station.id] = lib
+            }
+        }
+
+        // 4. Offline cache fallback for stations not yet populated (e.g., offline / sources turned off)
         if let cacheFolders = try? fm.contentsOfDirectory(
             at: cacheStationsURL,
             includingPropertiesForKeys: [.isDirectoryKey],
@@ -213,38 +276,17 @@ final class RadioLibraryManager: ObservableObject {
             }
         }
 
-        // 3. Merge custom remote manifest / base URL when custom remote source is enabled
-        if useCustomRemoteSource {
-            if let manifest = remoteManifest {
-                mergeRemoteManifest(manifest, into: &result, episodes: &importedEpisodes)
-            } else if !remoteManifestOrBaseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                      !remoteManifestOrBaseURL.lowercased().hasSuffix(".json") {
-                mergeSimpleBaseURL(remoteManifestOrBaseURL, into: &result)
-            }
-        }
-
-        // 4. Built-in backup trial stream from gtamusic.fun for stations without local/cached/custom audio
-        if useGTAMusicFunSource {
-            for station in RadioCatalog.shared.playableStations {
-                guard result[station.id] == nil, let streamURL = station.defaultStreamURL else { continue }
-                let clip = AudioClip(
-                    id: "gtamusic-\(station.id)",
-                    title: station.name,
-                    artist: station.hosts,
-                    kind: station.isTalk ? .talk : .music,
-                    duration: station.duration,
-                    localURL: nil,
-                    remoteURL: streamURL,
-                    relativePath: streamURL.lastPathComponent,
-                    byteSize: 0
-                )
-                var lib = StationAudioLibrary(stationId: station.id, sourceStatus: .remoteStream)
-                lib.continuous = clip
-                result[station.id] = lib
-            }
+        var cachedCounts: [String: Int] = [:]
+        var totalCounts: [String: Int] = [:]
+        for (sid, lib) in result {
+            let clips = lib.allClips
+            totalCounts[sid] = clips.count
+            cachedCounts[sid] = clips.filter { $0.localURL != nil }.count
         }
 
         self.librariesByStation = result
+        self.cachedClipsCountByStation = cachedCounts
+        self.totalClipsCountByStation = totalCounts
         self.customEpisodes = importedEpisodes
         self.libraryRevision &+= 1
         NotificationCenter.default.post(name: .gta6RadioStateDidChange, object: nil)
@@ -359,8 +401,181 @@ final class RadioLibraryManager: ObservableObject {
         }
     }
 
+    func cachedFileURL(for stationID: String, relativePath: String, remoteURL: URL?) -> URL {
+        let stationCacheDir = cacheStationsURL.appendingPathComponent(stationID, isDirectory: true)
+        let prefix = "\(stationID)/"
+        let rawRel = relativePath.hasPrefix(prefix)
+            ? String(relativePath.dropFirst(prefix.count))
+            : relativePath
+        let relSubpath = rawRel.isEmpty ? (remoteURL?.lastPathComponent ?? "clip.m4a") : rawRel
+        return stationCacheDir.appendingPathComponent(relSubpath)
+    }
+
+    func existingCachedURL(for stationID: String, relativePath: String, remoteURL: URL?) -> URL? {
+        let target = cachedFileURL(for: stationID, relativePath: relativePath, remoteURL: remoteURL)
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: target.path),
+              !target.lastPathComponent.hasSuffix(".part"),
+              let size = (try? target.resourceValues(forKeys: [.fileSizeKey]).fileSize),
+              size > 4096 else {
+            return nil
+        }
+        return target
+    }
+
+    func cancelAutoCache() {
+        autoCacheTask?.cancel()
+        autoCacheTask = nil
+        activeAutoCacheStationID = nil
+    }
+
+    /// Background-caches listened stations (active & upcoming clips first, then full library) without blocking playback.
+    func scheduleAutoCache(for stationID: String, priorityClips: [AudioClip]) {
+        guard autoCacheEnabled,
+              stationID != RadioStation.radioOff.id,
+              let lib = librariesByStation[stationID],
+              lib.sourceStatus != .localFiles else {
+            return
+        }
+
+        var ordered: [AudioClip] = []
+        var seenKeys: Set<String> = []
+        for clip in priorityClips + lib.allClips {
+            guard let remoteURL = clip.remoteURL else { continue }
+            let key = "\(clip.id)|\(clip.relativePath)"
+            guard !seenKeys.contains(key) else { continue }
+            seenKeys.insert(key)
+            if existingCachedURL(for: stationID, relativePath: clip.relativePath, remoteURL: remoteURL) == nil {
+                ordered.append(clip)
+            }
+        }
+        guard !ordered.isEmpty else { return }
+
+        if activeAutoCacheStationID == stationID, autoCacheTask != nil {
+            return
+        }
+
+        autoCacheTask?.cancel()
+        activeAutoCacheStationID = stationID
+        let session = autoCacheSession
+
+        autoCacheTask = Task(priority: .utility) { [weak self] in
+            guard let self else { return }
+            let fm = FileManager.default
+
+            for clip in ordered {
+                if Task.isCancelled || !self.autoCacheEnabled { break }
+                guard let remoteURL = clip.remoteURL else { continue }
+                if self.existingCachedURL(for: stationID, relativePath: clip.relativePath, remoteURL: remoteURL) != nil {
+                    continue
+                }
+
+                let target = self.cachedFileURL(for: stationID, relativePath: clip.relativePath, remoteURL: remoteURL)
+                let partURL = target.appendingPathExtension("part")
+                do {
+                    try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    let (tempURL, response) = try await session.download(from: remoteURL)
+                    if Task.isCancelled {
+                        try? fm.removeItem(at: tempURL)
+                        break
+                    }
+                    if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+                        try? fm.removeItem(at: tempURL)
+                        continue
+                    }
+                    let size = (try? tempURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+                    guard size > 4096 else {
+                        try? fm.removeItem(at: tempURL)
+                        continue
+                    }
+                    if fm.fileExists(atPath: partURL.path) {
+                        try? fm.removeItem(at: partURL)
+                    }
+                    if fm.fileExists(atPath: target.path) {
+                        try? fm.removeItem(at: target)
+                    }
+                    try fm.moveItem(at: tempURL, to: partURL)
+                    try fm.moveItem(at: partURL, to: target)
+
+                    let stationFolder = self.cacheStationsURL.appendingPathComponent(stationID, isDirectory: true)
+                    try? fm.setAttributes([.modificationDate: Date()], ofItemAtPath: stationFolder.path)
+
+                    self.attachCachedClipURL(
+                        stationID: stationID,
+                        clipID: clip.id,
+                        relativePath: clip.relativePath,
+                        localURL: target
+                    )
+                    self.enforceCacheLimit(protectedStationID: stationID)
+                } catch {
+                    try? fm.removeItem(at: partURL)
+                    continue
+                }
+            }
+
+            if self.activeAutoCacheStationID == stationID {
+                self.activeAutoCacheStationID = nil
+                self.autoCacheTask = nil
+            }
+        }
+    }
+
+    func attachCachedClipURL(stationID: String, clipID: String, relativePath: String, localURL: URL) {
+        guard var lib = librariesByStation[stationID] else { return }
+
+        func mapClips(_ list: [AudioClip]) -> [AudioClip] {
+            list.map { clip in
+                (clip.id == clipID || clip.relativePath == relativePath) ? clip.withLocalURL(localURL) : clip
+            }
+        }
+
+        if let cont = lib.continuous, cont.id == clipID || cont.relativePath == relativePath {
+            lib.continuous = cont.withLocalURL(localURL)
+        }
+        lib.tracks = mapClips(lib.tracks)
+        lib.djClips = mapClips(lib.djClips)
+        lib.ads = mapClips(lib.ads)
+        lib.idents = mapClips(lib.idents)
+        lib.news = mapClips(lib.news)
+
+        let all = lib.allClips
+        let cachedCount = all.filter { $0.localURL != nil }.count
+        if lib.sourceStatus != .localFiles {
+            lib.sourceStatus = (!all.isEmpty && cachedCount == all.count) ? .cachedOffline : .remoteStream
+        }
+
+        librariesByStation[stationID] = lib
+        cachedClipsCountByStation[stationID] = cachedCount
+        totalClipsCountByStation[stationID] = all.count
+        libraryRevision &+= 1
+        NotificationCenter.default.post(name: .gta6RadioStateDidChange, object: nil)
+    }
+
+    private func enforceCacheLimit(protectedStationID: String) {
+        guard totalCachedByteCount() > Self.maxAutoCacheBytes else { return }
+        let fm = FileManager.default
+        guard let folders = try? fm.contentsOfDirectory(
+            at: cacheStationsURL,
+            includingPropertiesForKeys: [.isDirectoryKey, .contentModificationDateKey],
+            options: [.skipsHiddenFiles]
+        ) else { return }
+
+        let candidates = folders
+            .filter { $0.lastPathComponent != protectedStationID }
+            .sorted { a, b in
+                let da = (try? a.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+                let db = (try? b.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+                return da < db
+            }
+
+        for folder in candidates {
+            if totalCachedByteCount() <= Self.maxAutoCacheBytes { break }
+            try? fm.removeItem(at: folder)
+        }
+    }
+
     func downloadStationOffline(_ stationID: String) async {
-        guard let lib = librariesByStation[stationID], lib.sourceStatus == .remoteStream else { return }
+        guard let lib = librariesByStation[stationID] else { return }
         let clips = lib.allClips.filter { $0.remoteURL != nil }
         guard !clips.isEmpty else { return }
 
@@ -374,41 +589,56 @@ final class RadioLibraryManager: ObservableObject {
         var saved = 0
         for clip in clips {
             guard let remoteURL = clip.remoteURL else { continue }
-            let prefix = "\(stationID)/"
-            let rawRel = clip.relativePath.hasPrefix(prefix)
-                ? String(clip.relativePath.dropFirst(prefix.count))
-                : clip.relativePath
-            let relSubpath = rawRel.isEmpty ? remoteURL.lastPathComponent : rawRel
-            let target = stationCacheDir.appendingPathComponent(relSubpath)
+            if existingCachedURL(for: stationID, relativePath: clip.relativePath, remoteURL: remoteURL) != nil {
+                saved += 1
+                continue
+            }
+            let target = cachedFileURL(for: stationID, relativePath: clip.relativePath, remoteURL: remoteURL)
+            let partURL = target.appendingPathExtension("part")
             do {
                 try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
-                let (tempURL, _) = try await URLSession.shared.download(from: remoteURL)
-                if fm.fileExists(atPath: target.path) {
-                    try fm.removeItem(at: target)
+                let (tempURL, response) = try await autoCacheSession.download(from: remoteURL)
+                if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+                    try? fm.removeItem(at: tempURL)
+                    continue
                 }
-                try fm.moveItem(at: tempURL, to: target)
+                if fm.fileExists(atPath: partURL.path) { try? fm.removeItem(at: partURL) }
+                if fm.fileExists(atPath: target.path) { try? fm.removeItem(at: target) }
+                try fm.moveItem(at: tempURL, to: partURL)
+                try fm.moveItem(at: partURL, to: target)
                 saved += 1
             } catch {
-                lastSyncMessage = "Cache failed for \(stationID): \(error.localizedDescription)"
+                try? fm.removeItem(at: partURL)
+                lastSyncMessage = LocalizationManager.t(
+                    "\(stationID) 缓存失败：\(error.localizedDescription)",
+                    "Cache failed for \(stationID): \(error.localizedDescription)"
+                )
             }
         }
 
         rescanLocalLibrary()
-        lastSyncMessage = "Cached \(saved) file(s) for offline CarPlay playback"
+        lastSyncMessage = LocalizationManager.t(
+            "已离线缓存 \(saved) 个音频文件，户外弱网/无网可用",
+            "Cached \(saved) file(s) for offline playback"
+        )
     }
 
     func clearCache(for stationID: String) {
+        if activeAutoCacheStationID == stationID {
+            cancelAutoCache()
+        }
         let dir = cacheStationsURL.appendingPathComponent(stationID, isDirectory: true)
         try? FileManager.default.removeItem(at: dir)
         rescanLocalLibrary()
-        lastSyncMessage = "Cleared cache for \(stationID)"
+        lastSyncMessage = LocalizationManager.t("已清除 \(stationID) 的离线缓存", "Cleared cache for \(stationID)")
     }
 
     func clearAllCache() {
+        cancelAutoCache()
         try? FileManager.default.removeItem(at: cacheStationsURL)
         try? FileManager.default.createDirectory(at: cacheStationsURL, withIntermediateDirectories: true)
         rescanLocalLibrary()
-        lastSyncMessage = "Cleared all offline cache"
+        lastSyncMessage = LocalizationManager.t("已清空全部离线缓存", "Cleared all offline cache")
     }
 
     func cachedByteCount(for stationID: String) -> Int64 {
@@ -547,19 +777,22 @@ final class RadioLibraryManager: ObservableObject {
                 continue
             }
 
-            guard result[stationID] == nil else { continue } // Local or cached takes priority
+            guard result[stationID] == nil else { continue } // Local files take priority
 
             var lib = StationAudioLibrary(stationId: stationID, sourceStatus: .remoteStream)
             if let cont = entry.continuous {
-                lib.continuous = makeRemoteClip(cont, kind: .music, baseDir: baseDirURL)
+                lib.continuous = makeRemoteClip(cont, kind: .music, baseDir: baseDirURL, stationID: stationID)
             }
-            lib.tracks = (entry.tracks ?? []).compactMap { makeRemoteClip($0, kind: .music, baseDir: baseDirURL) }
-            lib.djClips = (entry.dj ?? []).compactMap { makeRemoteClip($0, kind: .dj, baseDir: baseDirURL) }
-            lib.ads = (entry.ads ?? []).compactMap { makeRemoteClip($0, kind: .ad, baseDir: baseDirURL) }
-            lib.idents = (entry.idents ?? []).compactMap { makeRemoteClip($0, kind: .ident, baseDir: baseDirURL) }
-            lib.news = (entry.news ?? []).compactMap { makeRemoteClip($0, kind: .news, baseDir: baseDirURL) }
+            lib.tracks = (entry.tracks ?? []).compactMap { makeRemoteClip($0, kind: .music, baseDir: baseDirURL, stationID: stationID) }
+            lib.djClips = (entry.dj ?? []).compactMap { makeRemoteClip($0, kind: .dj, baseDir: baseDirURL, stationID: stationID) }
+            lib.ads = (entry.ads ?? []).compactMap { makeRemoteClip($0, kind: .ad, baseDir: baseDirURL, stationID: stationID) }
+            lib.idents = (entry.idents ?? []).compactMap { makeRemoteClip($0, kind: .ident, baseDir: baseDirURL, stationID: stationID) }
+            lib.news = (entry.news ?? []).compactMap { makeRemoteClip($0, kind: .news, baseDir: baseDirURL, stationID: stationID) }
 
-            if !lib.isEmpty {
+            let allClips = lib.allClips
+            if !allClips.isEmpty {
+                let cachedCount = allClips.filter { $0.localURL != nil }.count
+                lib.sourceStatus = cachedCount == allClips.count ? .cachedOffline : .remoteStream
                 result[stationID] = lib
             }
         }
@@ -611,32 +844,43 @@ final class RadioLibraryManager: ObservableObject {
         for station in RadioCatalog.shared.playableStations {
             guard result[station.id] == nil else { continue }
             let fileURL = baseURL.appendingPathComponent("\(station.id).m4a")
+            let relPath = "\(station.id).m4a"
+            let cachedURL = existingCachedURL(for: station.id, relativePath: relPath, remoteURL: fileURL)
             let clip = AudioClip(
                 id: "remote-\(station.id)",
                 title: station.name,
                 artist: station.hosts,
                 kind: station.isTalk ? .talk : .music,
                 duration: station.duration,
-                localURL: nil,
+                localURL: cachedURL,
                 remoteURL: fileURL,
-                relativePath: "\(station.id).m4a",
+                relativePath: relPath,
                 byteSize: 0
             )
-            var lib = StationAudioLibrary(stationId: station.id, sourceStatus: .remoteStream)
+            var lib = StationAudioLibrary(
+                stationId: station.id,
+                sourceStatus: cachedURL != nil ? .cachedOffline : .remoteStream
+            )
             lib.continuous = clip
             result[station.id] = lib
         }
     }
 
-    private func makeRemoteClip(_ clip: AudioManifest.ManifestClip, kind: BroadcastSegmentKind, baseDir: URL?) -> AudioClip? {
+    private func makeRemoteClip(
+        _ clip: AudioManifest.ManifestClip,
+        kind: BroadcastSegmentKind,
+        baseDir: URL?,
+        stationID: String
+    ) -> AudioClip? {
         guard let remoteURL = resolveRemoteURL(path: clip.path, baseDir: baseDir) else { return nil }
+        let cachedURL = existingCachedURL(for: stationID, relativePath: clip.path, remoteURL: remoteURL)
         return AudioClip(
             id: clip.id ?? clip.path,
             title: clip.title,
             artist: clip.artist ?? "",
             kind: kind,
             duration: clip.duration,
-            localURL: nil,
+            localURL: cachedURL,
             remoteURL: remoteURL,
             relativePath: clip.path,
             byteSize: clip.byteSize ?? 0

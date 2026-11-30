@@ -281,19 +281,10 @@ struct GTA6RadioCarouselView: View {
                     .lineLimit(1)
             }
         }
-        .shadow(color: Color.black.opacity(0.9), radius: 6, x: 0, y: 1)
-        .shadow(color: Color.black.opacity(0.6), radius: 14, x: 0, y: 2)
+        .shadow(color: Color.black.opacity(0.92), radius: 7, x: 0, y: 1)
+        .shadow(color: Color.black.opacity(0.65), radius: 16, x: 0, y: 2)
         .padding(.vertical, 6)
         .padding(.horizontal, 16)
-        .background(
-            RadialGradient(
-                colors: [Color.black.opacity(0.45), Color.black.opacity(0.0)],
-                center: .center,
-                startRadius: 12,
-                endRadius: 150
-            )
-            .allowsHitTesting(false)
-        )
         .frame(maxWidth: .infinity)
     }
 

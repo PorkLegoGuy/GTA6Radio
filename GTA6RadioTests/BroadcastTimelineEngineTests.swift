@@ -205,4 +205,102 @@ final class BroadcastTimelineEngineTests: XCTestCase {
         let filtered = RadioCatalog.shared.playableStations.filter { controller.isFavorite($0.id) }
         XCTAssertEqual(filtered.map(\.id), ["kaleidoscope-fm"])
     }
+
+    func testMixCueSongIntoDJVoiceOverAndDJIntroIntoSong() {
+        let songA = ResolvedBroadcastSegment(
+            clip: nil, title: "Song A", artist: "Artist A", kind: .music,
+            offsetInSegment: 0, segmentDuration: 180, isContinuousRecording: false, scheduleIndex: 0
+        )
+        let djOutro = ResolvedBroadcastSegment(
+            clip: nil, title: "DJ Outro", artist: "Host", kind: .dj,
+            offsetInSegment: 0, segmentDuration: 10, isContinuousRecording: false, scheduleIndex: 1
+        )
+        let djIntro = ResolvedBroadcastSegment(
+            clip: nil, title: "DJ Intro", artist: "Host", kind: .dj,
+            offsetInSegment: 0, segmentDuration: 8, isContinuousRecording: false, scheduleIndex: 2
+        )
+        let songB = ResolvedBroadcastSegment(
+            clip: nil, title: "Song B", artist: "Artist B", kind: .music,
+            offsetInSegment: 0, segmentDuration: 200, isContinuousRecording: false, scheduleIndex: 3
+        )
+        let continuous = ResolvedBroadcastSegment(
+            clip: nil, title: "Mix", artist: "Host", kind: .music,
+            offsetInSegment: 0, segmentDuration: 3600, isContinuousRecording: true
+        )
+
+        let cue1 = BroadcastTimelineEngine.mixCue(current: songA, next: djOutro)
+        XCTAssertEqual(cue1?.style, .songIntoDJVoiceOver)
+        XCTAssertEqual(Double(cue1?.duckVolume ?? 0), 0.34, accuracy: 0.01)
+        XCTAssertGreaterThanOrEqual(cue1?.triggerBeforeEndSeconds ?? 0, 4.5)
+
+        let cue2 = BroadcastTimelineEngine.mixCue(current: djIntro, next: songB)
+        XCTAssertEqual(cue2?.style, .djIntroIntoSong)
+        XCTAssertGreaterThanOrEqual(cue2?.triggerBeforeEndSeconds ?? 0, 2.2)
+
+        let cue3 = BroadcastTimelineEngine.mixCue(current: songA, next: songB)
+        XCTAssertEqual(cue3?.style, .musicCrossfade)
+
+        XCTAssertNil(BroadcastTimelineEngine.mixCue(current: continuous, next: djOutro))
+    }
+
+    func testScheduleSegmentAtIndexWrapsDeterministically() {
+        let station = RadioCatalog.shared.station(id: "flash-fm") ?? .radioOff
+        let lib = StationAudioLibrary(
+            stationId: "flash-fm",
+            tracks: [
+                AudioClip(id: "t1", title: "T1", artist: "A", kind: .music, duration: 150, localURL: nil, remoteURL: nil, relativePath: "t1.m4a", byteSize: 10),
+                AudioClip(id: "t2", title: "T2", artist: "B", kind: .music, duration: 160, localURL: nil, remoteURL: nil, relativePath: "t2.m4a", byteSize: 10)
+            ],
+            djClips: [
+                AudioClip(id: "dj1", title: "DJ 1", artist: "Host", kind: .dj, duration: 10, localURL: nil, remoteURL: nil, relativePath: "dj1.m4a", byteSize: 10)
+            ]
+        )
+        let full = BroadcastTimelineEngine.buildDynamicSchedule(for: station, library: lib, cadence: .authentic)
+        XCTAssertGreaterThan(full.count, 1)
+
+        let wrapped = BroadcastTimelineEngine.segment(for: station, library: lib, cadence: .authentic, atIndex: full.count)
+        let first = BroadcastTimelineEngine.segment(for: station, library: lib, cadence: .authentic, atIndex: 0)
+        XCTAssertEqual(wrapped?.clip?.id, first?.clip?.id)
+
+        let upcoming = BroadcastTimelineEngine.upcomingSegments(for: station, library: lib, cadence: .authentic, fromIndex: 0, count: 2)
+        XCTAssertEqual(upcoming.count, 2)
+        XCTAssertEqual(upcoming[0].scheduleIndex, 0)
+        XCTAssertEqual(upcoming[1].scheduleIndex, 1)
+    }
+
+    @MainActor
+    func testPartialCachePreservesFullRemoteStationLibrary() throws {
+        let manager = RadioLibraryManager.shared
+        let prevCustom = manager.useCustomRemoteSource
+        let prevBackup = manager.useGTAMusicFunSource
+        let prevURL = manager.remoteManifestOrBaseURL
+        let stationID = "flash-fm"
+        let testURL = URL(string: "https://example.com/v101-test/flash-fm.m4a")!
+        let fakeCacheTarget = manager.cachedFileURL(for: stationID, relativePath: "flash-fm.m4a", remoteURL: testURL)
+
+        defer {
+            try? FileManager.default.removeItem(at: fakeCacheTarget)
+            manager.saveCustomRemoteURL(prevURL)
+            if prevCustom {
+                manager.useCustomRemoteSource = true
+            } else {
+                manager.useCustomRemoteSource = false
+                manager.useGTAMusicFunSource = prevBackup
+            }
+            manager.rescanLocalLibrary()
+        }
+
+        try FileManager.default.createDirectory(at: fakeCacheTarget.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(repeating: 0xAB, count: 8192).write(to: fakeCacheTarget)
+
+        manager.saveCustomRemoteURL("https://example.com/v101-test/")
+        manager.useCustomRemoteSource = true
+        manager.rescanLocalLibrary()
+
+        let lib = manager.library(for: stationID)
+        XCTAssertEqual(lib?.sourceStatus, .cachedOffline)
+        XCTAssertEqual(lib?.continuous?.localURL?.path, fakeCacheTarget.path)
+        XCTAssertEqual(lib?.continuous?.remoteURL?.absoluteString, "https://example.com/v101-test/flash-fm.m4a")
+        XCTAssertEqual(manager.cachedClipsCountByStation[stationID], 1)
+    }
 }

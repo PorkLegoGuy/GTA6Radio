@@ -39,6 +39,7 @@ struct LibrarySettingsView: View {
                     }
 
                     Toggle(l10n.isChinese ? "FM 调频电流声与旋钮音效" : "FM Static & Dial Click SFX", isOn: $controller.staticSFXEnabled)
+                    Toggle(l10n.isChinese ? "真实电台 DJ 叠播混音" : "Authentic DJ Voice-Over Mix", isOn: $controller.djVoiceOverMixEnabled)
                     Toggle(l10n.isChinese ? "Leonida 动态过场背景" : "Leonida Backdrop Slideshow", isOn: $controller.showBackdropSlideshow)
                 } header: {
                     Text(l10n.isChinese ? "交互与收听体验" : "Radio Behavior & Realism")
@@ -111,6 +112,17 @@ struct LibrarySettingsView: View {
                         isOn: $libraryManager.useGTAMusicFunSource
                     )
 
+                    Toggle(
+                        l10n.isChinese ? "自动离线缓存听过的电台" : "Auto-Cache Listened Stations",
+                        isOn: $libraryManager.autoCacheEnabled
+                    )
+
+                    Text(l10n.isChinese
+                         ? "开启后，收听过的电台会在后台自动把当前与后续音频缓存到本地，户外弱网/无网也能秒开播放。"
+                         : "Automatically caches listened stations in the background so cellular or offline playback starts instantly.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+
                     if libraryManager.totalCachedByteCount() > 0 {
                         Button(role: .destructive) {
                             libraryManager.clearAllCache()
@@ -172,27 +184,39 @@ struct LibrarySettingsView: View {
                     ForEach(RadioCatalog.shared.playableStations) { station in
                         let status = libraryManager.sourceStatus(for: station.id)
                         let lib = libraryManager.library(for: station.id)
+                        let cachedCount = libraryManager.cachedClipsCountByStation[station.id] ?? 0
+                        let totalCount = libraryManager.totalClipsCountByStation[station.id] ?? 0
                         HStack {
                             StationEmblemView(station: station, size: 36, isSelected: false)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(station.name)
                                     .font(.subheadline.weight(.semibold))
-                                Text(stationSubtitle(lib: lib, status: status))
+                                Text(stationSubtitle(lib: lib, status: status, cached: cachedCount, total: totalCount))
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
                             }
                             Spacer()
                             if status == .remoteStream {
-                                if libraryManager.downloadingStations.contains(station.id) {
-                                    ProgressView()
-                                } else {
-                                    Button(l10n.isChinese ? "缓存" : "Cache") {
-                                        Task {
-                                            await libraryManager.downloadStationOffline(station.id)
+                                HStack(spacing: 6) {
+                                    if cachedCount > 0 {
+                                        Button(l10n.isChinese ? "清除" : "Clear") {
+                                            libraryManager.clearCache(for: station.id)
                                         }
+                                        .buttonStyle(.bordered)
+                                        .tint(.red)
+                                        .controlSize(.mini)
                                     }
-                                    .buttonStyle(.bordered)
-                                    .controlSize(.mini)
+                                    if libraryManager.downloadingStations.contains(station.id) {
+                                        ProgressView()
+                                    } else {
+                                        Button(l10n.isChinese ? "缓存" : "Cache") {
+                                            Task {
+                                                await libraryManager.downloadStationOffline(station.id)
+                                            }
+                                        }
+                                        .buttonStyle(.bordered)
+                                        .controlSize(.mini)
+                                    }
                                 }
                             } else if status == .cachedOffline {
                                 Button(l10n.isChinese ? "清除" : "Clear") {
@@ -298,17 +322,23 @@ struct LibrarySettingsView: View {
         .preferredColorScheme(.dark)
     }
 
-    private func stationSubtitle(lib: StationAudioLibrary?, status: StationSourceStatus) -> String {
+    private func stationSubtitle(lib: StationAudioLibrary?, status: StationSourceStatus, cached: Int, total: Int) -> String {
         guard let lib else {
             return l10n.isChinese ? "内置演示合成器 + 实时曲目表" : "Built-in Demo Synth + Real Tracklist"
         }
+        let cacheBadge: String
+        if status == .remoteStream && cached > 0 && total > 0 {
+            cacheBadge = l10n.isChinese ? " • 已缓存 \(cached)/\(total)" : " • Cached \(cached)/\(total)"
+        } else {
+            cacheBadge = ""
+        }
         if lib.continuous != nil {
-            return l10n.isChinese ? "\(status.localizedTitle) • 完整连续电台流" : "\(status.localizedTitle) • Continuous Mix"
+            return (l10n.isChinese ? "\(status.localizedTitle) • 完整连续电台流" : "\(status.localizedTitle) • Continuous Mix") + cacheBadge
         }
         if l10n.isChinese {
-            return "\(status.localizedTitle) • \(lib.tracks.count) 曲, \(lib.djClips.count) DJ, \(lib.ads.count) 广告"
+            return "\(status.localizedTitle) • \(lib.tracks.count) 曲, \(lib.djClips.count) DJ, \(lib.ads.count) 广告\(cacheBadge)"
         }
-        return "\(status.localizedTitle) • \(lib.tracks.count) tracks, \(lib.djClips.count) DJ, \(lib.ads.count) ads"
+        return "\(status.localizedTitle) • \(lib.tracks.count) tracks, \(lib.djClips.count) DJ, \(lib.ads.count) ads\(cacheBadge)"
     }
 }
 

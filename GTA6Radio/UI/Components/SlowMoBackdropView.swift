@@ -7,12 +7,12 @@ private enum BackdropImageStore {
     private static let ciContext = CIContext(options: [.useSoftwareRenderer: false])
     private static let sharpCache: NSCache<NSString, UIImage> = {
         let c = NSCache<NSString, UIImage>()
-        c.countLimit = 24
+        c.countLimit = 12
         return c
     }()
     private static let blurCache: NSCache<NSString, UIImage> = {
         let c = NSCache<NSString, UIImage>()
-        c.countLimit = 24
+        c.countLimit = 12
         return c
     }()
 
@@ -89,6 +89,7 @@ struct SlowMoBackdropView: View {
     let accentHex: String
     let secondaryHex: String
     let isScrubbing: Bool
+    let isBuffering: Bool
     let showSlideshow: Bool
     let switchTrigger: Int
 
@@ -97,7 +98,7 @@ struct SlowMoBackdropView: View {
     @State private var blurClearTask: Task<Void, Never>?
 
     private var shouldBlur: Bool {
-        isScrubbing || isTransitionBlurring
+        isScrubbing || isBuffering || isTransitionBlurring
     }
 
     var body: some View {
@@ -152,11 +153,12 @@ struct SlowMoBackdropView: View {
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
             .clipped()
-            .animation(.easeOut(duration: 0.24), value: shouldBlur)
+            .animation(.easeOut(duration: 0.32), value: shouldBlur)
             .animation(.easeInOut(duration: 0.9), value: slideIndex)
         }
         .ignoresSafeArea()
         .onChange(of: switchTrigger) { _, _ in
+            slideIndex &+= 1
             blurClearTask?.cancel()
             isTransitionBlurring = true
             blurClearTask = Task { @MainActor in

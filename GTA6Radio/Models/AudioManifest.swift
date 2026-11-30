@@ -58,6 +58,20 @@ struct AudioClip: Identifiable, Hashable, Sendable {
     let remoteURL: URL?
     let relativePath: String
     let byteSize: Int64
+
+    func withLocalURL(_ newLocalURL: URL?) -> AudioClip {
+        AudioClip(
+            id: id,
+            title: title,
+            artist: artist,
+            kind: kind,
+            duration: duration,
+            localURL: newLocalURL,
+            remoteURL: remoteURL,
+            relativePath: relativePath,
+            byteSize: byteSize
+        )
+    }
 }
 
 struct StationAudioLibrary: Sendable {

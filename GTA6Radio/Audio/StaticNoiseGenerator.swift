@@ -16,6 +16,10 @@ final class StaticNoiseGenerator {
     private var hpState: Float = 0
     private var lfsr: UInt32 = 0xACE1_1337
     private var sampleRate: Double = 44100
+    private var isContinuousTuning: Bool = false
+    private var fadeOutRemaining: Int = 0
+    private var fadeOutTotal: Int = 1
+    private var driftPhase: Float = 0
     private var idleStopWorkItem: DispatchWorkItem?
 
     func triggerTuningBurst(duration: TimeInterval = 0.24, includeClick: Bool = true) {
@@ -56,10 +60,54 @@ final class StaticNoiseGenerator {
         scheduleIdlePause(after: 0.15)
     }
 
+    func startContinuousTuningStatic(includeClick: Bool = true) {
+        configureIfNeeded()
+        guard isEngineConfigured else { return }
+
+        idleStopWorkItem?.cancel()
+        idleStopWorkItem = nil
+
+        if !engine.isRunning {
+            do {
+                try engine.start()
+            } catch {
+                return
+            }
+        }
+
+        let click = includeClick ? max(1, Int(0.012 * sampleRate)) : 0
+        lock.lock()
+        isContinuousTuning = true
+        fadeOutRemaining = 0
+        remainingSamples = 0
+        if click > 0 {
+            clickSamples = click
+        }
+        lock.unlock()
+    }
+
+    func stopTuningStatic(fadeOutDuration: TimeInterval = 0.28) {
+        lock.lock()
+        let wasContinuous = isContinuousTuning
+        isContinuousTuning = false
+        if wasContinuous {
+            let fadeSamples = max(1, Int(fadeOutDuration * sampleRate))
+            fadeOutTotal = fadeSamples
+            fadeOutRemaining = fadeSamples
+        }
+        lock.unlock()
+
+        if wasContinuous {
+            scheduleIdlePause(after: fadeOutDuration + 0.16)
+        }
+    }
+
     func stop() {
         idleStopWorkItem?.cancel()
         idleStopWorkItem = nil
         lock.lock()
+        isContinuousTuning = false
+        fadeOutRemaining = 0
         remainingSamples = 0
         clickSamples = 0
         lock.unlock()
@@ -73,7 +121,10 @@ final class StaticNoiseGenerator {
         let workItem = DispatchWorkItem { [weak self] in
             guard let self else { return }
             self.lock.lock()
-            let isIdle = (self.remainingSamples <= 0 && self.clickSamples <= 0)
+            let isIdle = !self.isContinuousTuning
+                && self.fadeOutRemaining <= 0
+                && self.remainingSamples <= 0
+                && self.clickSamples <= 0
             self.lock.unlock()
             if isIdle && self.engine.isRunning {
                 self.engine.pause()
@@ -94,12 +145,15 @@ final class StaticNoiseGenerator {
             let abl = UnsafeMutableAudioBufferListPointer(audioBufferList)
 
             self.lock.lock()
+            let continuous = self.isContinuousTuning
+            var fadeRem = self.fadeOutRemaining
+            let fadeTot = max(1, self.fadeOutTotal)
             var rem = self.remainingSamples
             let tot = max(1, self.totalSamples)
             var clickRem = self.clickSamples
             self.lock.unlock()
 
-            guard rem > 0 || clickRem > 0 else {
+            guard continuous || fadeRem > 0 || rem > 0 || clickRem > 0 else {
                 for buffer in abl {
                     if let ptr = buffer.mData {
                         memset(ptr, 0, Int(buffer.mDataByteSize))
@@ -109,14 +163,11 @@ final class StaticNoiseGenerator {
             }
 
             let frames = Int(frameCount)
+            let driftStep = Float(2.0 * Double.pi * 0.45 / max(1.0, self.sampleRate))
             for i in 0..<frames {
                 var sample: Float = 0
-                if rem > 0 {
-                    let progress = 1.0 - (Float(rem) / Float(tot))
-                    let attack = min(1.0, progress / 0.08)
-                    let decay = powf(max(0, 1.0 - progress), 1.4)
-                    let env = attack * decay
 
+                if continuous || fadeRem > 0 || rem > 0 {
                     // Fast xorshift noise + sparse FM crackle spikes (0.15% probability)
                     self.lfsr ^= self.lfsr << 13
                     self.lfsr ^= self.lfsr >> 17
@@ -130,8 +181,27 @@ final class StaticNoiseGenerator {
                     self.hpPrevIn = raw
                     self.lpState += 0.35 * (self.hpState - self.lpState)
 
-                    sample += self.lpState * env * 0.22
-                    rem -= 1
+                    if continuous || fadeRem > 0 {
+                        self.driftPhase += driftStep
+                        if self.driftPhase > Float(2.0 * Double.pi) {
+                            self.driftPhase -= Float(2.0 * Double.pi)
+                        }
+                        let drift = 0.78 + 0.22 * sinf(self.driftPhase)
+                        let fadeEnv: Float = continuous ? 1.0 : (Float(fadeRem) / Float(fadeTot))
+                        sample += self.lpState * drift * fadeEnv * 0.14
+                        if fadeRem > 0 {
+                            fadeRem -= 1
+                        }
+                    }
+
+                    if rem > 0 {
+                        let progress = 1.0 - (Float(rem) / Float(tot))
+                        let attack = min(1.0, progress / 0.08)
+                        let decay = powf(max(0, 1.0 - progress), 1.4)
+                        let env = attack * decay
+                        sample += self.lpState * env * 0.22
+                        rem -= 1
+                    }
                 }
 
                 if clickRem > 0 {
@@ -149,6 +219,7 @@ final class StaticNoiseGenerator {
             }
 
             self.lock.lock()
+            self.fadeOutRemaining = fadeRem
             self.remainingSamples = rem
             self.clickSamples = clickRem
             self.lock.unlock()
