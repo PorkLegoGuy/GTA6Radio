@@ -1,0 +1,108 @@
+package com.leonida.viceradio.audio
+
+import com.leonida.viceradio.model.AudioClip
+import com.leonida.viceradio.model.BroadcastSegmentKind
+import com.leonida.viceradio.model.DJCadence
+import com.leonida.viceradio.model.RadioStation
+import com.leonida.viceradio.model.StationAudioLibrary
+import com.leonida.viceradio.model.SynthGenre
+import com.leonida.viceradio.model.TimedTrack
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class BroadcastTimelineEngineTest {
+
+    private val sampleStation = RadioStation(
+        id = "flash-fm",
+        name = "Flash FM",
+        frequency = "102.5 FM",
+        genre = "Pop & Dance Hits",
+        hosts = "Robyn and Alex Consani",
+        duration = 1000.0,
+        accentHex = "#FF4F7A",
+        secondaryHex = "#FF9F43",
+        isTalk = false,
+        isUnlockable = false,
+        logoFilename = "flash-fm.png",
+        timedTracks = listOf(
+            TimedTrack(0.0, "Artist A — Song One"),
+            TimedTrack(200.0, "Artist B — Song Two"),
+            TimedTrack(500.0, "Commercial Break")
+        ),
+        songList = emptyList(),
+        synthGenre = SynthGenre.SYNTH_POP,
+        defaultStreamUrl = null
+    )
+
+    @Test
+    fun liveOffsetWrapsDeterministically() {
+        assertEquals(50.0, BroadcastTimelineEngine.liveOffset(1000.0, 2050.0), 0.0001)
+        assertEquals(0.0, BroadcastTimelineEngine.liveOffset(0.0, 1234.0), 0.0001)
+    }
+
+    @Test
+    fun trackAtUsesBinarySearch() {
+        val t1 = BroadcastTimelineEngine.trackAt(sampleStation.timedTracks, 250.0)
+        assertNotNull(t1)
+        assertEquals("Artist B — Song Two", t1!!.title)
+    }
+
+    @Test
+    fun stepStationWrapsBothDirections() {
+        val ids = listOf("flash-fm", "v-rock", "vcrr")
+        assertEquals(2, BroadcastTimelineEngine.stepStation(ids, "flash-fm", -1))
+        assertEquals(0, BroadcastTimelineEngine.stepStation(ids, "vcrr", +1))
+    }
+
+    @Test
+    fun mixCueTriggersVoiceOverDuckingOnSongToDJAndIntroToSong() {
+        val songSeg = ResolvedBroadcastSegment(
+            clip = AudioClip("s1", "Track 1", "Artist", BroadcastSegmentKind.MUSIC, 210.0, null, null, "s1.m4a"),
+            title = "Track 1",
+            artist = "Artist",
+            kind = BroadcastSegmentKind.MUSIC,
+            offsetInSegment = 0.0,
+            segmentDuration = 210.0,
+            isContinuousRecording = false,
+            scheduleIndex = 0
+        )
+        val djSeg = ResolvedBroadcastSegment(
+            clip = AudioClip("dj1", "DJ Banter", "Host", BroadcastSegmentKind.DJ, 10.0, null, null, "dj1.m4a"),
+            title = "DJ Banter",
+            artist = "Host",
+            kind = BroadcastSegmentKind.DJ,
+            offsetInSegment = 0.0,
+            segmentDuration = 10.0,
+            isContinuousRecording = false,
+            scheduleIndex = 1
+        )
+        val cue1 = BroadcastTimelineEngine.mixCue(songSeg, djSeg)
+        assertNotNull(cue1)
+        assertEquals(RadioMixCue.Style.SONG_INTO_DJ_VOICE_OVER, cue1!!.style)
+        assertEquals(0.34f, cue1.duckVolume, 0.001f)
+
+        val cue2 = BroadcastTimelineEngine.mixCue(djSeg, songSeg)
+        assertNotNull(cue2)
+        assertEquals(RadioMixCue.Style.DJ_INTRO_INTO_SONG, cue2!!.style)
+    }
+
+    @Test
+    fun buildDynamicScheduleInterleavesIdentsDJAndAds() {
+        val lib = StationAudioLibrary(
+            stationId = "flash-fm",
+            tracks = List(4) { i ->
+                AudioClip("t$i", "Song $i", "Artist", BroadcastSegmentKind.MUSIC, 180.0, null, null, "tracks/t$i.m4a")
+            },
+            djClips = listOf(AudioClip("d0", "DJ Talk", "Host", BroadcastSegmentKind.DJ, 12.0, null, null, "dj/d0.m4a")),
+            ads = listOf(AudioClip("a0", "Ad 1", "Ad", BroadcastSegmentKind.AD, 20.0, null, null, "ads/a0.m4a")),
+            idents = listOf(AudioClip("i0", "Flash FM ID", "ID", BroadcastSegmentKind.IDENT, 6.0, null, null, "idents/i0.m4a"))
+        )
+        val schedule = BroadcastTimelineEngine.buildDynamicSchedule(sampleStation, lib, DJCadence.FREQUENT)
+        assertTrue(schedule.any { it.kind == BroadcastSegmentKind.MUSIC })
+        assertTrue(schedule.any { it.kind == BroadcastSegmentKind.DJ })
+        assertTrue(schedule.any { it.kind == BroadcastSegmentKind.AD })
+        assertTrue(schedule.any { it.kind == BroadcastSegmentKind.IDENT })
+    }
+}

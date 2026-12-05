@@ -22,3 +22,14 @@ DerivedData/
 __pycache__/
 *.pyc
 *.pyo
+
+# Android
+*.apk
+*.aab
+*.jks
+*.keystore
+android/keystore/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties

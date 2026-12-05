@@ -12,7 +12,7 @@ struct MainRadioView: View {
     }
 
     private var visibleStations: [RadioStation] {
-        showFavoritesOnly ? favoriteStations : RadioCatalog.shared.allStationsWithOff
+        showFavoritesOnly ? favoriteStations : RadioCatalog.shared.playableStations
     }
 
     var body: some View {
@@ -49,6 +49,7 @@ struct MainRadioView: View {
                 secondaryHex: controller.currentStation.secondaryHex,
                 isScrubbing: controller.isScrubbingSelector,
                 isBuffering: controller.isBuffering,
+                isMuted: controller.isRadioMuted,
                 showSlideshow: controller.showBackdropSlideshow,
                 switchTrigger: controller.staticFlashCounter
             )
@@ -140,17 +141,6 @@ struct MainRadioView: View {
                 .fixedSize()
 
                 Spacer(minLength: 4)
-
-                Button {
-                    showSettings = true
-                } label: {
-                    Image(systemName: "slider.horizontal.3")
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(LeonidaTheme.warmIvory)
-                        .frame(width: 34, height: 34)
-                        .liquidGlassCircle()
-                }
-                .buttonStyle(.plain)
             }
 
             // Strictly centered dual-tier switch right beneath Dynamic Island
@@ -184,9 +174,9 @@ struct MainRadioView: View {
 
     @ViewBuilder
     private func bottomQuickBar(isLandscape: Bool) -> some View {
-        let isRadioActive = controller.isPlaying && !controller.currentStation.isRadioOff
+        let isRadioActive = !controller.isRadioMuted
 
-        HStack(spacing: 10) {
+        HStack(spacing: 6) {
             if controller.activeTier == .liveRadio {
                 Button {
                     HapticManager.shared.softTap()
@@ -200,10 +190,12 @@ struct MainRadioView: View {
                             : (l10n.isChinese ? "GTA VI 横条" : "GTA VI Bar"),
                         systemImage: controller.displayMode == .gta6Carousel ? "circle.dotted" : "rectangle.split.3x1"
                     )
-                    .font(.system(size: 12, weight: .bold, design: .rounded))
+                    .font(.system(size: 11, weight: .bold, design: .rounded))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
                     .foregroundStyle(LeonidaTheme.warmIvory)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, isLandscape ? 6 : 8)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, isLandscape ? 6 : 7)
                     .liquidGlassCapsule()
                 }
                 .buttonStyle(.plain)
@@ -218,34 +210,52 @@ struct MainRadioView: View {
                             : (l10n.isChinese ? "全部 \(RadioCatalog.shared.playableStations.count) 台" : "All \(RadioCatalog.shared.playableStations.count)"),
                         systemImage: showFavoritesOnly ? "heart.fill" : "antenna.radiowaves.left.and.right"
                     )
-                    .font(.system(size: 12, weight: .bold, design: .rounded))
+                    .font(.system(size: 11, weight: .bold, design: .rounded))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
                     .foregroundStyle(showFavoritesOnly ? LeonidaTheme.coralPink : LeonidaTheme.warmIvory)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, isLandscape ? 6 : 8)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, isLandscape ? 6 : 7)
                     .liquidGlassCapsule(tint: showFavoritesOnly ? LeonidaTheme.coralPink : nil)
                 }
                 .buttonStyle(.plain)
             }
 
-            Spacer()
+            Spacer(minLength: 4)
 
-            Button {
-                controller.togglePlayPause()
-            } label: {
-                Label(
-                    isRadioActive
-                        ? (l10n.isChinese ? "关闭" : "OFF")
-                        : (l10n.isChinese ? "开启" : "ON"),
-                    systemImage: "power"
-                )
-                .font(.system(size: 12, weight: .black, design: .monospaced))
-                .foregroundStyle(isRadioActive ? LeonidaTheme.warmIvory : LeonidaTheme.coralPink)
-                .padding(.horizontal, 12)
-                .padding(.vertical, isLandscape ? 6 : 8)
-                .liquidGlassCapsule(tint: isRadioActive ? nil : LeonidaTheme.coralPink)
+            HStack(spacing: 6) {
+                Button {
+                    HapticManager.shared.softTap()
+                    showSettings = true
+                } label: {
+                    Image(systemName: "slider.horizontal.3")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(LeonidaTheme.warmIvory)
+                        .frame(width: isLandscape ? 30 : 32, height: isLandscape ? 30 : 32)
+                        .liquidGlassCircle()
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    controller.togglePlayPause()
+                } label: {
+                    Label(
+                        isRadioActive
+                            ? (l10n.isChinese ? "关闭" : "OFF")
+                            : (l10n.isChinese ? "开启" : "ON"),
+                        systemImage: "power"
+                    )
+                    .font(.system(size: 11.5, weight: .black, design: .monospaced))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .foregroundStyle(isRadioActive ? LeonidaTheme.warmIvory : LeonidaTheme.coralPink)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, isLandscape ? 6 : 7)
+                    .liquidGlassCapsule(tint: isRadioActive ? nil : LeonidaTheme.coralPink)
+                }
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 12)
     }
 }

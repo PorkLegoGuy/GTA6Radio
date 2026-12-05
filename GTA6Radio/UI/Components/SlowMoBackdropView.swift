@@ -90,6 +90,7 @@ struct SlowMoBackdropView: View {
     let secondaryHex: String
     let isScrubbing: Bool
     let isBuffering: Bool
+    let isMuted: Bool
     let showSlideshow: Bool
     let switchTrigger: Int
 
@@ -98,7 +99,7 @@ struct SlowMoBackdropView: View {
     @State private var blurClearTask: Task<Void, Never>?
 
     private var shouldBlur: Bool {
-        isScrubbing || isBuffering || isTransitionBlurring
+        isScrubbing || isBuffering || isTransitionBlurring || isMuted
     }
 
     var body: some View {

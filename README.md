@@ -1,7 +1,8 @@
-# Vice Radio — 原生 iOS GTA 6 电台播放器
+# Vice Radio — 原生 iOS & Android GTA 6 电台播放器
 
 ![iOS 17+](https://img.shields.io/badge/iOS-17.0%2B-000000?logo=apple)
-![SwiftUI](https://img.shields.io/badge/SwiftUI-Native-F05138?logo=swift&logoColor=white)
+![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B%20Phone%20%26%20Tablet-3DDC84?logo=android&logoColor=white)
+![SwiftUI & Compose](https://img.shields.io/badge/UI-SwiftUI%20%7C%20Jetpack%20Compose-F05138?logo=swift&logoColor=white)
 ![Built with Antigravity](https://img.shields.io/badge/Built%20with-Google%20Antigravity-4285F4?logo=google&logoColor=white)
 ![Powered by Gemini](https://img.shields.io/badge/Model-Gemini-8E75B2?logo=googlegemini&logoColor=white)
 ![License: MIT](https://img.shields.io/badge/License-MIT-green)
@@ -10,7 +11,7 @@
 
 > **by PorkLegoGuy** · 使用 **Google Antigravity（Gemini）** 协同开发 · 灵感与备用测试音源来自原作者 **ShrikarT** 的开源项目：[gta-radio-player](https://github.com/ShrikarT/gta-radio-player)（[gtamusic.fun](https://gtamusic.fun)）
 
-1:1 还原 **Grand Theft Auto VI** 电台交互体验的原生 SwiftUI + UIKit iOS 应用，收录全部 **23 个官方直播电台** 与 **On Demand 播客点播**，支持自定义 Cloudflare R2 / NAS 远端清单、本地离线缓存、原生灵动岛与锁屏全屏封面播放控制。
+1:1 还原 **Grand Theft Auto VI** 电台交互体验的跨平台原生播放器（**iOS SwiftUI/UIKit + Android Kotlin/Jetpack Compose & Media3**），收录全部 **23 个官方直播电台** 与 **On Demand 播客点播**，支持自定义 Cloudflare R2 / NAS 远端清单、本地离线缓存、iOS 灵动岛与 Android 锁屏/蓝牙媒体控制，全面自适应手机与平板横竖屏。
 
 ---
 
@@ -26,9 +27,10 @@
 
 ## 核心特性
 
-1. **双模式 GTA 电台交互（液态玻璃 UI）**
-   - **GTA VI 横向轮播条**：1:1 方形电台台标、底栏 `[L1] ━━▮━━━━ [R1]` 调节滑轨、双层 **`直播电台` ↔ `播客点播`** 切换、28 张 GTA VI 官图主角/人物/加载画面动态背景（支持横竖屏），搜台未起播前保持持续电流声与背景模糊、正常出声即变清晰（超时 30 秒自动回落演示音频）。
-   - **经典 360° 圆形轮盘**：按住拖动选台即时放大、松手回弹、支持真机触觉棘轮震动反馈与持续调频电流声。
+1. **双模式 GTA 电台交互与原地开关体验（v1.0.2）**
+   - **取消独立关机选项，还原游戏原地开关**：轮播条与 360° 轮盘仅保留 23 个可播电台，直接在当前选中的电台点击图标、轮盘中心或右下角电源键原地开启/关闭。关闭后背景壁纸与所有电台图标同步进入柔和模糊与色彩减半状态，开启即刻恢复清晰全彩。
+   - **设置按钮移至右下角电源键旁**：释放顶部 HUD 空间，单手握持与平板操作更顺手。
+   - **GTA VI 横向轮播条 & 经典 360° 圆形轮盘**：1:1 方形台标、底栏 `[L1] ━━▮━━━━ [R1]` 滑轨、**28 张 GTA VI 官图主角/人物/加载画面背景**（横/竖屏），搜台未起播前保持持续电流声与模糊、出声即清（30 秒超时自动回落演示音频）。
    - **1:1 真实电台双轨 DJ 叠播混音 & 24/7 时间轴**：支持歌曲尾奏渐弱时切入 `DJ Outro` / 台呼旁白、以及歌曲前奏在 `DJ Intro` 尾声垫底渐入的高保真电台混音体验。
 
 2. **原生灵动岛 + 锁屏全屏专辑封面**
@@ -58,7 +60,9 @@ python3 scripts/upload_to_r2.py --pack-dir /path/to/pack --bucket your-bucket
 
 ---
 
-## 本地编译（Xcode + XcodeGen）
+## 本地编译
+
+### iOS（Xcode + XcodeGen）
 
 ```bash
 brew install xcodegen
@@ -67,6 +71,15 @@ open GTA6Radio.xcodeproj
 ```
 
 - 在 **Signing & Capabilities** 选择你自己的个人或开发者 Team，直接运行到真机或模拟器即可。
+
+### Android（Kotlin + Jetpack Compose + Media3）
+
+位于 [`android/`](android/) 目录，已开启 R8 代码与资源混淆压缩（Release APK 约 15 MB），原生兼容手机与平板设备横竖屏（`minSdk 26` / `targetSdk 35`）：
+
+```bash
+cd android
+./gradlew testReleaseUnitTest assembleRelease
+```
 
 ---
 

@@ -23,6 +23,10 @@ final class RadioAudioController: ObservableObject {
     @Published private(set) var currentSegmentKind: BroadcastSegmentKind = .off
     @Published private(set) var currentSourceStatus: StationSourceStatus = .builtInDemo
 
+    var isRadioMuted: Bool {
+        !isPlaying || currentStation.isRadioOff
+    }
+
     @Published var activeTier: RadioTier = .liveRadio {
         didSet {
             if oldValue != activeTier {
@@ -174,7 +178,7 @@ final class RadioAudioController: ObservableObject {
                 guard self.isPlaying,
                       self.activeTier == .liveRadio,
                       !self.currentStation.isRadioOff else {
-                    if self.activeTier == .liveRadio {
+                    if self.activeTier == .liveRadio && self.currentSegmentKind != .off {
                         self.refreshMetadataPreviewOnly()
                     }
                     return
@@ -212,7 +216,9 @@ final class RadioAudioController: ObservableObject {
                 }
             }
 
-        if !ProcessInfo.processInfo.arguments.contains("--no-auto-tune") {
+        if ProcessInfo.processInfo.arguments.contains("--start-muted") {
+            turnRadioOff()
+        } else if !ProcessInfo.processInfo.arguments.contains("--no-auto-tune") {
             Task { @MainActor in
                 try? await Task.sleep(nanoseconds: 500_000_000)
                 if !self.isPlaying && !self.currentStation.isRadioOff {
@@ -225,8 +231,10 @@ final class RadioAudioController: ObservableObject {
     // MARK: - Public Controls
 
     func togglePlayPause() {
-        if currentStation.isRadioOff || !isPlaying {
-            let target = catalog.station(id: lastPlayableStationID) ?? catalog.playableStations.first ?? .radioOff
+        if isRadioMuted {
+            let target = currentStation.isRadioOff
+                ? (catalog.station(id: lastPlayableStationID) ?? catalog.playableStations.first ?? .radioOff)
+                : currentStation
             if activeTier == .onDemand, let ep = currentEpisode {
                 playEpisode(ep)
             } else {
@@ -240,7 +248,13 @@ final class RadioAudioController: ObservableObject {
     func turnRadioOff() {
         HapticManager.shared.heavySwitch()
         stopAllAudio()
-        currentStation = .radioOff
+        if currentStation.isRadioOff {
+            currentStation = catalog.station(id: lastPlayableStationID)
+                ?? catalog.playableStations.first
+                ?? .radioOff
+        } else {
+            lastPlayableStationID = currentStation.id
+        }
         isPlaying = false
         currentTrackTitle = LocalizationManager.t("电台已关闭", "Radio Off")
         currentArtist = LocalizationManager.t("车内广播已静音", "Leonida Audio Muted")
@@ -1194,7 +1208,7 @@ final class RadioAudioController: ObservableObject {
 
     private func updateNowPlayingInfo() {
         let center = MPNowPlayingInfoCenter.default()
-        if currentStation.isRadioOff && activeTier == .liveRadio {
+        if isRadioMuted && activeTier == .liveRadio {
             center.playbackState = .stopped
         } else {
             center.playbackState = isPlaying ? .playing : .paused
@@ -1220,10 +1234,10 @@ final class RadioAudioController: ObservableObject {
             }
         } else {
             info[MPMediaItemPropertyTitle] = currentTrackTitle
-            info[MPMediaItemPropertyArtist] = currentStation.isRadioOff
+            info[MPMediaItemPropertyArtist] = isRadioMuted
                 ? "Leonida Radio"
                 : "\(currentStation.name) (\(currentStation.frequency)) • \(currentArtist)"
-            info[MPMediaItemPropertyAlbumTitle] = currentStation.isRadioOff ? "Vice Radio" : currentStation.name
+            info[MPMediaItemPropertyAlbumTitle] = isRadioMuted ? "Vice Radio" : currentStation.name
             info[MPNowPlayingInfoPropertyIsLiveStream] = true
             if let artwork = CarPlayArtworkRenderer.shared.nowPlayingArtwork(for: currentStation) {
                 info[MPMediaItemPropertyArtwork] = artwork

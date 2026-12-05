@@ -1,7 +1,8 @@
-# Vice Radio — Native iOS GTA VI Radio Player
+# Vice Radio — Native iOS & Android GTA VI Radio Player
 
 ![iOS 17+](https://img.shields.io/badge/iOS-17.0%2B-000000?logo=apple)
-![SwiftUI](https://img.shields.io/badge/SwiftUI-Native-F05138?logo=swift&logoColor=white)
+![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B%20Phone%20%26%20Tablet-3DDC84?logo=android&logoColor=white)
+![SwiftUI & Compose](https://img.shields.io/badge/UI-SwiftUI%20%7C%20Jetpack%20Compose-F05138?logo=swift&logoColor=white)
 ![Built with Antigravity](https://img.shields.io/badge/Built%20with-Google%20Antigravity-4285F4?logo=google&logoColor=white)
 ![Powered by Gemini](https://img.shields.io/badge/Model-Gemini-8E75B2?logo=googlegemini&logoColor=white)
 ![License: MIT](https://img.shields.io/badge/License-MIT-green)
@@ -10,7 +11,7 @@
 
 > **by PorkLegoGuy** · Built with **Google Antigravity (Gemini)** · Original inspiration and backup test audio source by **ShrikarT**: [gta-radio-player](https://github.com/ShrikarT/gta-radio-player) ([gtamusic.fun](https://gtamusic.fun))
 
-A native SwiftUI + UIKit iOS radio player faithfully recreating the **Grand Theft Auto VI** radio experience. Includes all **23 official live radio stations** plus **On Demand podcasts**, with support for custom Cloudflare R2 / NAS remote manifests, offline caching, native iOS Dynamic Island playback, and Lock Screen full-screen cover art controls.
+A cross-platform native radio player (**iOS SwiftUI/UIKit + Android Kotlin/Jetpack Compose & Media3**) faithfully recreating the **Grand Theft Auto VI** radio experience across Phones and Tablets. Includes all **23 official live radio stations** plus **On Demand podcasts**, custom Cloudflare R2 / NAS remote manifests, offline caching, iOS Dynamic Island, and Android Media3 lock-screen & Bluetooth controls.
 
 ---
 
@@ -26,10 +27,11 @@ A native SwiftUI + UIKit iOS radio player faithfully recreating the **Grand Thef
 
 ## Key Features
 
-1. **Dual-Mode GTA Radio Experience (Liquid Glass UI)**
-   - **GTA VI Horizontal Carousel**: 1:1 square station logos, bottom `[L1] ━━▮━━━━ [R1]` scrubber bar, dual-tier **`Live Radio` ↔ `On Demand`** toggle, **28 official GTA VI character, protagonist & key-art backdrops** (Portrait & Landscape), continuous FM tuning static with synchronized blur until playback begins (with automatic **30s timeout fallback** to built-in demo audio).
-   - **Classic 360° Radio Wheel**: Hold and drag to zoom-select any station, spring-back animation on release, native haptic detent feedback, and continuous analog FM static tuning bursts.
-   - **1:1 Dual-Deck DJ Voice-Over Mixing & 24/7 Director**: Real dual-`AVPlayer` crossfade engine that ducks music and layers `DJ Outro` / `Ident` over a song's ending, and sneaks the next song in underneath `DJ Intro` ("hitting the post") before swelling back to full volume.
+1. **Dual-Mode GTA Radio Experience & In-Place Power Toggle (v1.0.2)**
+   - **In-Place Power Without Separate `RADIO OFF` Tile**: Both Carousel and Classic 360° Wheel display only the 23 playable stations; toggle power directly on the active station, wheel center, or bottom-right Power button. Turning OFF keeps your station selected while blurring both the backdrop and all station icons at half color saturation until switched back ON.
+   - **Bottom-Right Settings Placement**: Settings moved beside the Power pill in the bottom bar for cleaner header symmetry and thumb-friendly access.
+   - **GTA VI Horizontal Carousel & Classic 360° Wheel**: 1:1 square logos, bottom `[L1] ━━▮━━━━ [R1]` scrubber, **28 official GTA VI character, protagonist & key-art backdrops** (Portrait & Landscape), continuous FM tuning static + synchronized blur until playback begins (**30s timeout fallback** to built-in demo synth).
+   - **1:1 Dual-Deck DJ Voice-Over Mixing & 24/7 Director**: Real dual-player crossfade engine that ducks music and layers `DJ Outro` / `Ident` over a song's ending, and sneaks the next song in underneath `DJ Intro` ("hitting the post").
 
 2. **Native Dynamic Island + Lock Screen Full-Screen Cover Art**
    - Built directly on **`MPNowPlayingInfoCenter` + `MPRemoteCommandCenter`** (matching Apple Music natively without extra Live Activity cards):
@@ -58,7 +60,9 @@ Once uploaded, enter your manifest URL (for example `https://your-r2-domain.exam
 
 ---
 
-## Building Locally (Xcode + XcodeGen)
+## Building Locally
+
+### iOS (Xcode + XcodeGen)
 
 ```bash
 brew install xcodegen
@@ -67,6 +71,15 @@ open GTA6Radio.xcodeproj
 ```
 
 - Select your personal or developer Team under **Signing & Capabilities** and run directly on your iPhone or Simulator.
+
+### Android (Kotlin + Jetpack Compose + Media3)
+
+Located under [`android/`](android/) with R8 minification & resource shrinking (~15 MB release APK), supporting Phones and Tablets across Portrait and Landscape orientations (`minSdk 26` / `targetSdk 35`):
+
+```bash
+cd android
+./gradlew testReleaseUnitTest assembleRelease
+```
 
 ---
 

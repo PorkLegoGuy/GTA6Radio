@@ -94,25 +94,35 @@ struct ClassicRadioWheelView: View {
                 let isSelected = index == activeIndex
                 let isHovered = isDragging && index == hoveredIndex
                 let isRestingActive = !isDragging && isSelected
+                let isMuted = controller.isRadioMuted
 
                 StationEmblemView(
                     station: station,
                     size: emblemSize,
                     isSelected: isSelected
                 )
+                .saturation(isMuted ? 0.35 : 1.0)
+                .opacity(isMuted ? 0.52 : 1.0)
+                .blur(radius: isMuted ? 1.6 : 0.0)
                 .scaleEffect(isHovered ? 1.62 : (isRestingActive ? 1.18 : 1.0))
                 .zIndex(isHovered ? 30 : (isRestingActive ? 10 : 1))
+                .animation(.easeInOut(duration: 0.25), value: isMuted)
                 .animation(.spring(response: 0.18, dampingFraction: 0.72), value: isHovered)
                 .animation(.spring(response: 0.22, dampingFraction: 0.78), value: isRestingActive)
                 .offset(x: x, y: y)
                 .onTapGesture {
                     hoveredIndex = index
-                    controller.tuneToStation(station, playStatic: true)
+                    if isSelected {
+                        controller.togglePlayPause()
+                    } else {
+                        controller.tuneToStation(station, playStatic: true)
+                    }
                 }
             }
 
+            let showMutedCenter = controller.isRadioMuted && !isDragging
             VStack(spacing: 4) {
-                Text(displayedStation.isRadioOff ? (l10n.isChinese ? "已关闭" : "OFF") : displayedStation.frequency)
+                Text(showMutedCenter ? (l10n.isChinese ? "已关闭" : "OFF") : displayedStation.frequency)
                     .font(.system(size: 10, weight: .bold, design: .monospaced))
                     .foregroundStyle(Color(hex: displayedStation.accentHex))
 
@@ -131,7 +141,7 @@ struct ClassicRadioWheelView: View {
                     .lineLimit(2)
 
                 SignalWaveformView(
-                    isActive: controller.isPlaying && !displayedStation.isRadioOff,
+                    isActive: !controller.isRadioMuted,
                     accentColor: Color(hex: displayedStation.accentHex),
                     barCount: 8
                 )
@@ -210,7 +220,8 @@ struct ClassicRadioWheelView: View {
                 .foregroundStyle(LeonidaTheme.warmIvory)
                 .lineLimit(1)
 
-            Text(station.isRadioOff ? (l10n.isChinese ? "广播已关闭" : "AUDIO OFF") : "\(station.frequency) • \(station.genre)")
+            let showMutedInfo = controller.isRadioMuted && !isDragging
+            Text(showMutedInfo ? (l10n.isChinese ? "广播已关闭" : "AUDIO OFF") : "\(station.frequency) • \(station.genre)")
                 .font(.system(size: 11, weight: .semibold, design: .monospaced))
                 .foregroundStyle(accent)
 
@@ -221,7 +232,7 @@ struct ClassicRadioWheelView: View {
                 .foregroundStyle(LeonidaTheme.warmIvory)
                 .lineLimit(2)
 
-            if !station.hosts.isEmpty && !station.isRadioOff {
+            if !station.hosts.isEmpty && !showMutedInfo {
                 Text(l10n.isChinese ? "主持人：\(station.hosts)" : "Hosted by \(station.hosts)")
                     .font(.caption)
                     .foregroundStyle(LeonidaTheme.mutedIvory)
@@ -230,7 +241,7 @@ struct ClassicRadioWheelView: View {
 
             HStack {
                 SignalWaveformView(
-                    isActive: controller.isPlaying && !station.isRadioOff,
+                    isActive: !controller.isRadioMuted,
                     accentColor: accent,
                     barCount: 22
                 )

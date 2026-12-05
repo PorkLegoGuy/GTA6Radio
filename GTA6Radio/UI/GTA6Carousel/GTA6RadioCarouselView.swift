@@ -133,16 +133,24 @@ struct GTA6RadioCarouselView: View {
                 LazyHStack(spacing: max(12, itemSize * 0.14)) {
                     ForEach(stations) { station in
                         let isCurrent = station.id == activeStation.id
+                        let isMuted = controller.isRadioMuted
                         Button {
-                            controller.tuneToStation(station, playStatic: true)
+                            if isCurrent {
+                                controller.togglePlayPause()
+                            } else {
+                                controller.tuneToStation(station, playStatic: true)
+                            }
                         } label: {
                             StationEmblemView(
                                 station: station,
                                 size: itemSize,
                                 isSelected: isCurrent
                             )
+                            .saturation(isMuted ? 0.35 : 1.0)
+                            .opacity(isMuted ? 0.52 : (isCurrent ? 1.0 : 0.90))
+                            .blur(radius: isMuted ? 1.8 : 0.0)
                             .scaleEffect(isCurrent ? 1.07 : 0.91)
-                            .opacity(isCurrent ? 1.0 : 0.90)
+                            .animation(.easeInOut(duration: 0.25), value: isMuted)
                             .animation(.spring(response: 0.24, dampingFraction: 0.8), value: isCurrent)
                         }
                         .buttonStyle(.plain)
@@ -266,14 +274,14 @@ struct GTA6RadioCarouselView: View {
                 }
             }
 
-            Text((activeStation.isRadioOff ? (l10n.isChinese ? "广播已静音" : "AUDIO MUTED") : controller.currentTrackTitle).uppercased())
+            Text((controller.isRadioMuted ? (l10n.isChinese ? "广播已静音" : "AUDIO MUTED") : controller.currentTrackTitle).uppercased())
                 .font(.system(size: isLandscape ? 13 : 15, weight: .bold, design: .rounded))
                 .tracking(0.6)
                 .foregroundStyle(LeonidaTheme.warmIvory)
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
 
-            if !activeStation.isRadioOff && !controller.currentArtist.isEmpty {
+            if !controller.isRadioMuted && !controller.currentArtist.isEmpty {
                 Text(controller.currentArtist.uppercased())
                     .font(.system(size: isLandscape ? 11 : 13, weight: .semibold, design: .rounded))
                     .tracking(0.5)
@@ -297,7 +305,7 @@ struct GTA6RadioCarouselView: View {
         VStack(alignment: .leading, spacing: 12) {
             badgeRow(accent: accent)
 
-            if !activeStation.hosts.isEmpty && !activeStation.isRadioOff {
+            if !activeStation.hosts.isEmpty && !controller.isRadioMuted {
                 HStack(spacing: 6) {
                     Image(systemName: "mic.fill")
                         .font(.caption2)
@@ -313,7 +321,7 @@ struct GTA6RadioCarouselView: View {
 
             HStack {
                 SignalWaveformView(
-                    isActive: controller.isPlaying && !activeStation.isRadioOff,
+                    isActive: !controller.isRadioMuted,
                     accentColor: accent,
                     barCount: 28
                 )
@@ -343,7 +351,7 @@ struct GTA6RadioCarouselView: View {
                     }
                 }
 
-                Text(activeStation.isRadioOff
+                Text(controller.isRadioMuted
                      ? (l10n.isChinese ? "广播已静音" : "AUDIO MUTED")
                      : (controller.currentArtist.isEmpty
                         ? controller.currentTrackTitle
@@ -352,7 +360,7 @@ struct GTA6RadioCarouselView: View {
                     .foregroundStyle(LeonidaTheme.warmIvory.opacity(0.95))
                     .lineLimit(1)
 
-                if !activeStation.hosts.isEmpty && !activeStation.isRadioOff {
+                if !activeStation.hosts.isEmpty && !controller.isRadioMuted {
                     Text(l10n.isChinese
                          ? "\(activeStation.frequency) • 主持人：\(activeStation.hosts)"
                          : "\(activeStation.frequency) • Hosted by \(activeStation.hosts)")
@@ -366,7 +374,7 @@ struct GTA6RadioCarouselView: View {
 
             HStack(spacing: 10) {
                 SignalWaveformView(
-                    isActive: controller.isPlaying && !activeStation.isRadioOff,
+                    isActive: !controller.isRadioMuted,
                     accentColor: accent,
                     barCount: 16
                 )

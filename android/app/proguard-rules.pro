@@ -1,0 +1,3 @@
+-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
+-keep class com.leonida.viceradio.** { *; }
+-dontwarn androidx.media3.**
