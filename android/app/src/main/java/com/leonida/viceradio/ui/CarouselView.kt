@@ -27,8 +27,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,6 +51,7 @@ import androidx.compose.ui.unit.sp
 import com.leonida.viceradio.audio.RadioController
 import com.leonida.viceradio.audio.RadioUiState
 import com.leonida.viceradio.model.RadioStation
+import kotlin.math.abs
 
 @Composable
 fun GTA6RadioCarouselView(
@@ -60,24 +67,42 @@ fun GTA6RadioCarouselView(
 
     LaunchedEffect(activeIndex, stations.size) {
         if (activeIndex in stations.indices) {
-            listState.animateScrollToItem(activeIndex)
+            listState.animateScrollToItem(index = activeIndex, scrollOffset = 0)
         }
     }
 
-    LaunchedEffect(listState.isScrollInProgress) {
-        controller.setScrubbingSelector(listState.isScrollInProgress)
+    LaunchedEffect(listState, stations) {
+        snapshotFlow { listState.isScrollInProgress }
+            .distinctUntilChanged()
+            .collectLatest { scrolling ->
+                controller.setScrubbingSelector(scrolling)
+                if (!scrolling && stations.size > 1) {
+                    delay(140L)
+                    val layoutInfo = listState.layoutInfo
+                    val viewportCenter = (layoutInfo.viewportStartOffset + layoutInfo.viewportEndOffset) / 2
+                    val centerItem = layoutInfo.visibleItemsInfo.minByOrNull { item ->
+                        abs((item.offset + item.size / 2) - viewportCenter)
+                    }
+                    if (centerItem != null && centerItem.index in stations.indices) {
+                        val settled = stations[centerItem.index]
+                        if (settled.id != state.currentStation?.id) {
+                            controller.tuneToStation(settled, playStatic = true)
+                        }
+                    }
+                }
+            }
     }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val isLandscape = maxWidth > maxHeight
         val isTablet = min(maxWidth, maxHeight) >= 580.dp
-        val isSplitTablet = isLandscape && maxWidth >= 820.dp
+        val isSplitTablet = isLandscape && isTablet && maxWidth >= 860.dp
 
         val itemSize: Dp = when {
-            isSplitTablet -> (maxHeight * 0.25f).coerceIn(96.dp, 136.dp)
-            isLandscape -> (maxHeight * 0.23f).coerceIn(72.dp, 102.dp)
+            isSplitTablet -> (maxHeight * 0.28f).coerceIn(104.dp, 146.dp)
+            isLandscape -> (maxHeight - 134.dp).coerceIn(92.dp, 148.dp)
             isTablet -> (maxWidth * 0.16f).coerceIn(112.dp, 148.dp)
-            else -> (maxWidth * 0.24f).coerceIn(88.dp, 108.dp)
+            else -> (maxWidth * 0.22f).coerceIn(82.dp, 102.dp)
         }
 
         if (isSplitTablet) {
@@ -111,13 +136,13 @@ fun GTA6RadioCarouselView(
             }
         } else if (isLandscape) {
             Column(
-                modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 2.dp),
+                verticalArrangement = Arrangement.SpaceEvenly,
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 CarouselStrip(controller, state, stations, activeStation, itemSize, listState)
-                BumperScrubberBar(controller, stations, activeIndex, modifier = Modifier.fillMaxWidth(0.55f))
-                LandscapeBottomCard(controller, state, activeStation, accent, modifier = Modifier.fillMaxWidth(0.92f))
+                BumperScrubberBar(controller, stations, activeIndex, modifier = Modifier.fillMaxWidth(0.76f))
+                LandscapeBottomCard(controller, state, activeStation, accent, modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp))
             }
         } else {
             Column(
@@ -161,38 +186,48 @@ private fun CarouselStrip(
     listState: androidx.compose.foundation.lazy.LazyListState
 ) {
     val canStep = stations.size > 1
+    val snapFling = rememberSnapFlingBehavior(lazyListState = listState)
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         CircleStepButton(enabled = canStep, pointingRight = false) {
             controller.stepStation(-1, onlyFavorites = stations.size < state.stations.size)
         }
-        LazyRow(
-            state = listState,
+        BoxWithConstraints(
             modifier = Modifier.weight(1f).height(itemSize * 1.24f),
-            contentPadding = PaddingValues(horizontal = itemSize * 0.45f),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically
+            contentAlignment = Alignment.Center
         ) {
-            itemsIndexed(stations, key = { _, s -> s.id }) { _, station ->
-                val isCurrent = station.id == activeStation.id
-                StationEmblemView(
-                    station = station,
-                    size = itemSize,
-                    isSelected = isCurrent,
-                    isMuted = state.isRadioMuted,
-                    modifier = Modifier
-                        .graphicsLayer {
-                            val s = if (isCurrent) 1.07f else 0.91f
-                            scaleX = s
-                            scaleY = s
-                        }
-                        .clickable {
-                            if (isCurrent) controller.togglePlayPause()
-                            else controller.tuneToStation(station, playStatic = true)
-                        }
-                )
+            val sidePad = ((maxWidth - itemSize) / 2f).coerceAtLeast(0.dp)
+            val gap = maxOf(12.dp, itemSize * 0.14f)
+            LazyRow(
+                state = listState,
+                flingBehavior = snapFling,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(horizontal = sidePad),
+                horizontalArrangement = Arrangement.spacedBy(gap),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                itemsIndexed(stations, key = { _, s -> s.id }) { _, station ->
+                    val isCurrent = station.id == activeStation.id
+                    StationEmblemView(
+                        station = station,
+                        size = itemSize,
+                        isSelected = isCurrent,
+                        isMuted = state.isRadioMuted,
+                        modifier = Modifier
+                            .graphicsLayer {
+                                val s = if (isCurrent) 1.07f else 0.91f
+                                scaleX = s
+                                scaleY = s
+                            }
+                            .clickable {
+                                if (isCurrent) controller.togglePlayPause()
+                                else controller.tuneToStation(station, playStatic = true)
+                            }
+                    )
+                }
             }
         }
         CircleStepButton(enabled = canStep, pointingRight = true) {

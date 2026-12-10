@@ -352,30 +352,29 @@ enum BroadcastTimelineEngine {
             return tracks
         }
 
-        // Partition DJ clips into song-specific Intros/Outros vs general DJ banter/talk
-        let songSpecificIntros = allDJs.filter { $0.title.lowercased().hasPrefix("dj intro - ") }
-        let songSpecificOutros = allDJs.filter { $0.title.lowercased().hasPrefix("dj outro - ") }
-        let generalDJs = allDJs.filter {
-            let lower = $0.title.lowercased()
-            return !lower.hasPrefix("dj intro - ") && !lower.hasPrefix("dj outro - ")
-        }
-        let fallbackDJs = generalDJs.isEmpty ? allDJs : generalDJs
+        // Partition DJ clips strictly: song-specific Intros/Outros MUST NEVER fall back to random banter
+        let songSpecificIntros = allDJs.filter { isSongIntroClip($0) }
+        let songSpecificOutros = allDJs.filter { isSongOutroClip($0) }
+        let generalDJs = allDJs.filter { !isSongIntroClip($0) && !isSongOutroClip($0) }
 
-        // Partition ad clips into DJ Into Ads lead-ins vs actual commercials
+        // Partition ad & news clips into lead-ins vs actual segments
         let intoAdClips = allAds.filter { isIntoAdsClip($0) }
         let commercialClips = allAds.filter { !isIntoAdsClip($0) }
+        let intoNewsClips = news.filter { isIntoNewsClip($0) }
+        let actualNewsClips = news.filter { !isIntoNewsClip($0) }
 
         var schedule: [AudioClip] = []
         var djIdx = 0
         var intoAdIdx = 0
         var adIdx = 0
         var identIdx = 0
+        var intoNewsIdx = 0
         var newsIdx = 0
 
         let djEvery = cadence == .frequent ? 1 : 2
         let adEvery = cadence == .frequent ? 2 : 3
-        let identEvery = cadence == .frequent ? 3 : 4
-        let newsEvery = cadence == .frequent ? 4 : 6
+        let identEvery = cadence == .frequent ? 1 : 2
+        let newsEvery = cadence == .frequent ? 3 : 5
 
         for (i, track) in tracks.enumerated() {
             if !idents.isEmpty && i % identEvery == 0 {
@@ -383,29 +382,32 @@ enum BroadcastTimelineEngine {
                 identIdx += 1
             }
 
-            if let matchingIntro = matchingDJClip(for: track, from: songSpecificIntros) {
+            if let matchingIntro = matchingDJClip(for: track, from: songSpecificIntros, using: &rng) {
                 schedule.append(matchingIntro)
-            } else if !fallbackDJs.isEmpty && i % djEvery == 0 {
-                schedule.append(fallbackDJs[djIdx % fallbackDJs.count])
+            } else if !generalDJs.isEmpty && i % djEvery == 0 {
+                schedule.append(generalDJs[djIdx % generalDJs.count])
                 djIdx += 1
             }
 
             schedule.append(track)
 
-            if let matchingOutro = matchingDJClip(for: track, from: songSpecificOutros) {
+            if let matchingOutro = matchingDJClip(for: track, from: songSpecificOutros, using: &rng) {
                 schedule.append(matchingOutro)
             }
 
-            if !commercialClips.isEmpty && (i + 1) % adEvery == 0 {
+            let hasAnyAdContent = !commercialClips.isEmpty || !intoAdClips.isEmpty
+            if hasAnyAdContent && (i + 1) % adEvery == 0 {
                 if !intoAdClips.isEmpty {
                     schedule.append(intoAdClips[intoAdIdx % intoAdClips.count])
                     intoAdIdx += 1
                 }
-                schedule.append(commercialClips[adIdx % commercialClips.count])
-                adIdx += 1
-                if cadence == .frequent && commercialClips.count > 1 {
+                if !commercialClips.isEmpty {
                     schedule.append(commercialClips[adIdx % commercialClips.count])
                     adIdx += 1
+                    if cadence == .frequent && commercialClips.count > 1 {
+                        schedule.append(commercialClips[adIdx % commercialClips.count])
+                        adIdx += 1
+                    }
                 }
                 if !idents.isEmpty {
                     schedule.append(idents[identIdx % idents.count])
@@ -413,12 +415,35 @@ enum BroadcastTimelineEngine {
                 }
             }
 
-            if !news.isEmpty && (i + 1) % newsEvery == 0 {
-                schedule.append(news[newsIdx % news.count])
-                newsIdx += 1
+            let hasAnyNewsContent = !actualNewsClips.isEmpty || !intoNewsClips.isEmpty
+            if hasAnyNewsContent && (i + 1) % newsEvery == 0 {
+                if !intoNewsClips.isEmpty {
+                    schedule.append(intoNewsClips[intoNewsIdx % intoNewsClips.count])
+                    intoNewsIdx += 1
+                }
+                if !actualNewsClips.isEmpty {
+                    schedule.append(actualNewsClips[newsIdx % actualNewsClips.count])
+                    newsIdx += 1
+                }
             }
         }
         return schedule
+    }
+
+    private static func isSongIntroClip(_ clip: AudioClip) -> Bool {
+        let lowerTitle = clip.title.lowercased()
+        let lowerPath = clip.relativePath.lowercased()
+        return lowerTitle.hasPrefix("dj intro -")
+            || lowerTitle.contains("intro - ")
+            || lowerPath.contains("dj-intro-")
+    }
+
+    private static func isSongOutroClip(_ clip: AudioClip) -> Bool {
+        let lowerTitle = clip.title.lowercased()
+        let lowerPath = clip.relativePath.lowercased()
+        return lowerTitle.hasPrefix("dj outro -")
+            || lowerTitle.contains("outro - ")
+            || lowerPath.contains("dj-outro-")
     }
 
     private static func isIntoAdsClip(_ clip: AudioClip) -> Bool {
@@ -430,13 +455,70 @@ enum BroadcastTimelineEngine {
             || lowerPath.contains("into_ads")
     }
 
-    private static func matchingDJClip(for track: AudioClip, from candidates: [AudioClip]) -> AudioClip? {
-        guard !candidates.isEmpty else { return nil }
-        let needleTitle = track.title.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
-        guard needleTitle.count >= 3 else { return nil }
-        return candidates.first { clip in
-            clip.title.lowercased().contains(needleTitle)
+    private static func isIntoNewsClip(_ clip: AudioClip) -> Bool {
+        let lowerTitle = clip.title.lowercased()
+        let lowerPath = clip.relativePath.lowercased()
+        return lowerTitle.contains("into news")
+            || lowerTitle.contains("into_news")
+            || lowerPath.contains("into-news")
+            || lowerPath.contains("into_news")
+    }
+
+    static func normalizeForMatch(_ raw: String) -> String {
+        let folded = raw.folding(
+            options: [.diacriticInsensitive, .caseInsensitive],
+            locale: Locale(identifier: "en_US_POSIX")
+        )
+        let replaced = folded
+            .replacingOccurrences(of: "_", with: " ")
+            .replacingOccurrences(of: "'", with: "")
+            .replacingOccurrences(of: "’", with: "")
+        var scalars = String.UnicodeScalarView()
+        for sc in replaced.unicodeScalars {
+            if CharacterSet.alphanumerics.contains(sc) {
+                scalars.append(sc)
+            } else {
+                scalars.append(" ")
+            }
         }
+        return String(scalars)
+            .split(whereSeparator: \.isWhitespace)
+            .joined(separator: " ")
+    }
+
+    private static func matchingDJClip(
+        for track: AudioClip,
+        from candidates: [AudioClip],
+        using rng: inout SeededGenerator
+    ) -> AudioClip? {
+        guard !candidates.isEmpty else { return nil }
+        let normTitle = normalizeForMatch(track.title)
+        guard normTitle.count >= 3 else { return nil }
+
+        let paddedTitle = " \(normTitle) "
+        let stopWords: Set<String> = ["feat", "and", "the"]
+        let rawArtistTokens: [String] = normalizeForMatch(track.artist)
+            .split(separator: " ")
+            .map { String($0) }
+        let artistTokens: [String] = rawArtistTokens.filter { tok in
+            tok.count >= 3 && !stopWords.contains(tok)
+        }
+
+        let matches = candidates.filter { clip in
+            let normClip = normalizeForMatch(clip.title)
+            let paddedClip = " \(normClip) "
+            let titleMatched = paddedClip.contains(paddedTitle)
+                || (normTitle.count >= 8 && normClip.contains(normTitle))
+            guard titleMatched else { return false }
+
+            if normTitle.count < 7 && !artistTokens.isEmpty {
+                return artistTokens.contains { tok in paddedClip.contains(" \(tok) ") }
+            }
+            return true
+        }
+        guard !matches.isEmpty else { return nil }
+        let pick = Int(rng.next() % UInt64(matches.count))
+        return matches[pick]
     }
 
     private static func stableSeed(for text: String) -> UInt64 {

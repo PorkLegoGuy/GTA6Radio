@@ -1,0 +1,9 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "vice-radio-vehicle-scanner",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-01-01",
+  "ai": {
+    "binding": "AI"
+  }
+}

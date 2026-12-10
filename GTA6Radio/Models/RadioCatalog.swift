@@ -15,6 +15,7 @@ private struct BundledGTAVIData: Decodable {
         let tracks: [TimedTrack]
         let songs: [String]
         let streamURL: String?
+        let fallbackStreamURL: String?
     }
 }
 
@@ -98,7 +99,8 @@ final class RadioCatalog {
                     timedTracks: item.tracks,
                     songList: item.songs,
                     synthGenre: style.synthGenre,
-                    defaultStreamURL: item.streamURL.flatMap(URL.init(string:))
+                    defaultStreamURL: item.streamURL.flatMap(URL.init(string:)),
+                    fallbackStreamURL: item.fallbackStreamURL.flatMap(URL.init(string:))
                 )
             }
         }
@@ -172,8 +174,8 @@ final class RadioCatalog {
 
     private static func fallbackStations() -> [RadioStation] {
         [
-            RadioStation(id: "flash-fm", name: "Flash FM", frequency: "102.5 FM", genre: "Pop & Dance Hits", hosts: "Robyn and Alex Consani", duration: 19645, accentHex: "#FF4F7A", secondaryHex: "#FF9F43", isTalk: false, isUnlockable: false, isRadioOff: false, logoFilename: "flash-fm.png", timedTracks: [TimedTrack(t: 0, title: "Chappell Roan — HOT TO GO!")], songList: [], synthGenre: .synthPop, defaultStreamURL: URL(string: "https://audio.gtamusic.fun/stations/p331__yVXW0.m4a")),
-            RadioStation(id: "vice-city-fm", name: "Vice City FM", frequency: "103.1 FM", genre: "Indie / Synthwave", hosts: "\"Weird Al\" Yankovic & Brigitte Nielsen", duration: 22136, accentHex: "#00F5D4", secondaryHex: "#8B3DFF", isTalk: false, isUnlockable: false, isRadioOff: false, logoFilename: "vice-city-fm.png", timedTracks: [], songList: [], synthGenre: .synthPop, defaultStreamURL: URL(string: "https://audio.gtamusic.fun/stations/ZF_ae0Nyb5A.m4a"))
+            RadioStation(id: "flash-fm", name: "Flash FM", frequency: "102.5 FM", genre: "Pop & Dance Hits", hosts: "Robyn and Alex Consani", duration: 19645, accentHex: "#FF4F7A", secondaryHex: "#FF9F43", isTalk: false, isUnlockable: false, isRadioOff: false, logoFilename: "flash-fm.png", timedTracks: [TimedTrack(t: 0, title: "Chappell Roan — HOT TO GO!")], songList: [], synthGenre: .synthPop, defaultStreamURL: URL(string: "https://radio.mingg.qzz.io/stations/flash-fm.m4a"), fallbackStreamURL: URL(string: "https://audio.gtamusic.fun/stations/p331__yVXW0.m4a")),
+            RadioStation(id: "vice-city-fm", name: "Vice City FM", frequency: "103.1 FM", genre: "Indie / Synthwave", hosts: "\"Weird Al\" Yankovic & Brigitte Nielsen", duration: 22136, accentHex: "#00F5D4", secondaryHex: "#8B3DFF", isTalk: false, isUnlockable: false, isRadioOff: false, logoFilename: "vice-city-fm.png", timedTracks: [], songList: [], synthGenre: .synthPop, defaultStreamURL: URL(string: "https://radio.mingg.qzz.io/stations/vice-city-fm.m4a"), fallbackStreamURL: URL(string: "https://audio.gtamusic.fun/stations/ZF_ae0Nyb5A.m4a"))
         ]
     }
 }

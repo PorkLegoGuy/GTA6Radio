@@ -105,4 +105,32 @@ class BroadcastTimelineEngineTest {
         assertTrue(schedule.any { it.kind == BroadcastSegmentKind.AD })
         assertTrue(schedule.any { it.kind == BroadcastSegmentKind.IDENT })
     }
+
+    @Test
+    fun staticNoiseEngineGeneratesFilteredBurstWithoutClipping() {
+        val burst = StaticNoiseEngine.renderBurstSamples(durationMs = 240L, includeClick = true)
+        assertTrue(burst.size > 8000)
+        var peak = 0f
+        for (v in burst) peak = maxOf(peak, kotlin.math.abs(v))
+        assertTrue("Expected audible static burst peak > 0.02, got $peak", peak > 0.02f)
+        assertTrue("Expected non-clipping burst peak <= 0.96, got $peak", peak <= 0.96f)
+    }
+
+    @Test
+    fun sleepCountdownFormattingAndCompactVehicleDecode() {
+        assertEquals("15:00", com.leonida.viceradio.audio.RadioUiState.formatSleepCountdown(900))
+        assertEquals("1:01:01", com.leonida.viceradio.audio.RadioUiState.formatSleepCountdown(3661))
+
+        val compact = """{"v":1,"l":1,"mk":"tesla","md":"model y","ch":"JUNIPER","yr":"2025","sc":2,"tr":2,"pr":"¥263,500","ft":"贯穿式尾灯","cl":"SUV"}"""
+        val out = com.leonida.viceradio.scanner.VehicleIdentifierService.decodeScanOutcome(compact)
+        assertTrue(out is com.leonida.viceradio.scanner.VehicleDecodeOutcome.Vehicle)
+        val v = (out as com.leonida.viceradio.scanner.VehicleDecodeOutcome.Vehicle).result
+        assertEquals("TESLA", v.make)
+        assertEquals("MODEL Y", v.model)
+        assertEquals(false, v.isLockedStatus)
+        assertEquals("已解锁", v.accessStatus)
+
+        val noCar = com.leonida.viceradio.scanner.VehicleIdentifierService.decodeScanOutcome("""{"v":0}""")
+        assertTrue(noCar is com.leonida.viceradio.scanner.VehicleDecodeOutcome.NotAVehicle)
+    }
 }

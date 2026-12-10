@@ -22,9 +22,15 @@
 	<key>CFBundlePackageType</key>
 	<string>$(PRODUCT_BUNDLE_PACKAGE_TYPE)</string>
         <key>CFBundleShortVersionString</key>
-        <string>1.0.2</string>
+        <string>1.0.14</string>
         <key>CFBundleVersion</key>
-        <string>3</string>
+        <string>19</string>
+        <key>ViceScannerHost</key>
+        <string>$(VICE_SCANNER_HOST)</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Vice Radio 使用相机开启游戏风“望尻相机”扫描现实车辆轮廓并识别车型。</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>允许将望尻相机生成的车辆识别截图保存到相册。</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>UIFileSharingEnabled</key>

@@ -10,6 +10,7 @@ build/
 xcuserdata/
 *.xcuserstate
 DerivedData/
+Frameworks/onnxruntime.xcframework/
 
 #Signing & Secrets
 *.p12

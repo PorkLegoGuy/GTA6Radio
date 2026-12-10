@@ -114,7 +114,8 @@ data class RadioStation(
     val timedTracks: List<TimedTrack>,
     val songList: List<String>,
     val synthGenre: SynthGenre,
-    val defaultStreamUrl: String?
+    val defaultStreamUrl: String?,
+    val fallbackStreamUrl: String? = null
 )
 
 data class AudioClip(

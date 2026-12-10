@@ -27,20 +27,23 @@ A cross-platform native radio player (**iOS SwiftUI/UIKit + Android Kotlin/Jetpa
 
 ## Key Features
 
-1. **Dual-Mode GTA Radio Experience & In-Place Power Toggle (v1.0.2)**
+1. **Dual-Mode GTA Radio Experience & In-Place Power Toggle (v1.0.14)**
    - **In-Place Power Without Separate `RADIO OFF` Tile**: Both Carousel and Classic 360° Wheel display only the 23 playable stations; toggle power directly on the active station, wheel center, or bottom-right Power button. Turning OFF keeps your station selected while blurring both the backdrop and all station icons at half color saturation until switched back ON.
-   - **Bottom-Right Settings Placement**: Settings moved beside the Power pill in the bottom bar for cleaner header symmetry and thumb-friendly access.
-   - **GTA VI Horizontal Carousel & Classic 360° Wheel**: 1:1 square logos, bottom `[L1] ━━▮━━━━ [R1]` scrubber, **28 official GTA VI character, protagonist & key-art backdrops** (Portrait & Landscape), continuous FM tuning static + synchronized blur until playback begins (**30s timeout fallback** to built-in demo synth).
+   - **Native Sleep Timer + Clean HUD Symmetry**: Native Sleep Timer (`15 / 30 / 45 / 60 / 90` min with 3-second smooth fade-out) right next to Settings beside the Power pill, plus a compact native glass **WAiNK Scanner** entry button at top-right.
+   - **Centered Carousel & Enlarged Landscape HUD**: Mathematically centered 1:1 square station logos with snap scrolling across Portrait, Landscape, and Tablet layouts, bottom `[L1] ━━▮━━━━ [R1]` scrubber, **28 official GTA VI character & key-art backdrops**, authentic 2.4 kHz analog FM tuning static + detent clicks on both iOS and Android (**30s timeout fallback** to built-in demo synth).
    - **1:1 Dual-Deck DJ Voice-Over Mixing & 24/7 Director**: Real dual-player crossfade engine that ducks music and layers `DJ Outro` / `Ident` over a song's ending, and sneaks the next song in underneath `DJ Intro` ("hitting the post").
 
-2. **Native Dynamic Island + Lock Screen Full-Screen Cover Art**
+2. **WAiNK Vehicle Scanner (iOS + Android)**
+   - Faithful 3-stage reticle brackets and spinning 6-petal rosette, real vs. GTA parody brand badges, headlight-aware locked/unlocked status (`lightsOn`), translucent cyan-to-violet radial silhouette fill, extracted scanning loop SFX, scan history replay, and native system photo share cards.
+
+3. **Native Dynamic Island + Lock Screen Full-Screen Cover Art**
    - Built directly on **`MPNowPlayingInfoCenter` + `MPRemoteCommandCenter`** (matching Apple Music natively without extra Live Activity cards):
      - Compact Dynamic Island displays square station/episode artwork on the left and live system audio indicators on the right;
      - Tap the artwork on the Lock Screen to expand **full-screen cover art**, and press `⏮ / ⏭` to switch radio stations up or down.
 
-3. **Auto Offline Caching (v1.0.1) + Custom R2/NAS + Backup Source**
-   - **Auto-Cache Listened Stations**: Listened stations are automatically cached in the background (`Caches/StationCache/<station-id>/`, active + upcoming clips first, per-clip hybrid merge, LRU storage limit) for instant startup on weak cellular or offline.
-   - **Custom Remote Source**: Left blank by default with no prefilled private URLs; enter your own `manifest.json` or audio base URL in **Stations & Sources** and tap **Save** (mutually exclusive with the backup source while preserving your saved URL).
+4. **Shared R2 Offline Mirror + Automatic Fallback + Manual Per-Station Cache**
+   - **Shared R2 Offline Mirror**: All 23 continuous station mixes stream directly from the shared Cloudflare R2 mirror with automatic failover to `gtamusic.fun`. Auto-caching is disabled by default while manual per-station offline caching remains available.
+   - **Custom Remote Source**: Left blank by default with no prefilled private URLs; enter your own `manifest.json` or audio base URL in **Stations & Sources** and tap **Save** (mutually exclusive with the built-in source while preserving your saved URL).
    - **CarPlay Module Ready**: Full CarPlay templates exist in [`GTA6Radio/CarPlay/CarPlaySceneDelegate.swift`](GTA6Radio/CarPlay/CarPlaySceneDelegate.swift); CarPlay entitlements are disabled by default so you can sideload and sign with a free personal Apple ID, and can be re-enabled anytime with a paid Apple Developer account.
 
 ---

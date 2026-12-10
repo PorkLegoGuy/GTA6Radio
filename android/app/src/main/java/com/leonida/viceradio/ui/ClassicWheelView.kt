@@ -75,7 +75,7 @@ fun ClassicRadioWheelView(
         val isTablet = min(maxWidth, maxHeight) >= 580.dp
 
         if (isLandscape) {
-            val wheelSide = min(maxHeight - 12.dp, min(maxWidth * 0.45f, if (isTablet) 420.dp else 300.dp))
+            val wheelSide = min(maxHeight - 14.dp, min(maxWidth * 0.44f, if (isTablet) 420.dp else 310.dp))
             Row(
                 modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp),
                 horizontalArrangement = Arrangement.spacedBy(24.dp),
@@ -91,6 +91,9 @@ fun ClassicRadioWheelView(
                     controller = controller,
                     state = state,
                     onHoverChanged = { idx, dragging ->
+                        if (dragging && idx != hoveredIndex) {
+                            controller.triggerDetentClick()
+                        }
                         hoveredIndex = idx
                         isDragging = dragging
                     }

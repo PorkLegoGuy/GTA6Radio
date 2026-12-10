@@ -88,6 +88,7 @@ final class RadioLibraryManager: ObservableObject {
     private static let remoteURLKey = "gta6.remoteManifestOrBaseURL"
     private static let useGTAMusicFunKey = "gta6.useGTAMusicFunSource"
     private static let autoCacheEnabledKey = "gta6.autoCacheEnabled"
+    private static let r2OfflineMirrorMigrationKey = "gta6.r2OfflineMirrorV2"
     private static let maxAutoCacheBytes: Int64 = 2_500_000_000
     private static let supportedExtensions: Set<String> = ["m4a", "mp3", "aac", "wav", "caf", "mp4"]
 
@@ -122,16 +123,33 @@ final class RadioLibraryManager: ObservableObject {
     private init() {
         let defaults = UserDefaults.standard
         let resolvedRemote = defaults.string(forKey: Self.remoteURLKey)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let rawCustom = defaults.object(forKey: Self.useCustomRemoteKey) as? Bool ?? false
+        var rawCustom = defaults.object(forKey: Self.useCustomRemoteKey) as? Bool ?? false
+        var rawBackup = defaults.object(forKey: Self.useGTAMusicFunKey) as? Bool ?? true
+        var rawAutoCache = defaults.object(forKey: Self.autoCacheEnabledKey) as? Bool ?? false
+
+        if !defaults.bool(forKey: Self.r2OfflineMirrorMigrationKey) {
+            defaults.set(true, forKey: Self.r2OfflineMirrorMigrationKey)
+            rawCustom = false
+            rawBackup = true
+            rawAutoCache = false
+            defaults.set(false, forKey: Self.useCustomRemoteKey)
+            defaults.set(true, forKey: Self.useGTAMusicFunKey)
+            defaults.set(false, forKey: Self.autoCacheEnabledKey)
+            let fm = FileManager.default
+            if let caches = fm.urls(for: .cachesDirectory, in: .userDomainMask).first {
+                try? fm.removeItem(at: caches.appendingPathComponent("remote_manifest_cache.json"))
+                try? fm.removeItem(at: caches.appendingPathComponent("StationCache", isDirectory: true))
+            }
+        }
+
         let initialCustom = resolvedRemote.isEmpty ? false : rawCustom
-        let rawBackup = defaults.object(forKey: Self.useGTAMusicFunKey) as? Bool ?? true
         let initialBackup = initialCustom ? false : rawBackup
 
         self.isAdjustingSourceToggles = true
         self.useCustomRemoteSource = initialCustom
         self.remoteManifestOrBaseURL = resolvedRemote
         self.useGTAMusicFunSource = initialBackup
-        self.autoCacheEnabled = defaults.object(forKey: Self.autoCacheEnabledKey) as? Bool ?? true
+        self.autoCacheEnabled = rawAutoCache
         self.isAdjustingSourceToggles = false
 
         if defaults.object(forKey: Self.useCustomRemoteKey) as? Bool != initialCustom {

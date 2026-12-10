@@ -76,6 +76,7 @@ struct RadioStation: Identifiable, Hashable, Sendable {
     let songList: [String]
     let synthGenre: SynthGenre
     let defaultStreamURL: URL?
+    let fallbackStreamURL: URL?
 
     static let radioOff = RadioStation(
         id: "radio-off",
@@ -93,7 +94,8 @@ struct RadioStation: Identifiable, Hashable, Sendable {
         timedTracks: [],
         songList: [],
         synthGenre: .talkAmbient,
-        defaultStreamURL: nil
+        defaultStreamURL: nil,
+        fallbackStreamURL: nil
     )
 }
 

@@ -303,4 +303,524 @@ final class BroadcastTimelineEngineTests: XCTestCase {
         XCTAssertEqual(lib?.continuous?.remoteURL?.absoluteString, "https://example.com/v101-test/flash-fm.m4a")
         XCTAssertEqual(manager.cachedClipsCountByStation[stationID], 1)
     }
+
+    func testAudioLevelingProcessorNormalizesQuietAndLoudSignalsWithoutClipping() {
+        let processor = AudioLevelingProcessor()
+
+        var quietOut: Float = 0
+        for _ in 0..<80 {
+            var block = [Float](repeating: 0.04, count: 2048)
+            block.withUnsafeMutableBufferPointer { buf in
+                processor.processSamples(buf.baseAddress!, count: buf.count, isEnabled: true)
+            }
+            quietOut = block[0]
+        }
+        XCTAssertGreaterThan(abs(quietOut), 0.09)
+
+        processor.reset()
+        var loudOut: Float = 0
+        for _ in 0..<40 {
+            var block = [Float](repeating: 0.85, count: 2048)
+            block.withUnsafeMutableBufferPointer { buf in
+                processor.processSamples(buf.baseAddress!, count: buf.count, isEnabled: true)
+            }
+            loudOut = block[0]
+        }
+        XCTAssertLessThan(abs(loudOut), 0.45)
+
+        XCTAssertLessThanOrEqual(AudioLevelingProcessor.softLimit(5.0), 1.0)
+    }
+
+    func testContourSimplifierAndVisionResultDecoder() {
+        let dense: [CGPoint] = (0...20).map { i in
+            CGPoint(x: CGFloat(i) * 0.04, y: i == 10 ? 0.8 : 0.2)
+        }
+        let simplified = VisionContourExtractor.simplifyPolygon(dense, tolerance: 0.01)
+        XCTAssertLessThan(simplified.count, dense.count)
+        XCTAssertGreaterThanOrEqual(simplified.count, 3)
+
+        let rawJSON = """
+        ```json
+        {
+          "make": "mercedes-benz",
+          "model": "S-Class",
+          "chassisCode": "W220",
+          "years": "1998-2005",
+          "accessStatus": "已上锁",
+          "isLockedStatus": true,
+          "securityLevel": "有警报",
+          "trackerLevel": "进阶",
+          "estimatedPrice": "NT$2,300,000",
+          "distinctiveFeature": "双横幅镀铬水箱护罩",
+          "vehicleClass": "Luxury Sedan"
+        }
+        ```
+        """
+        let decoded = VehicleIdentifierService.decodeScanResult(fromRawModelText: rawJSON)
+        XCTAssertEqual(decoded?.make, "MERCEDES-BENZ")
+        XCTAssertEqual(decoded?.model, "S-CLASS")
+        XCTAssertEqual(decoded?.chassisCode, "W220")
+        XCTAssertEqual(decoded?.years, "1998-2005")
+        XCTAssertEqual(decoded?.isLockedStatus, true)
+    }
+
+    func testSongSpecificDJIntrosNeverLeakToWrongSongsWhenGeneralDJsEmpty() {
+        let station = RadioCatalog.shared.station(id: "cocoteo-fm") ?? .radioOff
+        let lib = StationAudioLibrary(
+            stationId: "cocoteo-fm",
+            tracks: [
+                AudioClip(id: "song-heat", title: "HEAT", artist: "Tove Lo", kind: .music, duration: 180, localURL: nil, remoteURL: nil, relativePath: "heat.m4a", byteSize: 10),
+                AudioClip(id: "song-luvin", title: "Give Me All Your Luvin'", artist: "Madonna", kind: .music, duration: 190, localURL: nil, remoteURL: nil, relativePath: "luvin.m4a", byteSize: 10)
+            ],
+            djClips: [
+                AudioClip(id: "dj-other", title: "DJ Intro - OUMOU SANGARÉ - Sarama 01", artist: "Host", kind: .dj, duration: 9, localURL: nil, remoteURL: nil, relativePath: "sarama.m4a", byteSize: 10),
+                AudioClip(id: "dj-luvin", title: "DJ Intro - MADONNA - Give Me All Your Luvin_ 01", artist: "Host", kind: .dj, duration: 10, localURL: nil, remoteURL: nil, relativePath: "luvin_in.m4a", byteSize: 10),
+                AudioClip(id: "dj-heat", title: "DJ Intro - TOVE LO - HEAT 01", artist: "Host", kind: .dj, duration: 8, localURL: nil, remoteURL: nil, relativePath: "heat_in.m4a", byteSize: 10)
+            ]
+        )
+
+        let schedule = BroadcastTimelineEngine.buildDynamicSchedule(for: station, library: lib, cadence: .authentic)
+        let ids = schedule.map(\.id)
+        XCTAssertFalse(ids.contains("dj-other"), "Unmatched song-specific DJ intro must NEVER leak onto another track")
+
+        if let heatIdx = ids.firstIndex(of: "song-heat"), heatIdx > 0 {
+            XCTAssertEqual(ids[heatIdx - 1], "dj-heat")
+        } else {
+            XCTFail("HEAT missing")
+        }
+
+        if let luvIdx = ids.firstIndex(of: "song-luvin"), luvIdx > 0 {
+            XCTAssertEqual(ids[luvIdx - 1], "dj-luvin")
+        } else {
+            XCTFail("Luvin missing")
+        }
+    }
+
+    func testDJIntoAdsAndIdentsPlayWhenOnlyLeadInsExist() {
+        let station = RadioCatalog.shared.station(id: "flash-fm") ?? .radioOff
+        let lib = StationAudioLibrary(
+            stationId: "flash-fm",
+            tracks: ListTrackHelper.sampleTracks(count: 6),
+            ads: [
+                AudioClip(id: "into-ads-only", title: "DJ Into Ads 01", artist: "Host", kind: .ad, duration: 6, localURL: nil, remoteURL: nil, relativePath: "into_ads.m4a", byteSize: 10)
+            ],
+            idents: [
+                AudioClip(id: "ident-01", title: "Ident 01", artist: "Station ID", kind: .ident, duration: 4, localURL: nil, remoteURL: nil, relativePath: "ident_01.m4a", byteSize: 10)
+            ]
+        )
+        let schedule = BroadcastTimelineEngine.buildDynamicSchedule(for: station, library: lib, cadence: .authentic)
+        XCTAssertTrue(schedule.contains(where: { $0.id == "into-ads-only" }))
+        XCTAssertTrue(schedule.contains(where: { $0.id == "ident-01" }))
+    }
+
+    func testStereoLinkedAudioLevelingBoostsDJTargetHigherThanMusicTarget() {
+        let realTarget = AudioLevelingProcessor.targetRMS(for: .music)
+        let djTarget = AudioLevelingProcessor.targetRMS(for: .dj)
+        XCTAssertGreaterThan(djTarget, realTarget)
+    }
+
+    func testYOLO11LetterboxUnmappingAndCOCOVehicleFilter() {
+        XCTAssertTrue(CoreMLVehicleModelManager.isCOCOVehicleClass(2))   // car
+        XCTAssertTrue(CoreMLVehicleModelManager.isCOCOVehicleClass(3))   // motorcycle
+        XCTAssertTrue(CoreMLVehicleModelManager.isCOCOVehicleClass(5))   // bus
+        XCTAssertTrue(CoreMLVehicleModelManager.isCOCOVehicleClass(7))   // truck
+        XCTAssertFalse(CoreMLVehicleModelManager.isCOCOVehicleClass(0))  // person
+        XCTAssertFalse(CoreMLVehicleModelManager.isCOCOVehicleClass(66)) // keyboard
+
+        let info = CoreMLVehicleModelManager.makeLetterboxInfo(origWidth: 1080, origHeight: 1920, inputSize: 384)
+        XCTAssertEqual(info.scaledHeight, 384, accuracy: 0.5)
+        XCTAssertEqual(info.scaledWidth, 216, accuracy: 0.5)
+        XCTAssertEqual(info.padX, 84, accuracy: 0.5)
+        XCTAssertEqual(info.padY, 0, accuracy: 0.5)
+
+        let center = CoreMLVehicleModelManager.unmapNormalizedPoint(xInput: 192, yInput: 192, info: info)
+        XCTAssertEqual(center.x, 0.5, accuracy: 0.01)
+        XCTAssertEqual(center.y, 0.5, accuracy: 0.01)
+    }
+
+    func testVehicleVisionFilterRejectsKeyboardsAndChargersAndAcceptsCarsAndModels() {
+        let keyboard = VehicleVisionFilter.evaluate(labels: [
+            ("computer_keyboard", 0.91),
+            ("electronics", 0.72),
+            ("desk", 0.44)
+        ])
+        XCTAssertFalse(keyboard.isVehicle)
+
+        let charger = VehicleVisionFilter.evaluate(labels: [
+            ("cheese", 0.58),
+            ("plastic", 0.35),
+            ("charger", 0.42)
+        ])
+        XCTAssertFalse(charger.isVehicle)
+
+        let tokenSafe = VehicleVisionFilter.evaluate(labels: [
+            ("card", 0.90),
+            ("carpet", 0.85),
+            ("scarf", 0.60)
+        ])
+        XCTAssertFalse(tokenSafe.isVehicle)
+
+        let realCar = VehicleVisionFilter.evaluate(labels: [
+            ("sedan", 0.64),
+            ("car", 0.88)
+        ])
+        XCTAssertTrue(realCar.isVehicle)
+
+        let diecastCar = VehicleVisionFilter.evaluate(labels: [
+            ("toy", 0.52),
+            ("car", 0.16)
+        ])
+        XCTAssertTrue(diecastCar.isVehicle)
+
+        let legoCar = VehicleVisionFilter.evaluate(labels: [
+            ("lego", 0.45),
+            ("wheel", 0.24)
+        ])
+        XCTAssertTrue(legoCar.isVehicle)
+    }
+
+    func testVisionDecoderHandlesNotAVehicleJSONAndFreeProviderDefaults() {
+        let nonVehicleJSON = """
+        {"isVehicle": false, "reason": "这是一把机械键盘"}
+        """
+        let outcome = VehicleIdentifierService.decodeScanOutcome(fromRawModelText: nonVehicleJSON)
+        XCTAssertEqual(outcome, .notAVehicle(reason: "这是一把机械键盘"))
+        XCTAssertNil(VehicleIdentifierService.decodeScanResult(fromRawModelText: nonVehicleJSON))
+
+        XCTAssertEqual(
+            ScannerSettingsStore.normalizeIdentifyURL(from: "example-scan.invalid"),
+            "https://example-scan.invalid/api/v2/identify"
+        )
+        XCTAssertEqual(
+            ScannerSettingsStore.normalizeIdentifyURL(from: "https://example-scan.invalid/identify"),
+            "https://example-scan.invalid/identify"
+        )
+        XCTAssertEqual(ScannerSettingsStore.normalizeIdentifyURL(from: "$(VICE_SCANNER_HOST)"), "")
+    }
+
+    func testCoreMLManagerDerivesR2ModelURLFromRadioSource() {
+        XCTAssertEqual(
+            CoreMLVehicleModelManager.deriveDefaultModelManifestURL(fromRadioSourceURL: "https://example.r2.dev/manifest.json"),
+            "https://example.r2.dev/models/car_model_manifest.json"
+        )
+        XCTAssertEqual(
+            CoreMLVehicleModelManager.deriveDefaultModelManifestURL(fromRadioSourceURL: "https://example.r2.dev/"),
+            "https://example.r2.dev/models/car_model_manifest.json"
+        )
+        XCTAssertNil(CoreMLVehicleModelManager.deriveDefaultModelManifestURL(fromRadioSourceURL: ""))
+    }
+
+    func testAspectFillProjectionAndUploadJPEGCapAndBrandLogos() {
+        let center = VisionContourExtractor.projectNormalizedPoint(
+            CGPoint(x: 0.5, y: 0.5),
+            imageSize: CGSize(width: 720, height: 1280),
+            viewportSize: CGSize(width: 393, height: 852)
+        )
+        XCTAssertEqual(center.x, 196.5, accuracy: 0.5)
+        XCTAssertEqual(center.y, 426.0, accuracy: 0.5)
+
+        let leftEdge = VisionContourExtractor.projectNormalizedPoint(
+            CGPoint(x: 0.0, y: 0.5),
+            imageSize: CGSize(width: 720, height: 1280),
+            viewportSize: CGSize(width: 393, height: 852)
+        )
+        XCTAssertLessThan(leftEdge.x, 0.0, "16:9 image inside narrower 19.5:9 screen must crop left/right symmetrically")
+
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 2400, height: 1600))
+        let largeImg = renderer.image { ctx in
+            UIColor.systemBlue.setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 2400, height: 1600))
+        }
+        let encoded = VisionContourExtractor.encodeBoundedJPEG(largeImg)
+        XCTAssertGreaterThan(encoded.count, 100)
+        XCTAssertLessThanOrEqual(encoded.count, 1_048_576)
+        if let decoded = UIImage(data: encoded) {
+            XCTAssertLessThanOrEqual(max(decoded.size.width, decoded.size.height), 1025)
+        }
+
+        let mb = VehicleBrandCatalog.resolve(make: "Mercedes-Benz")
+        XCTAssertEqual(mb.displayMake(style: .realBrand), "MERCEDES-BENZ")
+        XCTAssertEqual(mb.displayMake(style: .gtaParody), "BENEFACTOR")
+
+        let bwm = VehicleBrandCatalog.resolve(make: "BWM")
+        XCTAssertEqual(bwm.displayMake(style: .realBrand), "BMW")
+        XCTAssertEqual(bwm.displayMake(style: .gtaParody), "ÜBERMACHT")
+    }
+
+    func testWorkerEndpointResolutionAndScannerSoundWAVSynthesis() async {
+        let store = await MainActor.run { ScannerSettingsStore.shared }
+        let savedCustom = await MainActor.run { store.customEndpoint }
+        let savedDiscovered = await MainActor.run { store.discoveredWorkerEndpoint }
+
+        await MainActor.run {
+            store.customEndpoint = ""
+            store.discoveredWorkerEndpoint = ""
+        }
+
+        let tinyContour = ExtractedVehicleContour(
+            polygons: [[CGPoint(x: 0.2, y: 0.2), CGPoint(x: 0.8, y: 0.2), CGPoint(x: 0.8, y: 0.8), CGPoint(x: 0.2, y: 0.8)]],
+            imageSize: CGSize(width: 400, height: 400),
+            normalizedBoundingBox: CGRect(x: 0.2, y: 0.2, width: 0.6, height: 0.6),
+            croppedJPEGData: Data([0xFF, 0xD8, 0xFF, 0xD9]),
+            dominantColorChinese: "银",
+            dominantColorEnglish: "Silver",
+            isFallbackOutline: false,
+            isVehicleDetected: true
+        )
+
+        if await MainActor.run(body: { store.bundledSharedEndpoint.isEmpty }) {
+            let outcome = await VehicleIdentifierService.identifyVehicle(
+                contour: tinyContour,
+                isChinese: true,
+                currency: .cny
+            )
+            XCTAssertEqual(outcome, .needsBackendConfiguration)
+        }
+
+        await MainActor.run {
+            store.customEndpoint = "https://custom.invalid"
+        }
+        let customEP = await MainActor.run { store.effectiveEndpoint }
+        XCTAssertEqual(customEP, "https://custom.invalid/api/v2/identify")
+
+        await MainActor.run {
+            store.customEndpoint = savedCustom
+            store.discoveredWorkerEndpoint = savedDiscovered
+        }
+
+        let wav = ScannerSoundEngine.makeWAVData(samples: [0.0, 0.5, -0.5, 0.25], sampleRate: 44_100)
+        XCTAssertEqual(wav.count, 44 + 8)
+        XCTAssertEqual(String(data: wav.subdata(in: 0..<4), encoding: .ascii), "RIFF")
+        XCTAssertEqual(String(data: wav.subdata(in: 8..<12), encoding: .ascii), "WAVE")
+    }
+
+    func testMultiVehicleCandidatePrioritizesCenterAndLargest() {
+        let centerCar = CGRect(x: 0.36, y: 0.38, width: 0.28, height: 0.24)
+        let cornerCarHighConf = CGRect(x: 0.04, y: 0.05, width: 0.28, height: 0.24)
+        XCTAssertGreaterThan(
+            VisionContourExtractor.rankVehicleCandidate(box: centerCar, confidence: 0.45),
+            VisionContourExtractor.rankVehicleCandidate(box: cornerCarHighConf, confidence: 0.99),
+            "Center-focused vehicle must beat high-confidence peripheral car"
+        )
+
+        let largerEqCar = CGRect(x: 0.58, y: 0.35, width: 0.32, height: 0.28)
+        let smallerEqCar = CGRect(x: 0.22, y: 0.45, width: 0.16, height: 0.12)
+        XCTAssertGreaterThan(
+            VisionContourExtractor.rankVehicleCandidate(box: largerEqCar, confidence: 0.70),
+            VisionContourExtractor.rankVehicleCandidate(box: smallerEqCar, confidence: 0.70),
+            "Larger car must beat smaller off-center car"
+        )
+    }
+
+    func testExplicitScanForwardsAmbiguousVehicleToCloudAndBuildsAlphaMask() async {
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 320, height: 240))
+        let minimalistCar = renderer.image { ctx in
+            UIColor.darkGray.setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 320, height: 240))
+            UIColor.white.setFill()
+            ctx.fill(CGRect(x: 50, y: 80, width: 220, height: 80))
+        }
+
+        let contour = await VisionContourExtractor.extractOutlineAndCrop(from: minimalistCar)
+        XCTAssertTrue(contour.isVehicleDetected, "Explicit user scan must never abort locally before cloud AI inspection")
+        XCTAssertFalse(contour.croppedJPEGData.isEmpty)
+
+        let whiteCI = CIImage(color: CIColor(red: 1, green: 1, blue: 1, alpha: 1))
+            .cropped(to: CGRect(x: 0, y: 0, width: 32, height: 32))
+        let alphaMask = VisionContourExtractor.makeAlphaMaskImage(from: whiteCI)
+        XCTAssertNotNil(alphaMask)
+        XCTAssertEqual(alphaMask?.size.width ?? 0, 32, accuracy: 0.5)
+        XCTAssertEqual(alphaMask?.size.height ?? 0, 32, accuracy: 0.5)
+
+        // Verify crisp halo clamping: low-confidence 0.25 matte -> 0 alpha, high-confidence 0.95 -> 255 alpha
+        let haloCI = CIImage(color: CIColor(red: 0.25, green: 0.25, blue: 0.25, alpha: 1))
+            .cropped(to: CGRect(x: 0, y: 0, width: 8, height: 8))
+        let fgCI = CIImage(color: CIColor(red: 0.95, green: 0.95, blue: 0.95, alpha: 1))
+            .cropped(to: CGRect(x: 0, y: 0, width: 8, height: 8))
+        XCTAssertEqual(sampleAlphaByte(VisionContourExtractor.makeAlphaMaskImage(from: haloCI)), 0)
+        XCTAssertEqual(sampleAlphaByte(VisionContourExtractor.makeAlphaMaskImage(from: fgCI)), 255)
+
+        let tickWAV = ScannerSoundEngine.synthesizeWAV(for: .scanTick)
+        XCTAssertGreaterThan(tickWAV.count, 44)
+        XCTAssertEqual(String(data: tickWAV.subdata(in: 0..<4), encoding: .ascii), "RIFF")
+        XCTAssertEqual(String(data: tickWAV.subdata(in: 8..<12), encoding: .ascii), "WAVE")
+
+        let lockWAV = ScannerSoundEngine.synthesizeWAV(for: .lockConfirm)
+        XCTAssertGreaterThan(lockWAV.count, 44)
+        XCTAssertEqual(String(data: lockWAV.subdata(in: 0..<4), encoding: .ascii), "RIFF")
+    }
+
+    private func sampleAlphaByte(_ image: UIImage?) -> UInt8? {
+        guard let cg = image?.cgImage else { return nil }
+        var px = [UInt8](repeating: 0, count: 4)
+        guard let ctx = CGContext(
+            data: &px,
+            width: 1,
+            height: 1,
+            bitsPerComponent: 8,
+            bytesPerRow: 4,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            return nil
+        }
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return px[3]
+    }
+
+    func testHeadlightUnlockedDecodingAndHistoryMaskPersistence() throws {
+        let litJSON = """
+        {"isVehicle":true,"make":"TESLA","model":"MODEL Y","chassisCode":"JUNIPER","years":"2025","lightsOn":true,"isLockedStatus":true,"accessStatus":"已上锁"}
+        """
+        let unlockedCar = try XCTUnwrap(VehicleIdentifierService.decodeScanResult(fromRawModelText: litJSON))
+        XCTAssertFalse(unlockedCar.isLockedStatus, "lightsOn == true must unlock vehicle")
+        XCTAssertEqual(unlockedCar.accessStatus, "已解锁")
+
+        let darkJSON = """
+        {"isVehicle":true,"make":"MERCEDES-BENZ","model":"E-CLASS","chassisCode":"W210","years":"1995-2003","lightsOn":false}
+        """
+        let lockedCar = try XCTUnwrap(VehicleIdentifierService.decodeScanResult(fromRawModelText: darkJSON))
+        XCTAssertTrue(lockedCar.isLockedStatus, "lightsOn == false must keep vehicle locked")
+        XCTAssertEqual(lockedCar.accessStatus, "已上锁")
+
+        // Legacy v1.0.11 history.json without maskFilename/normalizedBoxValues/isFullFrameImage must still decode cleanly
+        let legacyRecord = VehicleScanResult(
+            id: "legacy-1",
+            scannedAt: Date(timeIntervalSince1970: 1_700_000_000),
+            make: "BENEFACTOR",
+            model: "E-CLASS",
+            chassisCode: "W210",
+            years: "1995-2003",
+            accessStatus: "已上锁",
+            isLockedStatus: true,
+            securityLevel: "基础锁",
+            trackerLevel: "无",
+            estimatedPrice: "$5000",
+            distinctiveFeature: "经典四门轿车",
+            vehicleClass: "轿车",
+            isAIIdentified: true,
+            imageFilename: "legacy-1.jpg"
+        )
+        let fullRecord = VehicleScanResult(
+            id: "full-2",
+            scannedAt: Date(timeIntervalSince1970: 1_700_000_100),
+            make: "COIL",
+            model: "MODEL Y",
+            chassisCode: "JUNIPER",
+            years: "2025",
+            accessStatus: "已解锁",
+            isLockedStatus: false,
+            securityLevel: "高级防盗",
+            trackerLevel: "卫星追踪",
+            estimatedPrice: "¥263,500",
+            distinctiveFeature: "贯穿式尾灯",
+            vehicleClass: "SUV",
+            isAIIdentified: true,
+            imageFilename: "full-2.jpg",
+            maskFilename: "full-2_mask.png",
+            normalizedBoxValues: [0.1, 0.25, 0.75, 0.4],
+            isFullFrameImage: true
+        )
+        let encoded = try JSONEncoder().encode([legacyRecord, fullRecord])
+        let decoded = try JSONDecoder().decode([VehicleScanResult].self, from: encoded)
+        XCTAssertEqual(decoded.count, 2)
+        XCTAssertNil(decoded[0].maskFilename)
+        XCTAssertNil(decoded[0].savedNormalizedBox)
+        XCTAssertEqual(decoded[1].maskFilename, "full-2_mask.png")
+        XCTAssertEqual(decoded[1].isFullFrameImage, true)
+        XCTAssertEqual(decoded[1].savedNormalizedBox ?? .zero, CGRect(x: 0.1, y: 0.25, width: 0.75, height: 0.4))
+    }
+
+    func testFastUploadJPEGEncoderAndCompactVisionDecoder() throws {
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 2400, height: 1600))
+        let largeImg = renderer.image { ctx in
+            UIColor.systemRed.setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 2400, height: 1600))
+        }
+        let fastData = VisionContourExtractor.prepareFastUploadJPEG(
+            from: largeImg,
+            normalizedBox: CGRect(x: 0.2, y: 0.3, width: 0.6, height: 0.4)
+        )
+        XCTAssertGreaterThan(fastData.count, 100)
+        XCTAssertLessThan(fastData.count, 150_000)
+        if let decodedImg = UIImage(data: fastData) {
+            XCTAssertLessThanOrEqual(max(decodedImg.size.width, decodedImg.size.height), 577)
+        }
+
+        let compactJSON = """
+        {"v":1,"l":1,"mk":"tesla","md":"model 3","ch":"HIGHLAND","yr":"2024-2026","sc":2,"tr":2,"pr":"¥231,900","ft":"贯穿灯带","cl":"纯电轿车"}
+        """
+        let decoded = try XCTUnwrap(VehicleIdentifierService.decodeScanResult(fromRawModelText: compactJSON))
+        XCTAssertEqual(decoded.make, "TESLA")
+        XCTAssertEqual(decoded.model, "MODEL 3")
+        XCTAssertEqual(decoded.chassisCode, "HIGHLAND")
+        XCTAssertFalse(decoded.isLockedStatus)
+        XCTAssertEqual(decoded.accessStatus, "已解锁")
+        XCTAssertEqual(decoded.securityLevel, "高级防盗")
+        XCTAssertEqual(decoded.trackerLevel, "卫星追踪")
+
+        let nonVehicleCompact = #"{"v":0}"#
+        XCTAssertEqual(
+            VehicleIdentifierService.decodeScanOutcome(fromRawModelText: nonVehicleCompact),
+            .notAVehicle(reason: "未检测到车辆 · 请将准星对准真车或车模")
+        )
+    }
+
+    @MainActor
+    func testSleepTimerFormattingCountdownAndCancellation() {
+        XCTAssertEqual(RadioAudioController.formatSleepCountdown(seconds: 900), "15:00")
+        XCTAssertEqual(RadioAudioController.formatSleepCountdown(seconds: 65), "01:05")
+        XCTAssertEqual(RadioAudioController.formatSleepCountdown(seconds: 3661), "1:01:01")
+
+        let controller = RadioAudioController.shared
+        controller.cancelSleepTimer()
+        XCTAssertFalse(controller.isSleepTimerActive)
+        XCTAssertNil(controller.sleepTimerRemainingSeconds)
+
+        controller.setSleepTimer(minutes: 1)
+        XCTAssertTrue(controller.isSleepTimerActive)
+        XCTAssertEqual(controller.sleepTimerRemainingSeconds, 60)
+
+        for _ in 0..<59 {
+            controller.tickSleepTimer()
+        }
+        XCTAssertEqual(controller.sleepTimerRemainingSeconds, 1)
+
+        controller.tickSleepTimer()
+        XCTAssertFalse(controller.isSleepTimerActive)
+        XCTAssertNil(controller.sleepTimerRemainingSeconds)
+    }
+
+    func testBundledScannerLoopWAVAndCatalogR2MirrorURLs() throws {
+        let wavURL = try XCTUnwrap(
+            Bundle(for: RadioCatalog.self).url(forResource: "scanner_scan_loop", withExtension: "wav"),
+            "Expected bundled scanner_scan_loop.wav in app bundle"
+        )
+        let wavData = try Data(contentsOf: wavURL)
+        XCTAssertGreaterThan(wavData.count, 44)
+        XCTAssertEqual(String(data: wavData.subdata(in: 0..<4), encoding: .ascii), "RIFF")
+        XCTAssertEqual(String(data: wavData.subdata(in: 8..<12), encoding: .ascii), "WAVE")
+
+        let stations = RadioCatalog.shared.playableStations
+        XCTAssertEqual(stations.count, 23)
+        for station in stations {
+            XCTAssertEqual(
+                station.defaultStreamURL?.absoluteString,
+                "https://radio.mingg.qzz.io/stations/\(station.id).m4a",
+                "Expected R2 offline mirror primary URL for \(station.id)"
+            )
+            XCTAssertTrue(
+                station.fallbackStreamURL?.absoluteString.hasPrefix("https://audio.gtamusic.fun/stations/") == true,
+                "Expected gtamusic.fun fallback URL for \(station.id)"
+            )
+        }
+    }
+}
+
+private enum ListTrackHelper {
+    static func sampleTracks(count: Int) -> [AudioClip] {
+        (0..<count).map { i in
+            AudioClip(id: "t-\(i)", title: "Track \(i)", artist: "Artist \(i)", kind: .music, duration: 180, localURL: nil, remoteURL: nil, relativePath: "t\(i).m4a", byteSize: 10)
+        }
+    }
 }

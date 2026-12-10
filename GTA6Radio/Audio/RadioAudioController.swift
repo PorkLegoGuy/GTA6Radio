@@ -65,6 +65,13 @@ final class RadioAudioController: ObservableObject {
         didSet { UserDefaults.standard.set(showBackdropSlideshow, forKey: "gta6.showBackdropSlideshow") }
     }
 
+    @Published var autoVolumeLevelingEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(autoVolumeLevelingEnabled, forKey: "gta6.autoVolumeLevelingEnabled")
+            AudioLevelingSettings.shared.isEnabled = autoVolumeLevelingEnabled
+        }
+    }
+
     @Published var isScrubbingSelector: Bool = false
     @Published var staticFlashCounter: Int = 0
 
@@ -75,14 +82,35 @@ final class RadioAudioController: ObservableObject {
         }
     }
 
-    // On-Demand state
+    // On-Demand & Sleep Timer state
     @Published private(set) var currentEpisode: OnDemandEpisode?
     @Published private(set) var episodeElapsed: TimeInterval = 0
     @Published private(set) var episodeDuration: TimeInterval = 0
+    @Published private(set) var sleepTimerRemainingSeconds: Int? = nil
+
+    var isSleepTimerActive: Bool {
+        sleepTimerRemainingSeconds != nil
+    }
+
+    var sleepTimerFormattedRemaining: String {
+        guard let total = sleepTimerRemainingSeconds, total > 0 else { return "00:00" }
+        return Self.formatSleepCountdown(seconds: total)
+    }
+
+    nonisolated static func formatSleepCountdown(seconds: Int) -> String {
+        let clamped = max(0, seconds)
+        let h = clamped / 3600
+        let m = (clamped % 3600) / 60
+        let s = clamped % 60
+        if h > 0 {
+            return String(format: "%d:%02d:%02d", h, m, s)
+        }
+        return String(format: "%02d:%02d", m, s)
+    }
 
     // MARK: - Audio Internals
-    private let player = AVPlayer()
-    private let djOverlayPlayer = AVPlayer()
+    private var player = AVPlayer()
+    private var djOverlayPlayer = AVPlayer()
     private let staticNoise = StaticNoiseGenerator()
     private let demoSynth = ProceduralDemoSynth()
     private let libraryManager = RadioLibraryManager.shared
@@ -94,11 +122,15 @@ final class RadioAudioController: ObservableObject {
     private var periodicTimeObserver: Any?
     private var overlayTimeObserver: Any?
     private var endOfItemObserver: NSObjectProtocol?
+    private var failedToEndObserver: NSObjectProtocol?
+    private var stalledObserver: NSObjectProtocol?
     private var overlayEndObserver: NSObjectProtocol?
+    private var overlayFailedToEndObserver: NSObjectProtocol?
     private var timelineTimer: Timer?
     private var libraryCancellable: AnyCancellable?
     private var tuningTimeoutTask: Task<Void, Never>?
     private var autoCacheTriggerTask: Task<Void, Never>?
+    private var stallWatchdogTask: Task<Void, Never>?
     private var volumeRampTimers: [ObjectIdentifier: Timer] = [:]
     private var activeSegment: ResolvedBroadcastSegment?
     private var activeScheduleIndex: Int?
@@ -110,6 +142,8 @@ final class RadioAudioController: ObservableObject {
     private var prewarmedAsset: AVURLAsset?
     private var preloadedNextSegment: ResolvedBroadcastSegment?
     private var currentClipStartedAt: Date = Date()
+    private var consecutivePrimaryFailures: Int = 0
+    private var sleepFadeTriggered: Bool = false
 
     private init() {
         let defaults = UserDefaults.standard
@@ -125,6 +159,9 @@ final class RadioAudioController: ObservableObject {
         self.staticSFXEnabled = defaults.object(forKey: "gta6.staticSFXEnabled") as? Bool ?? true
         self.djVoiceOverMixEnabled = defaults.object(forKey: "gta6.djVoiceOverMixEnabled") as? Bool ?? true
         self.showBackdropSlideshow = defaults.object(forKey: "gta6.showBackdropSlideshow") as? Bool ?? true
+        let savedAGC = defaults.object(forKey: "gta6.autoVolumeLevelingEnabled") as? Bool ?? true
+        self.autoVolumeLevelingEnabled = savedAGC
+        AudioLevelingSettings.shared.isEnabled = savedAGC
 
         let legacyDefaults = ["flash-fm", "vice-city-fm", "v-rock", "emotion-98-3"]
         var savedFavs = defaults.stringArray(forKey: "gta6.favorites") ?? []
@@ -151,19 +188,7 @@ final class RadioAudioController: ObservableObject {
             deck.allowsExternalPlayback = true
             deck.automaticallyWaitsToMinimizeStalling = false
         }
-        timeControlObserver = player.observe(\.timeControlStatus, options: [.new]) { [weak self] observedPlayer, _ in
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                if observedPlayer.timeControlStatus == .playing,
-                   observedPlayer.currentItem?.status == .readyToPlay,
-                   self.isPlaying {
-                    self.confirmPrimaryPlaybackStarted()
-                }
-                if !self.currentStation.isRadioOff || self.activeTier == .onDemand {
-                    self.updateNowPlayingInfo()
-                }
-            }
-        }
+        bindTimeControlObserver(to: player)
 
         configureAudioSession()
         configureRemoteCommands()
@@ -240,13 +265,42 @@ final class RadioAudioController: ObservableObject {
             } else {
                 tuneToStation(target, playStatic: true)
             }
+        } else if activeTier == .liveRadio && player.currentItem == nil && djOverlayPlayer.currentItem == nil && currentSourceStatus != .builtInDemo {
+            // Recover automatically if both decks became idle unexpectedly.
+            tuneToStation(currentStation, playStatic: true)
         } else {
             turnRadioOff()
         }
     }
 
+    func setSleepTimer(minutes: Int) {
+        HapticManager.shared.softTap()
+        guard minutes > 0 else {
+            cancelSleepTimer()
+            return
+        }
+        sleepFadeTriggered = false
+        sleepTimerRemainingSeconds = minutes * 60
+        if isPlaying {
+            player.volume = 1.0
+        }
+    }
+
+    func cancelSleepTimer() {
+        sleepFadeTriggered = false
+        if sleepTimerRemainingSeconds != nil {
+            sleepTimerRemainingSeconds = nil
+        }
+        cancelVolumeRamps()
+        if isPlaying && djOverlayPlayer.timeControlStatus != .playing {
+            player.volume = 1.0
+        }
+    }
+
     func turnRadioOff() {
         HapticManager.shared.heavySwitch()
+        sleepFadeTriggered = false
+        sleepTimerRemainingSeconds = nil
         stopAllAudio()
         if currentStation.isRadioOff {
             currentStation = catalog.station(id: lastPlayableStationID)
@@ -339,7 +393,7 @@ final class RadioAudioController: ObservableObject {
                 duration: segment.segmentDuration,
                 isLooping: segment.isContinuousRecording,
                 initialVolume: initialVolume,
-                startContinuousStatic: staticSFXEnabled && !url.isFileURL,
+                startContinuousStatic: staticSFXEnabled && !url.isFileURL && playStatic,
                 includeStaticClick: playStatic,
                 segment: segment
             )
@@ -632,6 +686,46 @@ final class RadioAudioController: ObservableObject {
 
     // MARK: - AVPlayer & Timeline Loop
 
+    private func bindTimeControlObserver(to targetPlayer: AVPlayer) {
+        timeControlObserver?.invalidate()
+        timeControlObserver = targetPlayer.observe(\.timeControlStatus, options: [.new]) { [weak self] observedPlayer, _ in
+            Task { @MainActor [weak self] in
+                guard let self, observedPlayer === self.player else { return }
+                if observedPlayer.timeControlStatus == .playing,
+                   observedPlayer.currentItem?.status == .readyToPlay,
+                   self.isPlaying {
+                    self.confirmPrimaryPlaybackStarted()
+                }
+                if !self.currentStation.isRadioOff || self.activeTier == .onDemand {
+                    self.updateNowPlayingInfo()
+                }
+            }
+        }
+    }
+
+    private func cleanupPrimaryObservers() {
+        playerItemObserver?.invalidate()
+        playerItemObserver = nil
+        stallWatchdogTask?.cancel()
+        stallWatchdogTask = nil
+        if let periodicTimeObserver {
+            player.removeTimeObserver(periodicTimeObserver)
+            self.periodicTimeObserver = nil
+        }
+        if let endOfItemObserver {
+            NotificationCenter.default.removeObserver(endOfItemObserver)
+            self.endOfItemObserver = nil
+        }
+        if let failedToEndObserver {
+            NotificationCenter.default.removeObserver(failedToEndObserver)
+            self.failedToEndObserver = nil
+        }
+        if let stalledObserver {
+            NotificationCenter.default.removeObserver(stalledObserver)
+            self.stalledObserver = nil
+        }
+    }
+
     private func playAVURL(
         _ url: URL,
         startOffset: TimeInterval,
@@ -646,22 +740,17 @@ final class RadioAudioController: ObservableObject {
         tuningTimeoutTask = nil
         autoCacheTriggerTask?.cancel()
         autoCacheTriggerTask = nil
+        overlayDuckTriggerTask?.cancel()
+        overlayDuckTriggerTask = nil
+        cancelVolumeRamp(for: player)
 
-        playerItemObserver?.invalidate()
-        playerItemObserver = nil
-        if let periodicTimeObserver {
-            player.removeTimeObserver(periodicTimeObserver)
-            self.periodicTimeObserver = nil
-        }
-        if let endOfItemObserver {
-            NotificationCenter.default.removeObserver(endOfItemObserver)
-            self.endOfItemObserver = nil
-        }
+        cleanupPrimaryObservers()
 
         activePlayingURL = url
         let item = AVPlayerItem(url: url)
-        item.preferredForwardBufferDuration = 2.5
+        item.preferredForwardBufferDuration = 4.0
         item.canUseNetworkResourcesForLiveStreamingWhilePaused = true
+        AudioLevelingTapFactory.attachLevelingMix(to: item, kind: segment?.kind ?? .music)
 
         let resolvedOffset = BroadcastTimelineEngine.catchUp(
             start: startOffset,
@@ -690,6 +779,14 @@ final class RadioAudioController: ObservableObject {
             item.seek(to: earlyTarget, toleranceBefore: tol, toleranceAfter: tol, completionHandler: nil)
         }
 
+        attachPrimaryObservers(for: item, segment: segment, expectedURL: url)
+    }
+
+    private func attachPrimaryObservers(
+        for item: AVPlayerItem,
+        segment: ResolvedBroadcastSegment?,
+        expectedURL: URL
+    ) {
         if let segment {
             attachPrimaryPeriodicObserver(for: item, segment: segment)
         }
@@ -710,7 +807,14 @@ final class RadioAudioController: ObservableObject {
                     self.tuningTimeoutTask = nil
                     self.isBuffering = false
                     self.staticNoise.stopTuningStatic(fadeOutDuration: 0.25)
-                    self.fallbackAfterNetworkFailure(failedURL: url)
+                    self.consecutivePrimaryFailures += 1
+                    if self.consecutivePrimaryFailures < 3,
+                       self.activeTier == .liveRadio,
+                       segment?.isContinuousRecording == false {
+                        self.advanceFromPrimaryEnd()
+                    } else {
+                        self.fallbackAfterNetworkFailure(failedURL: expectedURL)
+                    }
                 default:
                     break
                 }
@@ -723,9 +827,12 @@ final class RadioAudioController: ObservableObject {
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
-                guard let self, self.isPlaying else { return }
+                guard let self, self.isPlaying, item === self.player.currentItem else { return }
                 if self.activeTier == .liveRadio && !self.currentStation.isRadioOff {
-                    // If DJ voice-over deck is already speaking across the song's tail, let the overlay finish naturally.
+                    if self.isPrimaryPlayingMusicBedForOverlay && self.activeOverlaySegment != nil {
+                        self.promoteOverlayToPrimary()
+                        return
+                    }
                     if self.activeOverlaySegment != nil {
                         self.player.pause()
                         self.player.replaceCurrentItem(with: nil)
@@ -737,11 +844,55 @@ final class RadioAudioController: ObservableObject {
                 }
             }
         }
+
+        failedToEndObserver = NotificationCenter.default.addObserver(
+            forName: .AVPlayerItemFailedToPlayToEndTime,
+            object: item,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.isPlaying, item === self.player.currentItem else { return }
+                self.consecutivePrimaryFailures += 1
+                if self.activeTier == .liveRadio && !self.currentStation.isRadioOff && self.consecutivePrimaryFailures < 3 {
+                    self.advanceFromPrimaryEnd()
+                } else {
+                    self.fallbackAfterNetworkFailure(failedURL: expectedURL)
+                }
+            }
+        }
+
+        stalledObserver = NotificationCenter.default.addObserver(
+            forName: .AVPlayerItemPlaybackStalled,
+            object: item,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.isPlaying, item === self.player.currentItem else { return }
+                let stalledAt = CMTimeGetSeconds(item.currentTime())
+                self.stallWatchdogTask?.cancel()
+                self.stallWatchdogTask = Task { @MainActor [weak self] in
+                    try? await Task.sleep(nanoseconds: 1_200_000_000)
+                    guard !Task.isCancelled, let self, self.isPlaying, self.player.currentItem === item else { return }
+                    self.player.playImmediately(atRate: 1.0)
+                    try? await Task.sleep(nanoseconds: 6_500_000_000)
+                    guard !Task.isCancelled, self.isPlaying, self.player.currentItem === item else { return }
+                    let nowTime = CMTimeGetSeconds(item.currentTime())
+                    if self.player.timeControlStatus != .playing && abs(nowTime - stalledAt) < 0.5 {
+                        if self.activeTier == .liveRadio && !self.currentStation.isRadioOff {
+                            self.advanceFromPrimaryEnd()
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private func confirmPrimaryPlaybackStarted() {
         tuningTimeoutTask?.cancel()
         tuningTimeoutTask = nil
+        stallWatchdogTask?.cancel()
+        stallWatchdogTask = nil
+        consecutivePrimaryFailures = 0
 
         if isBuffering {
             isBuffering = false
@@ -749,6 +900,7 @@ final class RadioAudioController: ObservableObject {
         } else {
             staticNoise.stopTuningStatic(fadeOutDuration: 0.22)
         }
+        enforcePrimaryVolumeInvariant()
 
         if activeTier == .liveRadio, !currentStation.isRadioOff, libraryManager.autoCacheEnabled {
             let stationID = currentStation.id
@@ -806,27 +958,36 @@ final class RadioAudioController: ObservableObject {
         guard isPlaying, !currentStation.isRadioOff else { return }
         if activeTier == .liveRadio,
            libraryManager.useGTAMusicFunSource,
-           !failedURL.isFileURL,
-           let fallbackURL = currentStation.defaultStreamURL,
-           failedURL != fallbackURL {
-            let offset = BroadcastTimelineEngine.liveOffset(duration: max(currentStation.duration, 1))
-            playAVURL(
-                fallbackURL,
-                startOffset: offset,
-                duration: currentStation.duration,
-                isLooping: true,
-                initialVolume: 1.0,
-                startContinuousStatic: staticSFXEnabled,
-                includeStaticClick: false,
-                segment: activeSegment
-            )
-        } else {
-            activePlayingURL = nil
-            demoSynth.start(genre: currentStation.synthGenre)
-            currentSourceStatus = .builtInDemo
-            updateNowPlayingInfo()
-            NotificationCenter.default.post(name: .gta6RadioStateDidChange, object: nil)
+           !failedURL.isFileURL {
+            let nextFallback: URL? = {
+                if let primary = currentStation.defaultStreamURL, failedURL != primary {
+                    return primary
+                }
+                if let mirrorFallback = currentStation.fallbackStreamURL, failedURL != mirrorFallback {
+                    return mirrorFallback
+                }
+                return nil
+            }()
+            if let fallbackURL = nextFallback {
+                let offset = BroadcastTimelineEngine.liveOffset(duration: max(currentStation.duration, 1))
+                playAVURL(
+                    fallbackURL,
+                    startOffset: offset,
+                    duration: currentStation.duration,
+                    isLooping: true,
+                    initialVolume: 1.0,
+                    startContinuousStatic: staticSFXEnabled,
+                    includeStaticClick: false,
+                    segment: activeSegment
+                )
+                return
+            }
         }
+        activePlayingURL = nil
+        demoSynth.start(genre: currentStation.synthGenre)
+        currentSourceStatus = .builtInDemo
+        updateNowPlayingInfo()
+        NotificationCenter.default.post(name: .gta6RadioStateDidChange, object: nil)
     }
 
     private func advanceFromPrimaryEnd() {
@@ -916,11 +1077,14 @@ final class RadioAudioController: ObservableObject {
 
     private func startOverlayDeck(_ segment: ResolvedBroadcastSegment, url: URL, initialVolume: Float, isMusicBed: Bool) {
         cleanupOverlayObservers()
+        cancelVolumeRamp(for: djOverlayPlayer)
         activeOverlaySegment = segment
         isPrimaryPlayingMusicBedForOverlay = isMusicBed
 
         let overlayItem = AVPlayerItem(url: url)
-        overlayItem.preferredForwardBufferDuration = 2.0
+        overlayItem.preferredForwardBufferDuration = 3.0
+        overlayItem.canUseNetworkResourcesForLiveStreamingWhilePaused = true
+        AudioLevelingTapFactory.attachLevelingMix(to: overlayItem, kind: segment.kind)
         djOverlayPlayer.volume = initialVolume
         djOverlayPlayer.replaceCurrentItem(with: overlayItem)
 
@@ -943,6 +1107,15 @@ final class RadioAudioController: ObservableObject {
                     self.djOverlayPlayer.pause()
                     self.djOverlayPlayer.replaceCurrentItem(with: nil)
                     self.activeOverlaySegment = nil
+                    self.isPrimaryPlayingMusicBedForOverlay = false
+                    if self.isPlaying && self.activeTier == .liveRadio {
+                        if self.player.currentItem == nil {
+                            self.advanceFromPrimaryEnd()
+                        } else {
+                            self.overlapTriggeredForCurrentSegment = false
+                            self.rampVolume(of: self.player, to: 1.0, duration: 0.45)
+                        }
+                    }
                 }
             }
         }
@@ -1010,7 +1183,7 @@ final class RadioAudioController: ObservableObject {
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
-                guard let self, self.isPlaying else { return }
+                guard let self, self.isPlaying, overlayItem === self.djOverlayPlayer.currentItem else { return }
                 let wasMusicBed = self.isPrimaryPlayingMusicBedForOverlay
                 self.cleanupOverlayObservers()
                 self.djOverlayPlayer.pause()
@@ -1018,11 +1191,11 @@ final class RadioAudioController: ObservableObject {
                 self.activeOverlaySegment = nil
 
                 if wasMusicBed && !isMusicBed {
-                    // DJ finished speaking over incoming song on primary deck -> swell song smoothly to 1.0!
                     self.isPrimaryPlayingMusicBedForOverlay = false
-                    self.rampVolume(of: self.player, to: 1.0, duration: 0.85)
-                } else if !isMusicBed {
-                    // DJ finished speaking and no song pre-started underneath -> start next segment cleanly.
+                    self.overlapTriggeredForCurrentSegment = false
+                    self.rampVolume(of: self.player, to: 1.0, duration: 0.70)
+                } else {
+                    self.isPrimaryPlayingMusicBedForOverlay = false
                     let lib = self.libraryManager.library(for: self.currentStation.id)
                     if let idx = segment.scheduleIndex,
                        let nextSeg = BroadcastTimelineEngine.segment(
@@ -1038,6 +1211,94 @@ final class RadioAudioController: ObservableObject {
                 }
             }
         }
+
+        overlayFailedToEndObserver = NotificationCenter.default.addObserver(
+            forName: .AVPlayerItemFailedToPlayToEndTime,
+            object: overlayItem,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.isPlaying, overlayItem === self.djOverlayPlayer.currentItem else { return }
+                self.cleanupOverlayObservers()
+                self.djOverlayPlayer.pause()
+                self.djOverlayPlayer.replaceCurrentItem(with: nil)
+                self.activeOverlaySegment = nil
+                self.isPrimaryPlayingMusicBedForOverlay = false
+                if self.player.currentItem == nil {
+                    self.advanceFromPrimaryEnd()
+                } else {
+                    self.overlapTriggeredForCurrentSegment = false
+                    self.rampVolume(of: self.player, to: 1.0, duration: 0.45)
+                }
+            }
+        }
+    }
+
+    private func enforcePrimaryVolumeInvariant() {
+        guard isPlaying,
+              activeTier == .liveRadio,
+              player.currentItem != nil,
+              activeOverlaySegment == nil,
+              djOverlayPlayer.currentItem == nil,
+              !overlapTriggeredForCurrentSegment else {
+            return
+        }
+        let key = ObjectIdentifier(player)
+        if player.volume < 0.98 && volumeRampTimers[key] == nil {
+            rampVolume(of: player, to: 1.0, duration: 0.45)
+        }
+    }
+
+    /// Promotes an already-playing incoming song on `djOverlayPlayer` to become the active primary `player` deck cleanly without rebuffering.
+    private func promoteOverlayToPrimary() {
+        guard let promotedSegment = activeOverlaySegment,
+              let promotedItem = djOverlayPlayer.currentItem,
+              promotedItem.status != .failed,
+              let promotedURL = (promotedItem.asset as? AVURLAsset)?.url ?? promotedSegment.clip?.localURL ?? promotedSegment.clip?.remoteURL else {
+            cleanupOverlayObservers()
+            djOverlayPlayer.pause()
+            djOverlayPlayer.replaceCurrentItem(with: nil)
+            activeOverlaySegment = nil
+            isPrimaryPlayingMusicBedForOverlay = false
+            advanceFromPrimaryEnd()
+            return
+        }
+
+        cleanupPrimaryObservers()
+        cancelVolumeRamp(for: player)
+        cancelVolumeRamp(for: djOverlayPlayer)
+        player.pause()
+        player.replaceCurrentItem(with: nil)
+
+        cleanupOverlayObservers()
+        overlayDuckTriggerTask?.cancel()
+        overlayDuckTriggerTask = nil
+
+        swap(&player, &djOverlayPlayer)
+        bindTimeControlObserver(to: player)
+
+        activeOverlaySegment = nil
+        isPrimaryPlayingMusicBedForOverlay = false
+        overlapTriggeredForCurrentSegment = false
+        activeSegment = promotedSegment
+        activeScheduleIndex = promotedSegment.scheduleIndex
+        activePlayingURL = promotedURL
+        currentTrackTitle = promotedSegment.title
+        currentArtist = promotedSegment.artist
+        currentSegmentKind = promotedSegment.kind
+        consecutivePrimaryFailures = 0
+        isBuffering = false
+
+        attachPrimaryObservers(for: promotedItem, segment: promotedSegment, expectedURL: promotedURL)
+        if isPlaying {
+            player.playImmediately(atRate: 1.0)
+        }
+        rampVolume(of: player, to: 1.0, duration: 0.75)
+
+        let lib = libraryManager.library(for: currentStation.id)
+        prewarmNextClip(for: currentStation, library: lib, fromIndex: promotedSegment.scheduleIndex)
+        updateNowPlayingInfo()
+        NotificationCenter.default.post(name: .gta6RadioStateDidChange, object: nil)
     }
 
     private func rampVolume(of targetPlayer: AVPlayer, to targetVolume: Float, duration: TimeInterval) {
@@ -1072,6 +1333,12 @@ final class RadioAudioController: ObservableObject {
         volumeRampTimers[key] = timer
     }
 
+    private func cancelVolumeRamp(for targetPlayer: AVPlayer) {
+        let key = ObjectIdentifier(targetPlayer)
+        volumeRampTimers[key]?.invalidate()
+        volumeRampTimers.removeValue(forKey: key)
+    }
+
     private func cancelVolumeRamps() {
         for timer in volumeRampTimers.values {
             timer.invalidate()
@@ -1089,6 +1356,10 @@ final class RadioAudioController: ObservableObject {
         if let overlayEndObserver {
             NotificationCenter.default.removeObserver(overlayEndObserver)
             self.overlayEndObserver = nil
+        }
+        if let overlayFailedToEndObserver {
+            NotificationCenter.default.removeObserver(overlayFailedToEndObserver)
+            self.overlayFailedToEndObserver = nil
         }
     }
 
@@ -1130,21 +1401,13 @@ final class RadioAudioController: ObservableObject {
 
     private func stopAllAudio() {
         stopDualDeckOverlayAndTimers()
-        playerItemObserver?.invalidate()
-        playerItemObserver = nil
-        if let periodicTimeObserver {
-            player.removeTimeObserver(periodicTimeObserver)
-            self.periodicTimeObserver = nil
-        }
-        if let endOfItemObserver {
-            NotificationCenter.default.removeObserver(endOfItemObserver)
-            self.endOfItemObserver = nil
-        }
+        cleanupPrimaryObservers()
         activePlayingURL = nil
         prewarmedAsset = nil
         preloadedNextSegment = nil
         activeScheduleIndex = nil
         isBuffering = false
+        consecutivePrimaryFailures = 0
         player.pause()
         player.replaceCurrentItem(with: nil)
         player.volume = 1.0
@@ -1173,6 +1436,7 @@ final class RadioAudioController: ObservableObject {
     }
 
     private func tickTimeline() {
+        tickSleepTimer()
         guard isPlaying else { return }
 
         if activeTier == .onDemand, let ep = currentEpisode {
@@ -1188,6 +1452,9 @@ final class RadioAudioController: ObservableObject {
         }
 
         guard !currentStation.isRadioOff else { return }
+        if !sleepFadeTriggered {
+            enforcePrimaryVolumeInvariant()
+        }
         let library = libraryManager.library(for: currentStation.id)
         let latest = BroadcastTimelineEngine.currentSegment(for: currentStation, library: library, cadence: djCadence)
 
@@ -1197,6 +1464,26 @@ final class RadioAudioController: ObservableObject {
             currentSegmentKind = latest.kind
             updateNowPlayingInfo()
             NotificationCenter.default.post(name: .gta6RadioStateDidChange, object: nil)
+        }
+    }
+
+    func tickSleepTimer() {
+        guard let remaining = sleepTimerRemainingSeconds else { return }
+        let next = remaining - 1
+        if next <= 0 {
+            sleepTimerRemainingSeconds = nil
+            sleepFadeTriggered = false
+            if isPlaying {
+                turnRadioOff()
+            }
+            return
+        }
+        sleepTimerRemainingSeconds = next
+        if next <= 3 && !sleepFadeTriggered {
+            sleepFadeTriggered = true
+            if isPlaying {
+                rampVolume(of: player, to: 0.0, duration: Double(next))
+            }
         }
     }
 

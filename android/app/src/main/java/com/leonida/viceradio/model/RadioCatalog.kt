@@ -131,6 +131,7 @@ object RadioCatalog {
             }
 
             val streamRaw = obj.optString("streamURL", "").takeIf { it.isNotBlank() }
+            val fallbackRaw = obj.optString("fallbackStreamURL", "").takeIf { it.isNotBlank() }
             list += RadioStation(
                 id = id,
                 name = obj.optString("name", id),
@@ -146,7 +147,8 @@ object RadioCatalog {
                 timedTracks = timedTracks,
                 songList = songs,
                 synthGenre = style.synthGenre,
-                defaultStreamUrl = streamRaw
+                defaultStreamUrl = streamRaw,
+                fallbackStreamUrl = fallbackRaw
             )
         }
         return list
@@ -168,7 +170,8 @@ object RadioCatalog {
             timedTracks = listOf(TimedTrack(0.0, "Chappell Roan \u2014 HOT TO GO!")),
             songList = emptyList(),
             synthGenre = SynthGenre.SYNTH_POP,
-            defaultStreamUrl = "https://audio.gtamusic.fun/stations/p331__yVXW0.m4a"
+            defaultStreamUrl = "https://radio.mingg.qzz.io/stations/flash-fm.m4a",
+            fallbackStreamUrl = "https://audio.gtamusic.fun/stations/p331__yVXW0.m4a"
         )
     )
 }

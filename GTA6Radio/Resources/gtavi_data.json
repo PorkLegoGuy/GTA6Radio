@@ -501,7 +501,8 @@
         "Zara Larsson — Fast Emotion",
         "Natasha Bedingfield — Unwritten"
       ],
-      "streamURL": "https://audio.gtamusic.fun/stations/p331__yVXW0.m4a"
+      "streamURL": "https://radio.mingg.qzz.io/stations/flash-fm.m4a",
+      "fallbackStreamURL": "https://audio.gtamusic.fun/stations/p331__yVXW0.m4a"
     },
     {
       "id": "cocoteo-fm",
@@ -689,7 +690,8 @@
         "Tokischa, Bulin 47 — CELOS",
         "Young Miko — Ni le cabe"
       ],
-      "streamURL": "https://audio.gtamusic.fun/stations/FD186kT3-H4.m4a"
+      "streamURL": "https://radio.mingg.qzz.io/stations/cocoteo-fm.m4a",
+      "fallbackStreamURL": "https://audio.gtamusic.fun/stations/FD186kT3-H4.m4a"
     },
     {
       "id": "dirty-south-classics",
@@ -942,7 +944,8 @@
         "Young Buck — Shorty Wanna Ride",
         "Yung Joc — It's Goin' Down"
       ],
-      "streamURL": "https://audio.gtamusic.fun/stations/6x0mbfqxkJU.m4a"
+      "streamURL": "https://radio.mingg.qzz.io/stations/dirty-south-classics.m4a",
+      "fallbackStreamURL": "https://audio.gtamusic.fun/stations/6x0mbfqxkJU.m4a"
     },
     {
       "id": "back-country-radio",
@@ -1104,7 +1107,8 @@
         "Waylon Jennings — Thanks To The Cathouse (I'm In The Doghouse With You)",
         "The Judds — Love Is Alive"
       ],
-      "streamURL": "https://audio.gtamusic.fun/stations/zraN7Fv0GJM.m4a"
+      "streamURL": "https://radio.mingg.qzz.io/stations/back-country-radio.m4a",
+      "fallbackStreamURL": "https://audio.gtamusic.fun/stations/zraN7Fv0GJM.m4a"
     },
     {
       "id": "afrobank-fm",
@@ -1305,7 +1309,8 @@
         "Yoruba Singers — Black Pepper",
         "Zaylevelten — Guap Up"
       ],
-      "streamURL": "https://audio.gtamusic.fun/stations/7vuW7yNLUnQ.m4a"
+      "streamURL": "https://radio.mingg.qzz.io/stations/afrobank-fm.m4a",
+      "fallbackStreamURL": "https://audio.gtamusic.fun/stations/7vuW7yNLUnQ.m4a"
     },
     {
       "id": "the-chamber-106-6",
@@ -1429,7 +1434,8 @@
         "Voivod — Panorama",
         "Power Trip — Mutual Death Warrant"
       ],
-      "streamURL": "https://audio.gtamusic.fun/stations/fqMm_h9VKPc.m4a"
+      "streamURL": "https://radio.mingg.qzz.io/stations/the-chamber-106-6.m4a",
+      "fallbackStreamURL": "https://audio.gtamusic.fun/stations/fqMm_h9VKPc.m4a"
     },
     {
       "id": "vice-city-fm",
@@ -1802,7 +1808,8 @@
         "Wax — Bridge To Your Heart",
         "Tina Turner — We Don't Need Another Hero (Thunderdome)"
       ],
-      "streamURL": "https://audio.gtamusic.fun/stations/ZF_ae0Nyb5A.m4a"
+      "streamURL": "https://radio.mingg.qzz.io/stations/vice-city-fm.m4a",
+      "fallbackStreamURL": "https://audio.gtamusic.fun/stations/ZF_ae0Nyb5A.m4a"
     },
     {
       "id": "v-rock",
@@ -2162,7 +2169,8 @@
         "ZZ Top — Got Me Under Pressure",
         "Gerry Rafferty — Get It Right Next Time"
       ],
-      "streamURL": "https://audio.gtamusic.fun/stations/-RwK09PE-lw.m4a"
+      "streamURL": "https://radio.mingg.qzz.io/stations/v-rock.m4a",
+      "fallbackStreamURL": "https://audio.gtamusic.fun/stations/-RwK09PE-lw.m4a"
     },
     {
       "id": "emotion-98-3",
@@ -2391,7 +2399,8 @@
         "The Walker Brothers — No Regrets",
         "Will to Power — Baby I Love Your Way / Freebird"
       ],
-      "streamURL": "https://audio.gtamusic.fun/stations/lRnmUTFZMBg.m4a"
+      "streamURL": "https://radio.mingg.qzz.io/stations/emotion-98-3.m4a",
+      "fallbackStreamURL": "https://audio.gtamusic.fun/stations/lRnmUTFZMBg.m4a"
     },
     {
       "id": "vcrr",
@@ -2818,7 +2827,8 @@
         "Future & Metro Boomin — Fried (She a Vibe)",
         "Meek Mill — Dreams and Nightmares"
       ],
-      "streamURL": "https://audio.gtamusic.fun/stations/LxdLqlBJIV0.m4a"
+      "streamURL": "https://radio.mingg.qzz.io/stations/vcrr.m4a",
+      "fallbackStreamURL": "https://audio.gtamusic.fun/stations/LxdLqlBJIV0.m4a"
     },
     {
       "id": "honey-fm",
@@ -3104,7 +3114,8 @@
         "Zhané — Hey Mr. D.J.",
         "TLC — What About Your Friends"
       ],
-      "streamURL": "https://audio.gtamusic.fun/stations/W_e5eUNgIqE.m4a"
+      "streamURL": "https://radio.mingg.qzz.io/stations/honey-fm.m4a",
+      "fallbackStreamURL": "https://audio.gtamusic.fun/stations/W_e5eUNgIqE.m4a"
     },
     {
       "id": "stockyard-fm",
@@ -3303,7 +3314,8 @@
         "Zimmer90 — What Love Is",
         "Alex Frankel — Playa Rosa Theme"
       ],
-      "streamURL": "https://audio.gtamusic.fun/stations/kyaZvQSUF4k.m4a"
+      "streamURL": "https://radio.mingg.qzz.io/stations/stockyard-fm.m4a",
+      "fallbackStreamURL": "https://audio.gtamusic.fun/stations/kyaZvQSUF4k.m4a"
     },
     {
       "id": "worldwide-fm",
@@ -3510,7 +3522,8 @@
         "Zena — My Love Your Love",
         "Kassa Overall — REBIRTH OF SLICK (COOL LIKE DAT)"
       ],
-      "streamURL": "https://audio.gtamusic.fun/stations/5EEEOXYH4f4.m4a"
+      "streamURL": "https://radio.mingg.qzz.io/stations/worldwide-fm.m4a",
+      "fallbackStreamURL": "https://audio.gtamusic.fun/stations/5EEEOXYH4f4.m4a"
     },
     {
       "id": "circoloco-records-radio",
@@ -3683,7 +3696,8 @@
         "Skream & Jackmaster — The Attention Deficit Track",
         "Skream — Floral"
       ],
-      "streamURL": "https://audio.gtamusic.fun/stations/FOAnBR8LugM.m4a"
+      "streamURL": "https://radio.mingg.qzz.io/stations/circoloco-records-radio.m4a",
+      "fallbackStreamURL": "https://audio.gtamusic.fun/stations/FOAnBR8LugM.m4a"
     },
     {
       "id": "kaleidoscope-fm",
@@ -3787,7 +3801,8 @@
         "Wim Damri — Ies Manziel",
         "Mona Carita — Gloria"
       ],
-      "streamURL": "https://audio.gtamusic.fun/stations/vSgT06Fwrb4.m4a"
+      "streamURL": "https://radio.mingg.qzz.io/stations/kaleidoscope-fm.m4a",
+      "fallbackStreamURL": "https://audio.gtamusic.fun/stations/vSgT06Fwrb4.m4a"
     },
     {
       "id": "radio-la-ola",
@@ -3926,7 +3941,8 @@
         "Willie Colón & Rubén Blades — Pedro Navaja",
         "Willy Chirino — Soy Guajiro"
       ],
-      "streamURL": "https://audio.gtamusic.fun/stations/GqLYAUj9Gco.m4a"
+      "streamURL": "https://radio.mingg.qzz.io/stations/radio-la-ola.m4a",
+      "fallbackStreamURL": "https://audio.gtamusic.fun/stations/GqLYAUj9Gco.m4a"
     },
     {
       "id": "radio-on-u",
@@ -4020,7 +4036,8 @@
         "The Aggrovators, Linval Thompson, Bunny Lee & Prince Fatty — Jah Jah Dub The Conqueror",
         "The Revolutionaries — Ragnampaiza Version"
       ],
-      "streamURL": "https://audio.gtamusic.fun/stations/HCpVk2SHjTs.m4a"
+      "streamURL": "https://radio.mingg.qzz.io/stations/radio-on-u.m4a",
+      "fallbackStreamURL": "https://audio.gtamusic.fun/stations/HCpVk2SHjTs.m4a"
     },
     {
       "id": "gloriana-blues-radio",
@@ -4165,7 +4182,8 @@
         "Slim Harpo — Baby Scratch My Back",
         "Sonny Boy Williamson II — Bring It On Home"
       ],
-      "streamURL": "https://audio.gtamusic.fun/stations/9Rxk96-0pFM.m4a"
+      "streamURL": "https://radio.mingg.qzz.io/stations/gloriana-blues-radio.m4a",
+      "fallbackStreamURL": "https://audio.gtamusic.fun/stations/9Rxk96-0pFM.m4a"
     },
     {
       "id": "leonida-jazz-radio",
@@ -4359,7 +4377,8 @@
         "Weather Report — Birdland",
         "Dave Grusin — Friends and Strangers"
       ],
-      "streamURL": "https://audio.gtamusic.fun/stations/13V3vbCH4cw.m4a"
+      "streamURL": "https://radio.mingg.qzz.io/stations/leonida-jazz-radio.m4a",
+      "fallbackStreamURL": "https://audio.gtamusic.fun/stations/13V3vbCH4cw.m4a"
     },
     {
       "id": "symphony-fm",
@@ -4453,7 +4472,8 @@
         "Dmitri Shostakovich — Symphony No. 5 in D Minor, Op. 47: IV. Allegro non troppo",
         "Jean Sibelius — Symphony No. 5 in E-Flat Major Op. 82: III. Allegro molto"
       ],
-      "streamURL": "https://audio.gtamusic.fun/stations/adG_RoLgOfo.m4a"
+      "streamURL": "https://radio.mingg.qzz.io/stations/symphony-fm.m4a",
+      "fallbackStreamURL": "https://audio.gtamusic.fun/stations/adG_RoLgOfo.m4a"
     },
     {
       "id": "the-vault-radio",
@@ -4490,7 +4510,8 @@
         "Lana Del Rey — West Coast (Solomun Remix)",
         "Real Dimez — FTH (Pawsa Remix)"
       ],
-      "streamURL": "https://audio.gtamusic.fun/stations/GHQk-Ju5mME.m4a"
+      "streamURL": "https://radio.mingg.qzz.io/stations/the-vault-radio.m4a",
+      "fallbackStreamURL": "https://audio.gtamusic.fun/stations/GHQk-Ju5mME.m4a"
     },
     {
       "id": "wktt",
@@ -4502,7 +4523,8 @@
       "logoFilename": "wktt.png",
       "tracks": [],
       "songs": [],
-      "streamURL": "https://audio.gtamusic.fun/stations/Yo0JCZsmN4E.m4a"
+      "streamURL": "https://radio.mingg.qzz.io/stations/wktt.m4a",
+      "fallbackStreamURL": "https://audio.gtamusic.fun/stations/Yo0JCZsmN4E.m4a"
     },
     {
       "id": "the-wipe",
@@ -4514,7 +4536,8 @@
       "logoFilename": "the-wipe.png",
       "tracks": [],
       "songs": [],
-      "streamURL": "https://audio.gtamusic.fun/stations/ur_PsGA1D4U.m4a"
+      "streamURL": "https://radio.mingg.qzz.io/stations/the-wipe.m4a",
+      "fallbackStreamURL": "https://audio.gtamusic.fun/stations/ur_PsGA1D4U.m4a"
     }
   ]
 }

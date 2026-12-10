@@ -6,6 +6,9 @@ struct MainRadioView: View {
     @ObservedObject private var l10n = LocalizationManager.shared
     @State private var showFavoritesOnly = false
     @State private var showSettings = false
+    @State private var showScanner = ProcessInfo.processInfo.arguments.contains("--open-scanner")
+        || ProcessInfo.processInfo.arguments.contains("--open-scanner-demo")
+        || ProcessInfo.processInfo.arguments.contains("--open-scanner-loading")
 
     private var favoriteStations: [RadioStation] {
         RadioCatalog.shared.playableStations.filter { controller.isFavorite($0.id) }
@@ -76,6 +79,18 @@ struct MainRadioView: View {
         .sheet(isPresented: $showSettings) {
             LibrarySettingsView(controller: controller, libraryManager: libraryManager)
         }
+        .fullScreenCover(isPresented: $showScanner) {
+            let mode: BinocularScannerView.InitialLaunchMode = {
+                if ProcessInfo.processInfo.arguments.contains("--open-scanner-loading") {
+                    return .demoLoading
+                }
+                if ProcessInfo.processInfo.arguments.contains("--open-scanner-demo") {
+                    return .demoCompleted
+                }
+                return .live
+            }()
+            BinocularScannerView(initialMode: mode)
+        }
         .preferredColorScheme(.dark)
     }
 
@@ -141,6 +156,19 @@ struct MainRadioView: View {
                 .fixedSize()
 
                 Spacer(minLength: 4)
+
+                Button {
+                    HapticManager.shared.softTap()
+                    showScanner = true
+                } label: {
+                    ZStack {
+                        WAiNKGradientBadge(size: isLandscape ? 19 : 21)
+                    }
+                    .frame(width: isLandscape ? 28 : 30, height: isLandscape ? 28 : 30)
+                    .liquidGlassCircle()
+                    .shadow(color: LeonidaTheme.cyanGlow.opacity(0.28), radius: 3)
+                }
+                .buttonStyle(.plain)
             }
 
             // Strictly centered dual-tier switch right beneath Dynamic Island
@@ -224,6 +252,48 @@ struct MainRadioView: View {
             Spacer(minLength: 4)
 
             HStack(spacing: 6) {
+                Menu {
+                    ForEach([15, 30, 45, 60, 90], id: \.self) { mins in
+                        Button {
+                            controller.setSleepTimer(minutes: mins)
+                        } label: {
+                            Text(l10n.isChinese ? "\(mins) 分钟后关闭" : "\(mins) min")
+                        }
+                    }
+                    if controller.isSleepTimerActive {
+                        Divider()
+                        Button(role: .destructive) {
+                            controller.cancelSleepTimer()
+                        } label: {
+                            Label(
+                                l10n.isChinese ? "取消定时关闭" : "Turn Off Timer",
+                                systemImage: "xmark.circle"
+                            )
+                        }
+                    }
+                } label: {
+                    if controller.isSleepTimerActive {
+                        HStack(spacing: 4) {
+                            Image(systemName: "moon.zzz.fill")
+                                .font(.system(size: 11, weight: .bold))
+                            Text(controller.sleepTimerFormattedRemaining)
+                                .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                                .monospacedDigit()
+                        }
+                        .foregroundStyle(LeonidaTheme.cyanGlow)
+                        .padding(.horizontal, 9)
+                        .frame(height: isLandscape ? 30 : 32)
+                        .liquidGlassCapsule(tint: LeonidaTheme.cyanGlow)
+                    } else {
+                        Image(systemName: "moon.zzz")
+                            .font(.system(size: 12.5, weight: .bold))
+                            .foregroundStyle(LeonidaTheme.warmIvory)
+                            .frame(width: isLandscape ? 30 : 32, height: isLandscape ? 30 : 32)
+                            .liquidGlassCircle()
+                    }
+                }
+                .accessibilityLabel(l10n.isChinese ? "定时关闭" : "Sleep Timer")
+
                 Button {
                     HapticManager.shared.softTap()
                     showSettings = true

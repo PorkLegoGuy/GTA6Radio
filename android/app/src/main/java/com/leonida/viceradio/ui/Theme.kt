@@ -308,3 +308,89 @@ fun ChevronIcon(pointingRight: Boolean, color: Color, modifier: Modifier = Modif
         }
     }
 }
+
+@Composable
+fun MoonTimerIcon(color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier.size(14.dp)) {
+        val w = size.width
+        val h = size.height
+        val moonPath = androidx.compose.ui.graphics.Path().apply {
+            addOval(androidx.compose.ui.geometry.Rect(w * 0.12f, h * 0.10f, w * 0.86f, h * 0.88f))
+        }
+        val cutout = androidx.compose.ui.graphics.Path().apply {
+            addOval(androidx.compose.ui.geometry.Rect(w * 0.40f, h * 0.04f, w * 1.06f, h * 0.72f))
+        }
+        val crescent = androidx.compose.ui.graphics.Path.combine(
+            androidx.compose.ui.graphics.PathOperation.Difference,
+            moonPath,
+            cutout
+        )
+        drawPath(crescent, color = color)
+        drawCircle(color = color, radius = 1.2.dp.toPx(), center = Offset(w * 0.78f, h * 0.24f))
+    }
+}
+
+@Composable
+fun WAiNKGradientBadge(
+    size: Dp,
+    petalRotation: Float = 0f,
+    petalScale: Float = 1.0f,
+    modifier: Modifier = Modifier
+) {
+    val gradBrush = remember {
+        Brush.linearGradient(
+            colors = listOf(
+                Color(0xFF58DCF0),
+                Color(0xFFA989E8),
+                Color(0xFFF261A6)
+            )
+        )
+    }
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(gradBrush)
+            .border(maxOf(0.8.dp, size * 0.03f), Color.White.copy(alpha = 0.28f), CircleShape),
+        contentAlignment = Alignment.Center
+    ) {
+        WAiNKPetalCanvas(
+            color = Color.White.copy(alpha = 0.96f),
+            rotationDeg = petalRotation,
+            scale = petalScale,
+            modifier = Modifier.size(size * 0.72f)
+        )
+    }
+}
+
+@Composable
+fun WAiNKPetalCanvas(
+    color: Color,
+    rotationDeg: Float = 0f,
+    scale: Float = 1f,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val c = Offset(size.width / 2f, size.height / 2f)
+        val r = kotlin.math.min(size.width, size.height) * 0.45f * scale
+        for (i in 0 until 6) {
+            val angleRad = (rotationDeg + i * 60f - 90f) * kotlin.math.PI.toFloat() / 180f
+            val tip = Offset(c.x + kotlin.math.cos(angleRad) * r, c.y + kotlin.math.sin(angleRad) * r)
+            val baseOffset = 0.18f * r
+            val perpX = -kotlin.math.sin(angleRad)
+            val perpY = kotlin.math.cos(angleRad)
+            val midDist = r * 0.52f
+            val width = r * 0.16f
+            val pStart = Offset(c.x + kotlin.math.cos(angleRad) * baseOffset, c.y + kotlin.math.sin(angleRad) * baseOffset)
+            val cp1 = Offset(c.x + kotlin.math.cos(angleRad) * midDist + perpX * width, c.y + kotlin.math.sin(angleRad) * midDist + perpY * width)
+            val cp2 = Offset(c.x + kotlin.math.cos(angleRad) * midDist - perpX * width, c.y + kotlin.math.sin(angleRad) * midDist - perpY * width)
+            val path = androidx.compose.ui.graphics.Path().apply {
+                moveTo(pStart.x, pStart.y)
+                quadraticTo(cp1.x, cp1.y, tip.x, tip.y)
+                quadraticTo(cp2.x, cp2.y, pStart.x, pStart.y)
+                close()
+            }
+            drawPath(path, color = color)
+        }
+    }
+}

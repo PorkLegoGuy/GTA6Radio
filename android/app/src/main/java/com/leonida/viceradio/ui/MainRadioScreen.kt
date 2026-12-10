@@ -19,6 +19,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.border
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -38,12 +42,14 @@ import androidx.compose.ui.unit.sp
 import com.leonida.viceradio.audio.RadioController
 import com.leonida.viceradio.model.RadioDisplayMode
 import com.leonida.viceradio.model.RadioTier
+import com.leonida.viceradio.scanner.BinocularScannerScreen
 
 @Composable
 fun MainRadioScreen(controller: RadioController) {
     val state by controller.state.collectAsState()
     var showFavoritesOnly by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
+    var showScanner by remember { mutableStateOf(false) }
 
     val favoriteStations = remember(state.stations, state.favoriteStationIds) {
         state.stations.filter { it.id in state.favoriteStationIds }
@@ -74,7 +80,8 @@ fun MainRadioScreen(controller: RadioController) {
                 activeTier = state.activeTier,
                 isChinese = state.isChinese,
                 isLandscape = isLandscape,
-                onSelectTier = { controller.setActiveTier(it) }
+                onSelectTier = { controller.setActiveTier(it) },
+                onOpenScanner = { showScanner = true }
             )
 
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -105,6 +112,8 @@ fun MainRadioScreen(controller: RadioController) {
                 totalCount = state.stations.size,
                 isChinese = state.isChinese,
                 isLandscape = isLandscape,
+                sleepRemainingSec = state.sleepTimerRemainingSeconds,
+                sleepFormatted = state.sleepTimerFormattedRemaining,
                 onToggleMode = {
                     val next = if (state.displayMode == RadioDisplayMode.GTA6_CAROUSEL) {
                         RadioDisplayMode.CLASSIC_WHEEL
@@ -122,6 +131,13 @@ fun MainRadioScreen(controller: RadioController) {
         if (showSettings) {
             SettingsSheet(controller, state, onDismiss = { showSettings = false })
         }
+
+        if (showScanner) {
+            BinocularScannerScreen(
+                isChinese = state.isChinese,
+                onDismiss = { showScanner = false }
+            )
+        }
     }
 }
 
@@ -130,7 +146,8 @@ private fun TopHUDHeader(
     activeTier: RadioTier,
     isChinese: Boolean,
     isLandscape: Boolean,
-    onSelectTier: (RadioTier) -> Unit
+    onSelectTier: (RadioTier) -> Unit,
+    onOpenScanner: () -> Unit
 ) {
     val context = LocalContext.current
     val badge = remember { AssetImageCache.gtaVIBadge(context) }
@@ -164,6 +181,18 @@ private fun TopHUDHeader(
                 }
             }
             Spacer(Modifier.weight(1f))
+            // Compact native-style WAiNK Scanner entry button
+            Box(
+                modifier = Modifier
+                    .size(if (isLandscape) 28.dp else 30.dp)
+                    .clip(CircleShape)
+                    .background(Color(0x88140E1D))
+                    .border(1.dp, Color.White.copy(alpha = 0.24f), CircleShape)
+                    .clickable(onClick = onOpenScanner),
+                contentAlignment = Alignment.Center
+            ) {
+                WAiNKGradientBadge(size = if (isLandscape) 19.dp else 21.dp)
+            }
         }
 
         // Centered Live / On-Demand segmented switcher (no Settings icon top-right in v1.0.2!)
@@ -216,10 +245,14 @@ private fun BottomQuickBar(
     totalCount: Int,
     isChinese: Boolean,
     isLandscape: Boolean,
+    sleepRemainingSec: Int?,
+    sleepFormatted: String,
     onToggleMode: () -> Unit,
     onToggleFavFilter: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
+    var showSleepMenu by remember { mutableStateOf(false) }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -264,13 +297,91 @@ private fun BottomQuickBar(
 
         Spacer(Modifier.weight(1f))
 
-        // Settings button placed cleanly beside OFF/ON Power button (v1.0.2 layout)
+        // Native Sleep Timer + Settings + OFF/ON Power button
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Box {
+                if (sleepRemainingSec != null) {
+                    LiquidGlassPill(
+                        tint = LeonidaTheme.aquaTeal,
+                        modifier = Modifier.clickable { showSleepMenu = true }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = if (isLandscape) 6.dp else 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            MoonTimerIcon(color = LeonidaTheme.aquaTeal)
+                            Text(
+                                text = sleepFormatted,
+                                color = LeonidaTheme.aquaTeal,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Black,
+                                fontFamily = FontFamily.Monospace,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .size(if (isLandscape) 30.dp else 32.dp)
+                            .clip(CircleShape)
+                            .background(Color(0x88140E1D))
+                            .border(1.dp, Color.White.copy(alpha = 0.24f), CircleShape)
+                            .clickable { showSleepMenu = true },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        MoonTimerIcon(color = LeonidaTheme.warmIvory)
+                    }
+                }
+
+                DropdownMenu(
+                    expanded = showSleepMenu,
+                    onDismissRequest = { showSleepMenu = false },
+                    containerColor = Color(0xFF171124)
+                ) {
+                    listOf(15, 30, 45, 60, 90).forEach { mins ->
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = if (isChinese) "$mins 分钟后关闭" else "$mins min",
+                                    color = LeonidaTheme.warmIvory,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            },
+                            onClick = {
+                                controller.setSleepTimer(mins)
+                                showSleepMenu = false
+                            }
+                        )
+                    }
+                    if (sleepRemainingSec != null) {
+                        HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = if (isChinese) "取消定时关闭" else "Cancel Sleep Timer",
+                                    color = LeonidaTheme.coralPink,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            },
+                            onClick = {
+                                controller.cancelSleepTimer()
+                                showSleepMenu = false
+                            }
+                        )
+                    }
+                }
+            }
+
             Box(
                 modifier = Modifier
                     .size(if (isLandscape) 30.dp else 32.dp)
                     .clip(CircleShape)
                     .background(Color(0x88140E1D))
+                    .border(1.dp, Color.White.copy(alpha = 0.24f), CircleShape)
                     .clickable(onClick = onOpenSettings),
                 contentAlignment = Alignment.Center
             ) {

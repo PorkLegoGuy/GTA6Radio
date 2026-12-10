@@ -28,10 +28,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -47,12 +50,18 @@ fun SettingsSheet(
     state: RadioUiState,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
     val libState by controller.libraryManager.state.collectAsState()
     var urlInput by remember(libState.remoteManifestOrBaseUrl) {
         mutableStateOf(libState.remoteManifestOrBaseUrl)
     }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val isZh = state.isChinese
+    fun openExternalUrl(url: String) {
+        runCatching {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -87,7 +96,7 @@ fun SettingsSheet(
             // Remote sources
             SectionBox(title = if (isZh) "在线电台音频源" else "ONLINE AUDIO SOURCE") {
                 ToggleRow(
-                    title = if (isZh) "在线公共实况流 (gtamusic.fun)" else "gtamusic.fun Public Stream",
+                    title = if (isZh) "内置 R2 离线镜像源（含 gtamusic.fun 备用）" else "Built-in R2 Offline Mirror (gtamusic.fun Fallback)",
                     checked = libState.useGTAMusicFunSource,
                     onCheckedChange = { controller.libraryManager.setUseGTAMusicFunSource(it) }
                 )
@@ -213,13 +222,58 @@ fun SettingsSheet(
                 )
             }
 
-            Text(
-                text = "Vice Radio v1.0.2 (Android Native • Phone & Tablet Adaptive)",
-                color = LeonidaTheme.mutedIvory,
-                fontSize = 11.sp,
-                fontFamily = FontFamily.Monospace,
-                modifier = Modifier.align(Alignment.CenterHorizontally)
-            )
+            // About & Open Source attribution (matches iOS LibrarySettingsView)
+            SectionBox(title = if (isZh) "关于与开源声明" else "ABOUT & OPEN SOURCE") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text("Vice Radio", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Black)
+                        Text(
+                            text = if (isZh) "版本 v1.0.14 (Android Adaptive)" else "Version v1.0.14 (Android Adaptive)",
+                            color = LeonidaTheme.mutedIvory,
+                            fontSize = 11.sp
+                        )
+                    }
+                    Text(
+                        text = "by PorkLegoGuy",
+                        color = LeonidaTheme.coralPink,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Text(
+                    text = if (isZh) {
+                        "本项目设计灵感、电台曲目数据以及备用试用音源均来自原作者 ShrikarT 的开源项目 gtamusic.fun（gta-radio-player），特此致谢。"
+                    } else {
+                        "Design inspiration, station metadata, and backup stream come from original author ShrikarT's open-source project gtamusic.fun (gta-radio-player)."
+                    },
+                    color = LeonidaTheme.mutedIvory,
+                    fontSize = 11.5.sp
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ActionPill(if (isZh) "本项目 GitHub" else "Project GitHub", LeonidaTheme.aquaTeal) {
+                        openExternalUrl("https://github.com/PorkLegoGuy/GTA6Radio")
+                    }
+                    ActionPill(if (isZh) "原作者 GitHub" else "ShrikarT GitHub", LeonidaTheme.coralPink) {
+                        openExternalUrl("https://github.com/ShrikarT/gta-radio-player")
+                    }
+                    ActionPill("gtamusic.fun", LeonidaTheme.deepLagoon) {
+                        openExternalUrl("https://gtamusic.fun")
+                    }
+                }
+                Text(
+                    text = if (isZh) {
+                        "采用 MIT 协议开源。所有 GTA VI 电台名称、台标与素材商标均归 Rockstar Games 及其权利人所有；本应用不包含任何受版权保护的游戏音频文件。"
+                    } else {
+                        "Open-sourced under the MIT License. All GTA VI station names and logos remain trademarks of Rockstar Games and their respective rights holders; this app bundles no copyrighted game audio."
+                    },
+                    color = LeonidaTheme.mutedIvory.copy(alpha = 0.85f),
+                    fontSize = 10.5.sp
+                )
+            }
             Spacer(Modifier.height(16.dp))
         }
     }

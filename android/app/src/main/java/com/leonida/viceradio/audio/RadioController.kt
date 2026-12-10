@@ -50,10 +50,27 @@ data class RadioUiState(
     val currentEpisode: OnDemandEpisode? = null,
     val episodeElapsed: Double = 0.0,
     val isChinese: Boolean = true,
-    val staticFlashCounter: Int = 0
+    val staticFlashCounter: Int = 0,
+    val sleepTimerRemainingSeconds: Int? = null
 ) {
     val isRadioMuted: Boolean
         get() = !isPlaying
+
+    val isSleepTimerActive: Boolean
+        get() = sleepTimerRemainingSeconds != null
+
+    val sleepTimerFormattedRemaining: String
+        get() = formatSleepCountdown(sleepTimerRemainingSeconds ?: 0)
+
+    companion object {
+        fun formatSleepCountdown(seconds: Int): String {
+            val clamped = maxOf(0, seconds)
+            val h = clamped / 3600
+            val m = (clamped % 3600) / 60
+            val s = clamped % 60
+            return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%02d:%02d".format(m, s)
+        }
+    }
 }
 
 class RadioController private constructor(private val appContext: Context) {
@@ -86,6 +103,10 @@ class RadioController private constructor(private val appContext: Context) {
     private var primaryRampJob: Job? = null
     private var overlayRampJob: Job? = null
     private var mediaControllerStarted = false
+    private var sleepFadeTriggered = false
+    private var sleepTickSubCounter = 0
+    @Volatile
+    private var isOverlayCurrentlyPlaying = false
 
     init {
         val isZh = prefs.getString("gta6.language", null)?.let { it == "zh" }
@@ -147,6 +168,24 @@ class RadioController private constructor(private val appContext: Context) {
                 fallbackAfterNetworkFailure()
             }
         })
+
+        djOverlayPlayer.addListener(object : Player.Listener {
+            override fun onIsPlayingChanged(isPlayingNow: Boolean) {
+                isOverlayCurrentlyPlaying = isPlayingNow
+                if (!isPlayingNow && !sleepFadeTriggered && _state.value.isPlaying) {
+                    rampVolume(primaryPlayer, target = 1.0f, durationMs = 650L, isPrimary = true)
+                }
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_ENDED || playbackState == Player.STATE_IDLE) {
+                    isOverlayCurrentlyPlaying = false
+                    if (!sleepFadeTriggered && _state.value.isPlaying) {
+                        rampVolume(primaryPlayer, target = 1.0f, durationMs = 650L, isPrimary = true)
+                    }
+                }
+            }
+        })
     }
 
     private fun ensurePlaybackServiceBound() {
@@ -175,12 +214,60 @@ class RadioController private constructor(private val appContext: Context) {
         }
     }
 
+    fun setSleepTimer(minutes: Int) {
+        if (minutes <= 0) {
+            cancelSleepTimer()
+            return
+        }
+        sleepFadeTriggered = false
+        sleepTickSubCounter = 0
+        _state.value = _state.value.copy(sleepTimerRemainingSeconds = minutes * 60)
+        if (_state.value.isPlaying) {
+            primaryRampJob?.cancel()
+            primaryPlayer.volume = 1.0f
+        }
+    }
+
+    fun cancelSleepTimer() {
+        sleepFadeTriggered = false
+        sleepTickSubCounter = 0
+        _state.value = _state.value.copy(sleepTimerRemainingSeconds = null)
+        if (_state.value.isPlaying && !isOverlayCurrentlyPlaying) {
+            primaryRampJob?.cancel()
+            primaryPlayer.volume = 1.0f
+        }
+    }
+
+    fun tickSleepTimerOneSecond() {
+        val current = _state.value.sleepTimerRemainingSeconds ?: return
+        val next = current - 1
+        if (next <= 0) {
+            sleepFadeTriggered = false
+            sleepTickSubCounter = 0
+            _state.value = _state.value.copy(sleepTimerRemainingSeconds = null)
+            if (_state.value.isPlaying) {
+                turnRadioOff()
+            }
+            return
+        }
+        _state.value = _state.value.copy(sleepTimerRemainingSeconds = next)
+        if (next <= 3 && !sleepFadeTriggered) {
+            sleepFadeTriggered = true
+            if (_state.value.isPlaying) {
+                rampVolume(primaryPlayer, target = 0.0f, durationMs = (next * 1000L).coerceAtLeast(500L), isPrimary = true)
+            }
+        }
+    }
+
     fun turnRadioOff() {
+        sleepFadeTriggered = false
+        sleepTickSubCounter = 0
         stopAllAudio()
         val s = _state.value
         _state.value = s.copy(
             isPlaying = false,
             isBuffering = false,
+            sleepTimerRemainingSeconds = null,
             currentTrackTitle = t("电台已关闭", "Radio Off"),
             currentArtist = t("车内广播已静音", "Leonida Audio Muted"),
             currentSegmentKind = BroadcastSegmentKind.OFF,
@@ -336,7 +423,7 @@ class RadioController private constructor(private val appContext: Context) {
                 primaryPlayer.seekTo((adjusted * 1000.0).toLong())
             }
         }
-        staticNoise.stop()
+        staticNoise.stopWithFade(280L)
         _state.value = _state.value.copy(isBuffering = false)
     }
 
@@ -360,6 +447,32 @@ class RadioController private constructor(private val appContext: Context) {
         val s = _state.value
         val station = s.currentStation ?: return
         if (!s.isPlaying) return
+        val failed = activePlayingUri
+        if (s.activeTier == RadioTier.LIVE_RADIO &&
+            libraryManager.state.value.useGTAMusicFunSource &&
+            failed != null &&
+            !failed.startsWith("file://")
+        ) {
+            val nextUrl = when {
+                !station.defaultStreamUrl.isNullOrBlank() && failed != station.defaultStreamUrl -> station.defaultStreamUrl
+                !station.fallbackStreamUrl.isNullOrBlank() && failed != station.fallbackStreamUrl -> station.fallbackStreamUrl
+                else -> null
+            }
+            if (nextUrl != null) {
+                val offset = BroadcastTimelineEngine.liveOffset(maxOf(station.duration, 1.0))
+                playUri(
+                    uri = nextUrl,
+                    startSeconds = offset,
+                    segmentDuration = station.duration,
+                    loopContinuous = true,
+                    playStatic = s.staticSfxEnabled,
+                    initialVolume = if (sleepFadeTriggered) primaryPlayer.volume else 1.0f,
+                    metadataTitle = s.currentTrackTitle,
+                    metadataArtist = "${station.name} (${station.frequency}) • ${s.currentArtist}"
+                )
+                return
+            }
+        }
         staticNoise.stop()
         _state.value = s.copy(
             isBuffering = false,
@@ -540,6 +653,12 @@ class RadioController private constructor(private val appContext: Context) {
         }
     }
 
+    fun triggerDetentClick() {
+        if (_state.value.staticSfxEnabled) {
+            staticNoise.triggerDetentClick()
+        }
+    }
+
     fun setDJCadence(cadence: DJCadence) {
         prefs.edit().putString("gta6.djCadence", cadence.key).apply()
         _state.value = _state.value.copy(djCadence = cadence)
@@ -593,8 +712,15 @@ class RadioController private constructor(private val appContext: Context) {
         tickerJob = mainScope.launch {
             while (isActive) {
                 delay(500L)
+                sleepTickSubCounter++
+                if (sleepTickSubCounter % 2 == 0) {
+                    tickSleepTimerOneSecond()
+                }
                 val s = _state.value
                 if (!s.isPlaying) continue
+                if (!isOverlayCurrentlyPlaying && !sleepFadeTriggered && primaryPlayer.volume < 0.99f) {
+                    primaryPlayer.volume = 1.0f
+                }
                 if (s.activeTier == RadioTier.ON_DEMAND) {
                     val elapsed = if (primaryPlayer.mediaItemCount > 0) {
                         primaryPlayer.currentPosition / 1000.0

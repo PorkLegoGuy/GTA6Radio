@@ -38,11 +38,28 @@ struct LibrarySettingsView: View {
                         }
                     }
 
+                    Toggle(l10n.isChinese ? "自动音量均衡（拉平歌曲大小声）" : "Auto Volume Leveling (AGC)", isOn: $controller.autoVolumeLevelingEnabled)
                     Toggle(l10n.isChinese ? "FM 调频电流声与旋钮音效" : "FM Static & Dial Click SFX", isOn: $controller.staticSFXEnabled)
                     Toggle(l10n.isChinese ? "真实电台 DJ 叠播混音" : "Authentic DJ Voice-Over Mix", isOn: $controller.djVoiceOverMixEnabled)
                     Toggle(l10n.isChinese ? "Leonida 动态过场背景" : "Leonida Backdrop Slideshow", isOn: $controller.showBackdropSlideshow)
                 } header: {
                     Text(l10n.isChinese ? "交互与收听体验" : "Radio Behavior & Realism")
+                }
+
+                Section {
+                    NavigationLink {
+                        ScannerSettingsSheet(
+                            settings: ScannerSettingsStore.shared,
+                            coreMLManager: CoreMLVehicleModelManager.shared
+                        )
+                    } label: {
+                        Label(
+                            l10n.isChinese ? "望尻相机识车引擎与视觉 API 设置" : "WAiNK Scanner & Vision AI Settings",
+                            systemImage: "viewfinder.circle.fill"
+                        )
+                    }
+                } header: {
+                    Text(l10n.isChinese ? "望尻相机车辆扫描" : "WAiNK Vehicle Scanner")
                 }
 
                 Section {
@@ -108,7 +125,7 @@ struct LibrarySettingsView: View {
                     }
 
                     Toggle(
-                        l10n.isChinese ? "启用 gtamusic.fun 备用试用源" : "Enable gtamusic.fun Backup Source",
+                        l10n.isChinese ? "启用内置 R2 离线镜像源（含 gtamusic.fun 备用）" : "Built-in R2 Offline Mirror (gtamusic.fun Fallback)",
                         isOn: $libraryManager.useGTAMusicFunSource
                     )
 
@@ -118,8 +135,8 @@ struct LibrarySettingsView: View {
                     )
 
                     Text(l10n.isChinese
-                         ? "开启后，收听过的电台会在后台自动把当前与后续音频缓存到本地，户外弱网/无网也能秒开播放。"
-                         : "Automatically caches listened stations in the background so cellular or offline playback starts instantly.")
+                         ? "默认关闭本地自动缓存，直接高速直连 R2 离线镜像源播放；如需要完全离线播放，可手动开启或点击下方单台「缓存」。"
+                         : "Auto-caching is off by default so streaming plays directly from the shared R2 offline mirror; enable or tap per-station Cache for offline use.")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
 
@@ -140,11 +157,11 @@ struct LibrarySettingsView: View {
                             .foregroundStyle(LeonidaTheme.coralPink)
                     }
                 } header: {
-                    Text(l10n.isChinese ? "远端流媒体与备用音源（二选一互斥，切换立即生效）" : "Remote Streaming & Backup Sources (Mutually Exclusive)")
+                    Text(l10n.isChinese ? "远端流媒体与 R2 镜像音源（二选一互斥，切换立即生效）" : "Remote Streaming & R2 Mirror Source (Mutually Exclusive)")
                 } footer: {
                     Text(l10n.isChinese
-                         ? "两个在线音源每次只能启用一个：开启「gtamusic.fun 备用试用源」会自动关闭「自定义远端源」，反之亦然；但您的自定义链接会始终保留不被删除。本地 / 离线缓存优先级高于在线音源。"
-                         : "Only one online source may be active at a time: enabling Backup automatically turns OFF Custom Remote (and vice versa) without erasing your saved URL.")
+                         ? "两个在线音源每次只能启用一个：开启内置 R2 镜像源会自动关闭自定义远端源，反之亦然；自定义链接会保留不被删除。本地 / 离线缓存优先级高于在线音源。"
+                         : "Only one online source may be active at a time: enabling Built-in R2 Mirror automatically turns OFF Custom Remote (and vice versa) without erasing your saved URL.")
                 }
 
                 Section {
