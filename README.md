@@ -133,9 +133,10 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 
 ---
 
-## 致谢
+## 致谢与社区
 
 - 灵感、电台元数据、部分台标与备用测试音源来自 **ShrikarT** 的开源项目 [ShrikarT/gta-radio-player](https://github.com/ShrikarT/gta-radio-player)（[gtamusic.fun](https://gtamusic.fun)），详见 [`CREDITS.md`](CREDITS.md)。
+- 社区交流与友链：[LINUX DO](https://linux.do/)（[https://linux.do](https://linux.do)）
 
 ---
 

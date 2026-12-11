@@ -133,9 +133,10 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 
 ---
 
-## Credits
+## Credits & Community
 
 - Inspiration, station metadata, logos, and optional backup test stream from **ShrikarT**'s open-source project [ShrikarT/gta-radio-player](https://github.com/ShrikarT/gta-radio-player) ([gtamusic.fun](https://gtamusic.fun)). See [`CREDITS.md`](CREDITS.md).
+- Community: [LINUX DO](https://linux.do/) ([https://linux.do](https://linux.do))
 
 ---
 
