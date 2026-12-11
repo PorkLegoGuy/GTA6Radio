@@ -9,6 +9,11 @@
 
 **简体中文** | [English](README.en.md)
 
+> [!NOTE]
+> **非官方粉丝项目（Unofficial fan project）**
+>
+> 本项目完全免费且非商业用途，与 Rockstar Games 或 Take-Two Interactive 无任何隶属、合作或官方背书关系。Grand Theft Auto 及所有相关名称、台标与视觉素材均为其各自权利人的商标或版权所有，仅用于非商业性质的粉丝展示与交流，部分电台台标为粉丝自制。所有音乐、电台录音与图片素材的版权均归原权利人所有；本仓库本身不包含受版权保护的游戏音频文件。如权利人要求下架或移除相关内容，请通过 [GitHub Issues](https://github.com/PorkLegoGuy/GTA6Radio/issues) 联系，我们将在核实后第一时间处理。
+
 一个跨平台的 GTA VI 风格电台播放器，支持 **iOS（SwiftUI / UIKit）**、**Android（Kotlin / Jetpack Compose）** 和 **Windows（Win32 / WebView2）**。包含 23 个直播电台、7 档 On Demand 播客，支持 24/7 时间轴同步播放、本地音频包导入、自定义 Cloudflare R2 / NAS 音源以及离线缓存。
 
 安装包可在 [Releases](https://github.com/PorkLegoGuy/GTA6Radio/releases) 页面直接下载：

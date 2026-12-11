@@ -9,6 +9,11 @@
 
 [简体中文](README.md) | **English**
 
+> [!NOTE]
+> **Unofficial fan project**
+>
+> This project is free and non-commercial, and is not affiliated with or endorsed by Rockstar Games or Take-Two Interactive. Grand Theft Auto and all related names, logos, and artwork are trademarks of their respective owners. All music, station recordings, and artwork belong to their respective rights holders and are used here for non-commercial fan purposes; some station logos are fan-made, and this repository bundles no copyrighted game audio files. Rights holders can request removal via [GitHub Issues](https://github.com/PorkLegoGuy/GTA6Radio/issues) and it will be taken down promptly.
+
 A cross-platform GTA VI-style radio player for **iOS (SwiftUI / UIKit)**, **Android (Kotlin / Jetpack Compose)**, and **Windows (Win32 / WebView2)**. Includes 23 live stations and 7 On Demand podcasts, with 24/7 timeline sync, local audio pack support, custom Cloudflare R2 / NAS manifests, and offline caching.
 
 Prebuilt packages are available on the [Releases](https://github.com/PorkLegoGuy/GTA6Radio/releases) page:
