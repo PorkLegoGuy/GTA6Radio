@@ -3,6 +3,8 @@
 ![iOS 17+](https://img.shields.io/badge/iOS-17.0%2B-000000?logo=apple)
 ![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white)
 ![Windows 10/11](https://img.shields.io/badge/Windows-10%2F11%20x64-0078D6?logo=windows&logoColor=white)
+![Built with Antigravity](https://img.shields.io/badge/Built%20with-Google%20Antigravity-4285F4?logo=google&logoColor=white)
+![Powered by Gemini](https://img.shields.io/badge/Model-Gemini-8E75B2?logo=googlegemini&logoColor=white)
 ![License: MIT](https://img.shields.io/badge/License-MIT-green)
 
 [简体中文](README.md) | **English**
@@ -18,10 +20,23 @@ Prebuilt packages are available on the [Releases](https://github.com/PorkLegoGuy
 
 ## Screenshots
 
+### Windows Desktop (GTA VI Top Strip / GTA V 30-Slot Floating Wheel)
 <p align="center">
-  <img src="docs/screenshots/portrait-carousel.jpg" alt="GTA VI Horizontal Strip" width="270" />
-  <img src="docs/screenshots/portrait-wheel.jpg" alt="Classic Radio Wheel" width="270" />
-  <img src="docs/screenshots/portrait-station2.jpg" alt="Backdrop & Cache" width="270" />
+  <img src="docs/screenshots/windows-gta6-bar.jpg" alt="Windows GTA VI Top Bar" width="48%" />
+  <img src="docs/screenshots/windows-gta5-wheel.jpg" alt="Windows GTA V Floating Wheel" width="48%" />
+</p>
+
+### iOS, Android & WAiNK Vehicle Scanner
+<p align="center">
+  <img src="docs/screenshots/ios-carousel.jpg" alt="iOS GTA VI Carousel" width="23%" />
+  <img src="docs/screenshots/ios-wheel.jpg" alt="iOS Classic Wheel" width="23%" />
+  <img src="docs/screenshots/android-carousel.jpg" alt="Android Client" width="23%" />
+  <img src="docs/screenshots/waink-scanner.jpg" alt="WAiNK Vehicle Scanner" width="23%" />
+</p>
+
+### CarPlay Demo
+<p align="center">
+  <img src="docs/screenshots/carplay-demo.jpg" alt="CarPlay Now Playing Demo" width="68%" />
 </p>
 
 ---

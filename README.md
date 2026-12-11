@@ -3,6 +3,8 @@
 ![iOS 17+](https://img.shields.io/badge/iOS-17.0%2B-000000?logo=apple)
 ![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white)
 ![Windows 10/11](https://img.shields.io/badge/Windows-10%2F11%20x64-0078D6?logo=windows&logoColor=white)
+![Built with Antigravity](https://img.shields.io/badge/Built%20with-Google%20Antigravity-4285F4?logo=google&logoColor=white)
+![Powered by Gemini](https://img.shields.io/badge/Model-Gemini-8E75B2?logo=googlegemini&logoColor=white)
 ![License: MIT](https://img.shields.io/badge/License-MIT-green)
 
 **简体中文** | [English](README.en.md)
@@ -18,10 +20,23 @@
 
 ## 界面预览
 
+### Windows 桌面端（GTA VI 横排 HUD / GTA V 30 槽位悬浮轮盘）
 <p align="center">
-  <img src="docs/screenshots/portrait-carousel.jpg" alt="GTA VI 横向电台条" width="270" />
-  <img src="docs/screenshots/portrait-wheel.jpg" alt="经典圆形轮盘" width="270" />
-  <img src="docs/screenshots/portrait-station2.jpg" alt="背景与离线缓存" width="270" />
+  <img src="docs/screenshots/windows-gta6-bar.jpg" alt="Windows GTA VI 顶部横向电台条" width="48%" />
+  <img src="docs/screenshots/windows-gta5-wheel.jpg" alt="Windows GTA V 悬浮圆形轮盘" width="48%" />
+</p>
+
+### iOS、Android 与 WAiNK 望尻相机
+<p align="center">
+  <img src="docs/screenshots/ios-carousel.jpg" alt="iOS GTA VI 横向电台条" width="23%" />
+  <img src="docs/screenshots/ios-wheel.jpg" alt="iOS 圆形轮盘" width="23%" />
+  <img src="docs/screenshots/android-carousel.jpg" alt="Android 客户端界面" width="23%" />
+  <img src="docs/screenshots/waink-scanner.jpg" alt="WAiNK 望尻相机车辆识别" width="23%" />
+</p>
+
+### CarPlay 实车演示
+<p align="center">
+  <img src="docs/screenshots/carplay-demo.jpg" alt="CarPlay 实车播放界面" width="68%" />
 </p>
 
 ---
