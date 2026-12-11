@@ -7,12 +7,11 @@
 ## 1. 项目定位与多平台仓库结构
 
 - **项目名称**：`Vice Radio`（1:1 还原 **Grand Theft Auto VI** 电台交互体验的跨平台开源粉丝项目）
-- **仓库目录划分**：
-  - `GTA6Radio/`、`GTA6RadioTests/`、`project.yml`：iOS 客户端（SwiftUI / UIKit + AVPlayer + XcodeGen），**由 macOS 端主导维护与构建 IPA**
-  - `android/`：Android 客户端（Kotlin + Jetpack Compose + Media3，`minSdk 26` / `targetSdk 35`，开启 R8 压缩），双端与 CI 均可构建
-  - `windows/`：Windows 10/11 客户端（.NET Framework 4.8 + WebView2 + `windows/build.ps1` + `windows/src/`），**由 Windows 端主导维护与打包 `ViceRadio-Setup.exe`**
-  - `workers/vehicle-scanner/`：Cloudflare Worker（WAiNK 望尻相机云端视觉识别代理与限流）
-  - `scripts/`：音源转码（`prepare_radio_pack.py`）与 R2 上传脚本（`upload_to_r2.py`）
+- **仓库目录与专属分工**：
+  - `GTA6Radio/`、`GTA6RadioTests/`、`project.yml`（iOS 客户端，SwiftUI / UIKit + AVPlayer + XcodeGen）：**统一由 macOS 端专属负责开发、测试与打包 IPA**
+  - `android/`（Android 客户端，Kotlin + Jetpack Compose + Media3，`minSdk 26` / `targetSdk 35`，开启 R8 压缩）：**统一由 macOS 端专属负责开发、测试与签名打包 APK**
+  - `workers/vehicle-scanner/`（Cloudflare Worker，WAiNK 望尻相机云端识别代理与限流）与 `scripts/`（音源转码与 R2 镜像脚本）：**统一由 macOS 端专属维护**
+  - `windows/`（Windows 10/11 客户端，.NET Framework 4.8 + WebView2 + `windows/build.ps1` + `windows/src/`）：**由 Windows 端专属负责开发与打包 `ViceRadio-Setup.exe`**
   - `.github/workflows/release-all.yml`：推送 `v*` 标签后触发的统一 CI/CD 发版工作流
 
 ---
@@ -58,15 +57,15 @@
 
 ## 4. 各平台构建与测试命令
 
-- **iOS（仅限 macOS）**
+- **iOS（仅由 macOS 端执行）**
   - 生成工程：`xcodegen generate`
   - 运行单测：`xcodebuild test -project GTA6Radio.xcodeproj -scheme GTA6Radio -destination 'platform=iOS Simulator,id=<SIMULATOR_UDID>' CODE_SIGNING_ALLOWED=NO`
   - Release 归档：通过构建参数注入 `VICE_SCANNER_HOST=<private-host>`（禁止硬编码进源码或 `Info.plist` 明文）
-- **Android（macOS / Windows / CI）**
+- **Android（仅由 macOS 端日常开发与打包；CI 仅作发版归档）**
   - 在 `android/` 目录执行（需 JDK 17）：
     `./gradlew test assembleRelease -PVICE_SCANNER_HOST=<private-host>`
-  - 多机或 CI 构建 Release APK 需使用同一把 `android/keystore/viceradio-release.jks` 与对应口令，避免签名不一致导致无法覆盖安装。
-- **Windows（仅限 Windows 10/11 x64）**
+  - 使用 macOS 本地的 `android/keystore/viceradio-release.jks` 签名，确保覆盖安装兼容性；**Windows 端无需配置 Android Keystore、`VICE_SCANNER_HOST` 或 Cloudflare Token**
+- **Windows（仅由 Windows 端执行，Windows 10/11 x64）**
   - 运行 `./windows/build.ps1`（依赖 `.NET Framework 4.8 csc.exe` 与 WebView2），输出安装包 `windows/dist/ViceRadio-Setup.exe`。
 
 ---
@@ -82,10 +81,13 @@
 
 ## 6. 双机并行协作与发版规范
 
-1. **先拉再改**：每次开始新任务先执行 `git pull --rebase origin main`，尽量按平台分目录改代码（macOS 改 `GTA6Radio/`，Windows 改 `windows/`）；改动 `README*.md`、`android/` 或共享 `Resources` 前先对齐最新提交。
-2. **版本号对齐**：发版需同步更新：
+1. **职责边界（避免双机互相踩踏）**：
+   - **Windows 端边界**：仅开发与修改 `windows/` 目录（以及 Windows 专属截图/说明），**不要修改** `GTA6Radio/`、`GTA6RadioTests/`、`android/`、`workers/`、`scripts/`，也不要直接删改 `GTA6Radio/Resources/`（如需新增电台、播客或共享台标，交由 macOS 端统一更新）。
+   - **macOS 端边界**：负责 `iOS`、`Android`、`Cloudflare Worker`、R2 音源/播客同步以及 IPA / APK 签名打包；修改 `GTA6Radio/Resources/` 共享资源时需保持与 `windows/build.ps1` 兼容。
+2. **先拉再改**：双机每次开始新任务前先执行 `git pull --rebase origin main`，各自只在自己的平台目录内提交，改动 `README*.md` 或 `RELEASE_NOTES.md` 前先拉取最新提交以免冲突。
+3. **版本号对齐**：发版需同步更新：
    - iOS `GTA6Radio/App/Info.plist`（`CFBundleShortVersionString` 与 `CFBundleVersion`）
    - Android `android/app/build.gradle.kts`（`versionName` 与 `versionCode`）及 `SettingsSheet.kt` 显示版本号
    - Windows 版本信息
    - `RELEASE_NOTES.md` 与 Git Tag `vX.Y.Z`
-3. **验证原则**：仅在对应平台测试与构建实际运行通过后汇报结果，使用简洁中文回复并附点击链接。
+4. **验证原则**：仅在对应平台测试与构建实际运行通过后汇报结果，使用简洁中文回复并附点击链接。
