@@ -92,6 +92,15 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Select newest Xcode
+        run: |
+          BEST_XCODE=$(ls -d /Applications/Xcode_26*.app /Applications/Xcode_*.app /Applications/Xcode.app 2>/dev/null | sort -V | tail -n 1)
+          if [ -n "$BEST_XCODE" ]; then
+            echo "Selecting $BEST_XCODE"
+            sudo xcode-select -s "$BEST_XCODE/Contents/Developer"
+          fi
+          xcodebuild -version
+
       - name: Install XcodeGen
         run: brew install xcodegen
 
@@ -100,15 +109,20 @@ jobs:
 
       - name: Build unsigned iOS Release app
         run: |
+          set -o pipefail
           xcodebuild \
             -project GTA6Radio.xcodeproj \
             -scheme GTA6Radio \
             -configuration Release \
             -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_STYLE=Manual \
+            PROVISIONING_PROFILE_SPECIFIER="" \
+            DEVELOPMENT_TEAM="" \
             build
 
       - name: Package ViceRadio.ipa

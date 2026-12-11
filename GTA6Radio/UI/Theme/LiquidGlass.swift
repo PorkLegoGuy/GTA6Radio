@@ -6,33 +6,42 @@ private struct LiquidGlassShapeModifier<S: InsettableShape>: ViewModifier {
     let interactive: Bool
 
     func body(content: Content) -> some View {
+        #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
             let baseGlass: Glass = tint.map { Glass.regular.tint($0.opacity(0.28)) } ?? .regular
             let resolvedGlass = interactive ? baseGlass.interactive() : baseGlass
             content.glassEffect(resolvedGlass, in: shape)
         } else {
-            content
-                .background {
-                    ZStack {
-                        shape.fill(.ultraThinMaterial)
-                        if let tint {
-                            shape.fill(tint.opacity(0.22))
-                        }
-                        shape.strokeBorder(
-                            LinearGradient(
-                                colors: [
-                                    Color.white.opacity(0.36),
-                                    Color.white.opacity(0.10),
-                                    Color.white.opacity(0.18)
-                                ],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            ),
-                            lineWidth: 1
-                        )
-                    }
-                }
+            fallbackGlass(content)
         }
+        #else
+        fallbackGlass(content)
+        #endif
+    }
+
+    @ViewBuilder
+    private func fallbackGlass(_ content: Content) -> some View {
+        content
+            .background {
+                ZStack {
+                    shape.fill(.ultraThinMaterial)
+                    if let tint {
+                        shape.fill(tint.opacity(0.22))
+                    }
+                    shape.strokeBorder(
+                        LinearGradient(
+                            colors: [
+                                Color.white.opacity(0.36),
+                                Color.white.opacity(0.10),
+                                Color.white.opacity(0.18)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 1
+                    )
+                }
+            }
     }
 }
 
