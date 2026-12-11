@@ -492,7 +492,7 @@ class SettingsWindow {
         <div class="row">
           <div>
             <div class="row-label">Vice Radio Windows</div>
-            <div class="row-sub">v1.0.4 · by PorkLegoGuy</div>
+            <div class="row-sub">v1.0.16 · by PorkLegoGuy</div>
           </div>
         </div>
         <div class="row">

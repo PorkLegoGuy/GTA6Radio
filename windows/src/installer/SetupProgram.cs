@@ -16,7 +16,7 @@ namespace ViceRadioSetup
     internal static class SetupProgram
     {
         private const string AppName = "Vice Radio";
-        private const string AppVersion = "1.0.4";
+        private const string AppVersion = "1.0.16";
         private const string UninstallRegKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\ViceRadio";
         private const string StartupRegKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
 

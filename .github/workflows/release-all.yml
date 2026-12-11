@@ -153,8 +153,9 @@ jobs:
       - name: Publish GitHub Release (iOS + Android + Windows)
         uses: softprops/action-gh-release@v2
         with:
+          name: Vice Radio ${{ github.ref_name }} — iOS · Android · Windows 三端同步版
+          body_path: RELEASE_NOTES.md
           files: |
             release-assets/*.exe
             release-assets/*.apk
             release-assets/*.ipa
-          generate_release_notes: true
