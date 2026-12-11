@@ -232,7 +232,7 @@ fun SettingsSheet(
                     Column {
                         Text("Vice Radio", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Black)
                         Text(
-                            text = if (isZh) "版本 v1.0.14 (Android Adaptive)" else "Version v1.0.14 (Android Adaptive)",
+                            text = if (isZh) "版本 v1.0.15 (Android Adaptive)" else "Version v1.0.15 (Android Adaptive)",
                             color = LeonidaTheme.mutedIvory,
                             fontSize = 11.sp
                         )

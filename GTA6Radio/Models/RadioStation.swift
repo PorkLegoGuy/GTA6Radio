@@ -110,6 +110,7 @@ struct OnDemandEpisode: Identifiable, Codable, Hashable, Sendable {
     let artworkName: String?
     let localFileURL: URL?
     let remoteURL: URL?
+    let fallbackRemoteURL: URL?
     let synthGenre: SynthGenre
 
     init(
@@ -123,6 +124,7 @@ struct OnDemandEpisode: Identifiable, Codable, Hashable, Sendable {
         artworkName: String? = nil,
         localFileURL: URL? = nil,
         remoteURL: URL? = nil,
+        fallbackRemoteURL: URL? = nil,
         synthGenre: SynthGenre = .talkAmbient
     ) {
         self.id = id
@@ -135,6 +137,7 @@ struct OnDemandEpisode: Identifiable, Codable, Hashable, Sendable {
         self.artworkName = artworkName
         self.localFileURL = localFileURL
         self.remoteURL = remoteURL
+        self.fallbackRemoteURL = fallbackRemoteURL
         self.synthGenre = synthGenre
     }
 }

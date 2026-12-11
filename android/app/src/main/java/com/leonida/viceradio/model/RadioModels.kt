@@ -176,6 +176,7 @@ data class OnDemandEpisode(
     val synthGenre: SynthGenre,
     val localPath: String? = null,
     val remoteUrl: String? = null,
+    val fallbackRemoteUrl: String? = null,
     val relativePath: String = ""
 ) {
     val playbackUri: String?

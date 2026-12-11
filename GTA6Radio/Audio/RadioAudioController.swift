@@ -501,7 +501,14 @@ final class RadioAudioController: ObservableObject {
 
     func allEpisodes() -> [OnDemandEpisode] {
         let custom = libraryManager.customEpisodes
-        return custom.isEmpty ? catalog.builtInEpisodes : custom
+        guard !custom.isEmpty else { return catalog.builtInEpisodes }
+        var seenIDs = Set(custom.map(\.id))
+        var merged = custom
+        for ep in catalog.builtInEpisodes where !seenIDs.contains(ep.id) {
+            seenIDs.insert(ep.id)
+            merged.append(ep)
+        }
+        return merged
     }
 
     func livePreviewSubtitle(for station: RadioStation) -> String {
@@ -955,7 +962,32 @@ final class RadioAudioController: ObservableObject {
     }
 
     private func fallbackAfterNetworkFailure(failedURL: URL) {
-        guard isPlaying, !currentStation.isRadioOff else { return }
+        guard isPlaying else { return }
+        if activeTier == .onDemand, let ep = currentEpisode {
+            if !failedURL.isFileURL,
+               let fallbackURL = ep.fallbackRemoteURL,
+               failedURL != fallbackURL {
+                playAVURL(
+                    fallbackURL,
+                    startOffset: episodeElapsed,
+                    duration: ep.duration,
+                    isLooping: false,
+                    initialVolume: 1.0,
+                    startContinuousStatic: staticSFXEnabled,
+                    includeStaticClick: false,
+                    segment: nil
+                )
+                return
+            }
+            activePlayingURL = nil
+            demoSynth.start(genre: ep.synthGenre)
+            currentSourceStatus = .builtInDemo
+            updateNowPlayingInfo()
+            NotificationCenter.default.post(name: .gta6RadioStateDidChange, object: nil)
+            return
+        }
+
+        guard !currentStation.isRadioOff else { return }
         if activeTier == .liveRadio,
            libraryManager.useGTAMusicFunSource,
            !failedURL.isFileURL {

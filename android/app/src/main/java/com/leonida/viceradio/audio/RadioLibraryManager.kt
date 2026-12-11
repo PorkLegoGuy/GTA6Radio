@@ -661,6 +661,14 @@ class RadioLibraryManager(
         private const val KEY_AUTO_CACHE = "gta6.autoCacheEnabled"
         private const val KEY_R2_MIRROR_V2 = "gta6.r2OfflineMirrorV2"
         private const val MAX_AUTO_CACHE_BYTES = 1_200_000_000L
-        private val PODCAST_ONLY_IDS = setOf("the-sniper-of-la-perle", "drunk-kings", "fuck-marry-murder")
+        private val PODCAST_ONLY_IDS = setOf(
+            "the-sniper-of-la-perle",
+            "drunk-kings",
+            "final-act",
+            "fuck-marry-murder",
+            "the-safe-trap",
+            "vice-city-true-stories",
+            "thrillbilly-mud-club-radio"
+        )
     }
 }

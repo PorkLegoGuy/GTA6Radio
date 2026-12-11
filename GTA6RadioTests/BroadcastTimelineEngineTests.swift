@@ -815,6 +815,26 @@ final class BroadcastTimelineEngineTests: XCTestCase {
             )
         }
     }
+
+    func testBuiltInPodcastsMapToAll7R2MirrorEpisodesAndArtwork() {
+        let episodes = RadioCatalog.shared.builtInEpisodes
+        XCTAssertEqual(episodes.count, 7)
+        let expectedIDs = [
+            "drunk-kings",
+            "final-act",
+            "fuck-marry-murder",
+            "the-safe-trap",
+            "vice-city-true-stories",
+            "the-sniper-of-la-perle",
+            "thrillbilly-mud-club-radio"
+        ]
+        XCTAssertEqual(episodes.map(\.id), expectedIDs)
+        for ep in episodes {
+            XCTAssertEqual(ep.remoteURL?.absoluteString, "https://radio.mingg.qzz.io/podcasts/\(ep.id).m4a")
+            XCTAssertTrue(ep.fallbackRemoteURL?.absoluteString.hasPrefix("https://audio.gtamusic.fun/stations/") == true)
+            XCTAssertNotNil(StationLogoLoader.image(named: ep.artworkName), "Missing artwork for \(ep.id)")
+        }
+    }
 }
 
 private enum ListTrackHelper {

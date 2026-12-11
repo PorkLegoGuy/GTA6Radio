@@ -82,7 +82,11 @@ final class RadioLibraryManager: ObservableObject {
     private static let podcastOnlyStationIDs: Set<String> = [
         "the-sniper-of-la-perle",
         "drunk-kings",
-        "fuck-marry-murder"
+        "final-act",
+        "fuck-marry-murder",
+        "the-safe-trap",
+        "vice-city-true-stories",
+        "thrillbilly-mud-club-radio"
     ]
     private static let useCustomRemoteKey = "gta6.useCustomRemoteSource"
     private static let remoteURLKey = "gta6.remoteManifestOrBaseURL"
@@ -821,11 +825,23 @@ final class RadioLibraryManager: ObservableObject {
         if key.contains("drunk-kings") || key.contains("drunk kings") {
             return ("drunk-kings", "#FF9F1C")
         }
+        if key.contains("final-act") || key.contains("final act") {
+            return ("final-act", "#C77DFF")
+        }
         if key.contains("fuck-marry-murder") || key.contains("fuck, marry") {
             return ("fuck-marry-murder", "#EF233C")
         }
+        if key.contains("safe-trap") || key.contains("safe trap") {
+            return ("the-safe-trap", "#00F5D4")
+        }
+        if key.contains("true-stories") || key.contains("true stories") {
+            return ("vice-city-true-stories", "#FF4F7A")
+        }
         if key.contains("sniper") || key.contains("la-perle") {
             return ("the-sniper-of-la-perle", "#FFD166")
+        }
+        if key.contains("thrillbilly") || key.contains("mud-club") {
+            return ("thrillbilly-mud-club-radio", "#F77F00")
         }
         if key.contains("the-wipe") || key.contains("the wipe") {
             return ("the-wipe", "#00C2CB")
@@ -843,16 +859,24 @@ final class RadioLibraryManager: ObservableObject {
         switch stationID {
         case "the-sniper-of-la-perle": return "The Sniper of La Perle"
         case "drunk-kings": return "Drunk Kings"
+        case "final-act": return "Final Act"
         case "fuck-marry-murder": return "Fuck, Marry, Murder"
+        case "the-safe-trap": return "The Safe Trap"
+        case "vice-city-true-stories": return "Vice City True Stories"
+        case "thrillbilly-mud-club-radio": return "Thrillbilly Mud Club Radio"
         default: return "Leonida On Demand"
         }
     }
 
     private func defaultShowHost(for stationID: String) -> String {
         switch stationID {
-        case "the-sniper-of-la-perle": return "Kodak Black"
-        case "drunk-kings": return "Drunk Kings Crew"
-        case "fuck-marry-murder": return "Leonida True Crime"
+        case "the-sniper-of-la-perle": return "Kodak Black • Michaël Brun"
+        case "drunk-kings": return "DJ EFN, DJ Stevie J, Wax & N.O.R.E."
+        case "final-act": return "Reagan Carter (Renée Felice Smith)"
+        case "fuck-marry-murder": return "Chloe Fineman & Sarah Sherman"
+        case "the-safe-trap": return "Freddie Gibbs & The Alchemist"
+        case "vice-city-true-stories": return "Billy Corben & Bradley Walker"
+        case "thrillbilly-mud-club-radio": return "Kelly County Pirate Feed"
         default: return "Leonida Network"
         }
     }

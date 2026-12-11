@@ -133,4 +133,24 @@ class BroadcastTimelineEngineTest {
         val noCar = com.leonida.viceradio.scanner.VehicleIdentifierService.decodeScanOutcome("""{"v":0}""")
         assertTrue(noCar is com.leonida.viceradio.scanner.VehicleDecodeOutcome.NotAVehicle)
     }
+
+    @Test
+    fun builtInPodcastsMapToAll7R2MirrorEpisodes() {
+        val episodes = com.leonida.viceradio.model.RadioCatalog.builtInEpisodes
+        assertEquals(7, episodes.size)
+        val expectedIds = listOf(
+            "drunk-kings",
+            "final-act",
+            "fuck-marry-murder",
+            "the-safe-trap",
+            "vice-city-true-stories",
+            "the-sniper-of-la-perle",
+            "thrillbilly-mud-club-radio"
+        )
+        assertEquals(expectedIds, episodes.map { it.id })
+        episodes.forEach { ep ->
+            assertEquals("https://radio.mingg.qzz.io/podcasts/${ep.id}.m4a", ep.remoteUrl)
+            assertTrue(ep.fallbackRemoteUrl?.startsWith("https://audio.gtamusic.fun/stations/") == true)
+        }
+    }
 }

@@ -34,12 +34,22 @@ import com.leonida.viceradio.audio.RadioController
 import com.leonida.viceradio.audio.RadioUiState
 import com.leonida.viceradio.model.OnDemandEpisode
 
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+
 @Composable
 fun OnDemandScreen(
     controller: RadioController,
     state: RadioUiState,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val episodes = controller.allEpisodes()
     val currentEp = state.currentEpisode
 
@@ -57,36 +67,61 @@ fun OnDemandScreen(
         ) {
             if (currentEp != null) {
                 val accent = LeonidaTheme.colorFromHex(currentEp.accentHex)
-                val progress = if (currentEp.duration > 0) {
-                    (state.episodeElapsed / currentEp.duration).toFloat().coerceIn(0f, 1f)
-                } else 0f
+                val total = maxOf(1f, currentEp.duration.toFloat())
+                val elapsed = state.episodeElapsed.toFloat().coerceIn(0f, total)
+                val artPair = androidx.compose.runtime.remember(currentEp.artworkName) {
+                    AssetImageCache.stationLogo(context, "${currentEp.artworkName}.png")
+                }
 
                 LiquidGlassSurface(modifier = Modifier.fillMaxWidth(), cornerRadius = 18.dp, tint = accent.copy(alpha = 0.45f)) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            text = currentEp.showName.uppercase(),
-                            color = accent,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Black,
-                            fontFamily = FontFamily.Monospace
-                        )
-                        Text(
-                            text = currentEp.title,
-                            color = Color.White,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 2
-                        )
-                        Text(
-                            text = currentEp.host,
-                            color = LeonidaTheme.mutedIvory,
-                            fontSize = 12.sp
-                        )
-                        LinearProgressIndicator(
-                            progress = { progress },
-                            color = accent,
-                            trackColor = Color.White.copy(alpha = 0.16f),
-                            modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .size(56.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(accent.copy(alpha = 0.25f))
+                                    .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(10.dp)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (artPair != null) {
+                                    Image(bitmap = artPair.sharp, contentDescription = currentEp.showName, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                                }
+                            }
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(
+                                    text = currentEp.showName.uppercase(),
+                                    color = accent,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Black,
+                                    fontFamily = FontFamily.Monospace
+                                )
+                                Text(
+                                    text = currentEp.title,
+                                    color = Color.White,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 2
+                                )
+                                Text(
+                                    text = currentEp.host,
+                                    color = LeonidaTheme.mutedIvory,
+                                    fontSize = 11.5.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        Slider(
+                            value = elapsed,
+                            onValueChange = { controller.seekEpisode(it.toDouble()) },
+                            valueRange = 0f..total,
+                            colors = SliderDefaults.colors(
+                                thumbColor = Color.White,
+                                activeTrackColor = accent,
+                                inactiveTrackColor = Color.White.copy(alpha = 0.18f)
+                            ),
+                            modifier = Modifier.fillMaxWidth().height(26.dp)
                         )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -107,8 +142,8 @@ fun OnDemandScreen(
                                     fontWeight = FontWeight.Bold
                                 )
                             }
-                            LiquidGlassPill(modifier = Modifier.clickable { controller.skipEpisode(30.0) }.padding(horizontal = 12.dp, vertical = 6.dp)) {
-                                Text("+30s", color = LeonidaTheme.warmIvory, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            LiquidGlassPill(modifier = Modifier.clickable { controller.skipEpisode(15.0) }.padding(horizontal = 12.dp, vertical = 6.dp)) {
+                                Text("+15s", color = LeonidaTheme.warmIvory, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                             }
                             Spacer(Modifier.weight(1f))
                             Text(
@@ -132,7 +167,7 @@ fun OnDemandScreen(
                 items(episodes, key = { it.id }) { ep ->
                     EpisodeCard(
                         ep = ep,
-                        isSelected = ep.id == currentEp?.id,
+                        isSelected = ep.id == currentEp?.id && state.isPlaying,
                         isChinese = state.isChinese,
                         onClick = { controller.playEpisode(ep) }
                     )
@@ -149,39 +184,66 @@ private fun EpisodeCard(
     isChinese: Boolean,
     onClick: () -> Unit
 ) {
+    val context = LocalContext.current
     val accent = LeonidaTheme.colorFromHex(ep.accentHex)
+    val artPair = androidx.compose.runtime.remember(ep.artworkName) {
+        AssetImageCache.stationLogo(context, "${ep.artworkName}.png")
+    }
     LiquidGlassSurface(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
         cornerRadius = 16.dp,
         tint = if (isSelected) accent.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.14f)
     ) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                Text(ep.showName.uppercase(), color = accent, fontSize = 10.sp, fontWeight = FontWeight.Black, fontFamily = FontFamily.Monospace)
-                Text("${(ep.duration / 60).toInt()} min", color = LeonidaTheme.mutedIvory, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+        Row(
+            modifier = Modifier.padding(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(54.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(accent.copy(alpha = 0.24f))
+                    .border(
+                        width = if (isSelected) 1.8.dp else 1.dp,
+                        color = if (isSelected) Color.White else Color.White.copy(alpha = 0.22f),
+                        shape = RoundedCornerShape(10.dp)
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                if (artPair != null) {
+                    Image(bitmap = artPair.sharp, contentDescription = ep.showName, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                }
             }
-            Text(ep.title, color = LeonidaTheme.warmIvory, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(
-                text = ep.description.ifBlank { ep.host },
-                color = LeonidaTheme.mutedIvory,
-                fontSize = 12.sp,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = if (isSelected) (if (isChinese) "正在播放" else "PLAYING") else (if (isChinese) "点击收听" else "TAP TO PLAY"),
-                color = if (isSelected) LeonidaTheme.aquaTeal else LeonidaTheme.coralPink,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Black,
-                fontFamily = FontFamily.Monospace
-            )
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                    Text(ep.showName.uppercase(), color = accent, fontSize = 10.sp, fontWeight = FontWeight.Black, fontFamily = FontFamily.Monospace)
+                    Text(formatTime(ep.duration), color = LeonidaTheme.mutedIvory, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+                }
+                Text(ep.title, color = LeonidaTheme.warmIvory, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(
+                    text = ep.host,
+                    color = LeonidaTheme.mutedIvory,
+                    fontSize = 11.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = if (isSelected) (if (isChinese) "正在播放" else "PLAYING") else (if (isChinese) "点击收听" else "TAP TO PLAY"),
+                    color = if (isSelected) LeonidaTheme.aquaTeal else LeonidaTheme.coralPink,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Black,
+                    fontFamily = FontFamily.Monospace
+                )
+            }
         }
     }
 }
 
 private fun formatTime(sec: Double): String {
     val total = sec.toInt().coerceAtLeast(0)
-    val m = total / 60
+    val h = total / 3600
+    val m = (total % 3600) / 60
     val s = total % 60
-    return "%d:%02d".format(m, s)
+    return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
 }

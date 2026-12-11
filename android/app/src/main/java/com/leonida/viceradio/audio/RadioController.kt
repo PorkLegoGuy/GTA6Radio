@@ -445,9 +445,35 @@ class RadioController private constructor(private val appContext: Context) {
 
     private fun fallbackAfterNetworkFailure() {
         val s = _state.value
-        val station = s.currentStation ?: return
         if (!s.isPlaying) return
         val failed = activePlayingUri
+        if (s.activeTier == RadioTier.ON_DEMAND) {
+            val ep = s.currentEpisode ?: return
+            val fallback = ep.fallbackRemoteUrl
+            if (!fallback.isNullOrBlank() && failed != fallback && failed?.startsWith("file://") != true) {
+                playUri(
+                    uri = fallback,
+                    startSeconds = s.episodeElapsed,
+                    segmentDuration = ep.duration,
+                    loopContinuous = false,
+                    playStatic = false,
+                    initialVolume = if (sleepFadeTriggered) primaryPlayer.volume else 1.0f,
+                    metadataTitle = ep.title,
+                    metadataArtist = "${ep.showName} \u2022 ${ep.host}"
+                )
+                return
+            }
+            staticNoise.stop()
+            _state.value = s.copy(
+                isBuffering = false,
+                currentSourceStatus = StationSourceStatus.BUILT_IN_DEMO,
+                currentSegmentKind = BroadcastSegmentKind.DEMO
+            )
+            demoSynth.start(ep.synthGenre)
+            return
+        }
+
+        val station = s.currentStation ?: return
         if (s.activeTier == RadioTier.LIVE_RADIO &&
             libraryManager.state.value.useGTAMusicFunSource &&
             failed != null &&
@@ -582,8 +608,16 @@ class RadioController private constructor(private val appContext: Context) {
         _state.value = _state.value.copy(favoriteStationIds = cur)
     }
 
-    fun allEpisodes(): List<OnDemandEpisode> =
-        RadioCatalog.builtInEpisodes + libraryManager.state.value.customEpisodes
+    fun allEpisodes(): List<OnDemandEpisode> {
+        val custom = libraryManager.state.value.customEpisodes
+        if (custom.isEmpty()) return RadioCatalog.builtInEpisodes
+        val seen = custom.map { it.id }.toMutableSet()
+        val merged = custom.toMutableList()
+        for (ep in RadioCatalog.builtInEpisodes) {
+            if (seen.add(ep.id)) merged += ep
+        }
+        return merged
+    }
 
     fun playEpisode(episode: OnDemandEpisode) {
         ensurePlaybackServiceBound()
@@ -608,7 +642,7 @@ class RadioController private constructor(private val appContext: Context) {
                 segmentDuration = episode.duration,
                 loopContinuous = false,
                 playStatic = false,
-                initialVolume = 1.0f,
+                initialVolume = if (sleepFadeTriggered) primaryPlayer.volume else 1.0f,
                 metadataTitle = episode.title,
                 metadataArtist = "${episode.showName} \u2022 ${episode.host}"
             )
@@ -623,13 +657,17 @@ class RadioController private constructor(private val appContext: Context) {
         }
     }
 
-    fun skipEpisode(seconds: Double) {
+    fun seekEpisode(seconds: Double) {
         val ep = _state.value.currentEpisode ?: return
-        val target = (_state.value.episodeElapsed + seconds).coerceIn(0.0, ep.duration)
+        val target = seconds.coerceIn(0.0, maxOf(1.0, ep.duration))
         if (primaryPlayer.mediaItemCount > 0) {
             primaryPlayer.seekTo((target * 1000.0).toLong())
         }
         _state.value = _state.value.copy(episodeElapsed = target)
+    }
+
+    fun skipEpisode(seconds: Double) {
+        seekEpisode(_state.value.episodeElapsed + seconds)
     }
 
     fun livePreviewSubtitle(station: RadioStation): String {

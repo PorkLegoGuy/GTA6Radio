@@ -27,7 +27,8 @@ A cross-platform native radio player (**iOS SwiftUI/UIKit + Android Kotlin/Jetpa
 
 ## Key Features
 
-1. **Dual-Mode GTA Radio Experience & In-Place Power Toggle (v1.0.14)**
+1. **Dual-Mode GTA Radio & Official On Demand Podcasts (v1.0.15)**
+   - **All 7 Official GTA VI On Demand Podcasts**: Built-in catalog & high-res station logos for `Drunk Kings`, `Final Act`, `Fuck Marry Murder`, `The Safe Trap`, `Vice City True Stories`, `The Sniper of La Perle`, and `Thrillbilly Mud Club Radio`, streaming from the shared Cloudflare R2 mirror with automatic `gtamusic.fun` failover and interactive seek scrubbing, alongside all 23 live stations.
    - **In-Place Power Without Separate `RADIO OFF` Tile**: Both Carousel and Classic 360° Wheel display only the 23 playable stations; toggle power directly on the active station, wheel center, or bottom-right Power button. Turning OFF keeps your station selected while blurring both the backdrop and all station icons at half color saturation until switched back ON.
    - **Native Sleep Timer + Clean HUD Symmetry**: Native Sleep Timer (`15 / 30 / 45 / 60 / 90` min with 3-second smooth fade-out) right next to Settings beside the Power pill, plus a compact native glass **WAiNK Scanner** entry button at top-right.
    - **Centered Carousel & Enlarged Landscape HUD**: Mathematically centered 1:1 square station logos with snap scrolling across Portrait, Landscape, and Tablet layouts, bottom `[L1] ━━▮━━━━ [R1]` scrubber, **28 official GTA VI character & key-art backdrops**, authentic 2.4 kHz analog FM tuning static + detent clicks on both iOS and Android (**30s timeout fallback** to built-in demo synth).
@@ -42,7 +43,7 @@ A cross-platform native radio player (**iOS SwiftUI/UIKit + Android Kotlin/Jetpa
      - Tap the artwork on the Lock Screen to expand **full-screen cover art**, and press `⏮ / ⏭` to switch radio stations up or down.
 
 4. **Shared R2 Offline Mirror + Automatic Fallback + Manual Per-Station Cache**
-   - **Shared R2 Offline Mirror**: All 23 continuous station mixes stream directly from the shared Cloudflare R2 mirror with automatic failover to `gtamusic.fun`. Auto-caching is disabled by default while manual per-station offline caching remains available.
+   - **Shared R2 Offline Mirror**: All 23 continuous station mixes and 7 On Demand podcasts stream directly from the shared Cloudflare R2 mirror with automatic failover to `gtamusic.fun`. Auto-caching is disabled by default while manual per-station offline caching remains available.
    - **Custom Remote Source**: Left blank by default with no prefilled private URLs; enter your own `manifest.json` or audio base URL in **Stations & Sources** and tap **Save** (mutually exclusive with the built-in source while preserving your saved URL).
    - **CarPlay Module Ready**: Full CarPlay templates exist in [`GTA6Radio/CarPlay/CarPlaySceneDelegate.swift`](GTA6Radio/CarPlay/CarPlaySceneDelegate.swift); CarPlay entitlements are disabled by default so you can sideload and sign with a free personal Apple ID, and can be re-enabled anytime with a paid Apple Developer account.
 
