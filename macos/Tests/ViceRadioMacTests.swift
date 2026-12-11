@@ -1,0 +1,82 @@
+import Carbon
+import XCTest
+@testable import ViceRadioMac
+
+final class ViceRadioMacTests: XCTestCase {
+
+    func testCatalogLoadsAll23StationsAnd7OfficialPodcasts() {
+        let catalog = RadioCatalog.shared
+        XCTAssertEqual(catalog.playableStations.count, 23)
+        XCTAssertEqual(catalog.builtInEpisodes.count, 7)
+
+        for ep in catalog.builtInEpisodes {
+            XCTAssertNotNil(ep.remoteURL)
+            XCTAssertNotNil(ep.fallbackRemoteURL)
+            XCTAssertEqual(ep.remoteURL?.absoluteString, "https://radio.mingg.qzz.io/podcasts/\(ep.id).m4a")
+        }
+    }
+
+    @MainActor
+    func testWheelSlotsTotal30MatchingWindows() {
+        let ctrl = MacAudioController.shared
+        XCTAssertEqual(ctrl.wheelSlots.count, 30)
+        XCTAssertEqual(ctrl.wheelSlots.filter { !$0.isEpisode }.count, 23)
+        XCTAssertEqual(ctrl.wheelSlots.filter { $0.isEpisode }.count, 7)
+    }
+
+    func testConfigDefaultsAndJSONRoundTrip() throws {
+        let def = MacAppConfig.makeDefault()
+        XCTAssertEqual(def.hotkeyToggleHud, "Option+R")
+        XCTAssertEqual(def.displayMode, "gta6")
+        XCTAssertEqual(def.backdropDim, 0.36, accuracy: 0.001)
+        XCTAssertTrue(def.remoteManifestOrBaseURL.isEmpty)
+        XCTAssertFalse(def.disclaimerAccepted)
+
+        let data = try JSONEncoder().encode(def)
+        let decoded = try JSONDecoder().decode(MacAppConfig.self, from: data)
+        XCTAssertEqual(def, decoded)
+
+        // Ensure legacy config JSON missing `disclaimerAccepted` decodes cleanly as false
+        let legacyDict = ["language": "zh", "displayMode": "gta6"]
+        let legacyData = try JSONSerialization.data(withJSONObject: legacyDict)
+        let legacyDecoded = try JSONDecoder().decode(MacAppConfig.self, from: legacyData)
+        XCTAssertFalse(legacyDecoded.disclaimerAccepted)
+    }
+
+    @MainActor
+    func testOnDemandPodcastTierSteppingCyclesAll7Podcasts() {
+        let ctrl = MacAudioController.shared
+        ctrl.updateConfig { $0.displayMode = "gta6" }
+        ctrl.setHudTier(.onDemand)
+        XCTAssertEqual(ctrl.hudTier, .onDemand)
+        XCTAssertEqual(ctrl.stripItems.count, 7)
+
+        let firstID = ctrl.currentEpisode?.id
+        XCTAssertEqual(firstID, "drunk-kings")
+        ctrl.stepActive(delta: 1)
+        XCTAssertEqual(ctrl.currentEpisode?.id, "final-act")
+        ctrl.stepActive(delta: -2)
+        XCTAssertEqual(ctrl.currentEpisode?.id, "thrillbilly-mud-club-radio")
+        ctrl.turnRadioOff()
+    }
+
+    func testHotkeyParserParsesOptionAndModifiers() {
+        let optR = MacHotkeyManager.parseHotkey("Option+R")
+        XCTAssertNotNil(optR)
+        XCTAssertEqual(optR?.keyCode, UInt32(kVK_ANSI_R))
+        XCTAssertEqual(optR?.carbonModifiers, UInt32(optionKey))
+
+        let cmdShiftG = MacHotkeyManager.parseHotkey("Command+Shift+G")
+        XCTAssertNotNil(cmdShiftG)
+        XCTAssertEqual(cmdShiftG?.keyCode, UInt32(kVK_ANSI_G))
+        XCTAssertEqual(cmdShiftG?.carbonModifiers, UInt32(cmdKey | shiftKey))
+
+        XCTAssertNil(MacHotkeyManager.parseHotkey(""))
+    }
+
+    func testLocalPackScannerSlugResolution() {
+        XCTAssertEqual(MacLocalPackScanner.resolveStationSlug(for: ["RadioPacks", "Flash FM", "track.m4a"]), "flash-fm")
+        XCTAssertEqual(MacLocalPackScanner.resolveStationSlug(for: ["RadioPacks", "v-rock", "song.ogg"]), "v-rock")
+        XCTAssertEqual(MacLocalPackScanner.resolveStationSlug(for: ["RadioPacks", "wktt", "DJ & Idents", "id.m4a"]), "wktt")
+    }
+}

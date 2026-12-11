@@ -1,8 +1,9 @@
 # Vice Radio
 
 ![iOS 17+](https://img.shields.io/badge/iOS-17.0%2B-000000?logo=apple)
+![macOS 14+](https://img.shields.io/badge/macOS-14.0%2B-000000?logo=apple)
 ![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white)
-![Windows 10/11](https://img.shields.io/badge/Windows-10%2F11%20x64-0078D6?logo=windows&logoColor=white)
+![Windows 10/11](https://img.shields.io/badge/Windows-10%2F11%20x64%2FARM64-0078D6?logo=windows&logoColor=white)
 ![Built with Antigravity](https://img.shields.io/badge/Built%20with-Google%20Antigravity-4285F4?logo=google&logoColor=white)
 ![Powered by Gemini](https://img.shields.io/badge/Model-Gemini-8E75B2?logo=googlegemini&logoColor=white)
 ![License: MIT](https://img.shields.io/badge/License-MIT-green)
@@ -14,9 +15,10 @@
 >
 > This project is free and non-commercial, and is not affiliated with or endorsed by Rockstar Games or Take-Two Interactive. Grand Theft Auto and all related names, logos, and artwork are trademarks of their respective owners. All music, station recordings, and artwork belong to their respective rights holders and are used here for non-commercial fan purposes; some station logos are fan-made, and this repository bundles no copyrighted game audio files. Rights holders can request removal via [GitHub Issues](https://github.com/PorkLegoGuy/GTA6Radio/issues) and it will be taken down promptly.
 
-A cross-platform GTA VI-style radio player for **iOS (SwiftUI / UIKit)**, **Android (Kotlin / Jetpack Compose)**, and **Windows (Win32 / WebView2)**. Includes 23 live stations and 7 On Demand podcasts, with 24/7 timeline sync, local audio pack support, custom Cloudflare R2 / NAS manifests, and offline caching.
+A cross-platform GTA VI-style radio player for **iOS (SwiftUI / UIKit)**, **macOS (AppKit / SwiftUI Liquid Glass)**, **Android (Kotlin / Jetpack Compose)**, and **Windows (Win32 / WebView2)**. Includes 23 live stations and 7 On Demand podcasts, with 24/7 timeline sync, local audio pack support, custom Cloudflare R2 / NAS manifests, and offline caching.
 
 Prebuilt packages are available on the [Releases](https://github.com/PorkLegoGuy/GTA6Radio/releases) page:
+- **macOS**: `ViceRadio-macOS.dmg` (drag `Vice Radio.app` into `Applications`, native Liquid Glass HUD)
 - **Windows**: `ViceRadio-Setup.exe` (one-click installer & updater)
 - **Android**: `ViceRadio-v*.apk`
 - **iOS**: `ViceRadio.ipa` (install via AltStore / SideStore / Sideloadly / TrollStore, or build with Xcode)
@@ -80,6 +82,11 @@ Prebuilt packages are available on the [Releases](https://github.com/PorkLegoGuy
 | Top Screen Edge Hover | Summon top strip automatically (GTA VI bar mode) |
 | `Esc` / Click Blurred Area | Hide HUD (left-click tray icon to open Settings) |
 
+### macOS Desktop (`macos/`)
+- **Native Fullscreen Liquid Glass HUD**: Renders a unified fullscreen `NSGlassEffectView` refractive surface (with `.fullScreenUI` blur fallback on macOS 14–15), matching the **GTA VI top horizontal strip** (`Favorites` / `Radio` / `On Demand`) and **30-slot GTA V circular wheel** (23 live stations + 7 podcasts) at ~60 MB RAM and ~6.9 MB `.dmg`.
+- **Zero-Permission Global Hotkeys & Menu Bar App**: Registers global hotkeys via Carbon without requiring Accessibility permissions (default `Option+R` hold-to-show / release-to-hide, `Option+←/→`, `Option+Space`, `Option+Shift+G`), plus top-edge hover summon, Control Center `Now Playing`, and Mac keyboard Media Keys.
+- **Local Packs & Settings Window**: Mounts `.m4a`, `.mp3`, `.flac`, `.wav`, and `.aac` directories directly (plus automatic `.ogg` conversion when `ffmpeg` is installed) and provides a native 5-tab settings window from the menu bar icon.
+
 ### iOS & Android (`GTA6Radio/`, `android/`)
 - **System Media Controls**: Native `MPNowPlayingInfoCenter` integration on iOS (Dynamic Island + full-screen Lock Screen artwork) and Media3 lock-screen / Bluetooth controls on Android.
 - **WAiNK Vehicle Scanner**: Mobile-only camera vehicle scanner with reticle animation, parody/real badges, sound effects, scan history, and share cards.
@@ -119,6 +126,14 @@ Select your personal or developer Team under **Signing & Capabilities** and run 
 ```bash
 cd android
 ./gradlew testReleaseUnitTest assembleRelease
+```
+
+### macOS (Xcode + XcodeGen, builds `.dmg`)
+
+```bash
+brew install xcodegen
+./macos/build_dmg.sh
+# Output: build/Vice Radio.app & build/ViceRadio-macOS.dmg
 ```
 
 ### Windows (PowerShell, no extra SDK required)

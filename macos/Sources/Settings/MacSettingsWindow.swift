@@ -1,0 +1,634 @@
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+private enum SettingsTab: String, CaseIterable, Identifiable {
+    case general
+    case pack
+    case keys
+    case sources
+    case about
+
+    var id: String { rawValue }
+
+    func title(zh: Bool) -> String {
+        switch self {
+        case .general: return zh ? "常规与外观" : "General"
+        case .pack: return zh ? "本地音频包" : "Audio Packs"
+        case .keys: return zh ? "快捷键" : "Shortcuts"
+        case .sources: return zh ? "音源与缓存" : "Sources & Cache"
+        case .about: return zh ? "关于" : "About"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .general: return "slider.horizontal.3"
+        case .pack: return "folder.fill"
+        case .keys: return "keyboard"
+        case .sources: return "antenna.radiowaves.left.and.right"
+        case .about: return "info.circle"
+        }
+    }
+}
+
+@MainActor
+final class MacSettingsWindowController {
+    static let shared = MacSettingsWindowController()
+
+    private var window: NSWindow?
+
+    private init() {}
+
+    func show() {
+        OverlayPanelController.shared.hideHud()
+        if let existing = window {
+            existing.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            return
+        }
+
+        let w = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 840, height: 600),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        w.title = "Vice Radio"
+        w.titlebarAppearsTransparent = true
+        w.isReleasedWhenClosed = false
+        w.center()
+        w.minSize = NSSize(width: 720, height: 500)
+        w.contentView = NSHostingView(rootView: MacSettingsView(controller: MacAudioController.shared))
+        window = w
+        w.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+}
+
+private struct MacSettingsView: View {
+    @ObservedObject var controller: MacAudioController
+    @State private var selectedTab: SettingsTab = .general
+    @State private var pasteFolderText: String = ""
+    @State private var remoteURLDraft: String = ""
+
+    private var zh: Bool { controller.config.isChinese }
+
+    var body: some View {
+        NavigationSplitView {
+            List(SettingsTab.allCases, selection: $selectedTab) { tab in
+                Label(tab.title(zh: zh), systemImage: tab.icon)
+                    .tag(tab)
+            }
+            .navigationSplitViewColumnWidth(min: 170, ideal: 195, max: 230)
+        } detail: {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    switch selectedTab {
+                    case .general: generalTab
+                    case .pack: packTab
+                    case .keys: keysTab
+                    case .sources: sourcesTab
+                    case .about: aboutTab
+                    }
+                }
+                .padding(24)
+                .frame(maxWidth: 680, alignment: .leading)
+            }
+        }
+        .onAppear {
+            remoteURLDraft = controller.config.remoteManifestOrBaseURL
+        }
+        .preferredColorScheme(.dark)
+    }
+
+    // MARK: - 1. General Tab
+
+    private var generalTab: some View {
+        let cfg = controller.config
+        return VStack(alignment: .leading, spacing: 16) {
+            Text(zh ? "常规与外观" : "General & Appearance")
+                .font(.title2.bold())
+
+            GroupBox {
+                VStack(spacing: 12) {
+                    Picker(zh ? "语言 / Language" : "Language", selection: Binding(
+                        get: { cfg.language },
+                        set: { val in controller.updateConfig { $0.language = val } }
+                    )) {
+                        Text("简体中文").tag("zh")
+                        Text("English").tag("en")
+                    }
+
+                    Divider()
+
+                    Picker(zh ? "界面风格" : "HUD Style", selection: Binding(
+                        get: { cfg.displayMode },
+                        set: { val in
+                            controller.updateConfig { $0.displayMode = val }
+                            MacHotkeyManager.shared.syncTopEdgeTimer()
+                        }
+                    )) {
+                        Text(zh ? "GTA VI 顶部横排" : "GTA VI Top Bar").tag("gta6")
+                        Text(zh ? "GTA V 全屏轮盘" : "GTA V Fullscreen Wheel").tag("gta5")
+                    }
+
+                    Divider()
+
+                    Picker(zh ? "快捷键呼出方式" : "Hotkey Trigger Mode", selection: Binding(
+                        get: { cfg.holdToShowHotkey },
+                        set: { val in controller.updateConfig { $0.holdToShowHotkey = val } }
+                    )) {
+                        Text(zh ? "长按呼出，松开隐藏（轮盘自动切台）" : "Hold to Show / Release to Hide").tag(true)
+                        Text(zh ? "短按切换显示 / 隐藏" : "Tap to Toggle").tag(false)
+                    }
+
+                    Divider()
+
+                    Toggle(zh ? "鼠标靠近屏幕顶部呼出（仅横排风格）" : "Top-Edge Hover Trigger (Top Bar only)", isOn: Binding(
+                        get: { cfg.topEdgeTriggerEnabled },
+                        set: { val in
+                            controller.updateConfig { $0.topEdgeTriggerEnabled = val }
+                            MacHotkeyManager.shared.syncTopEdgeTimer()
+                        }
+                    ))
+
+                    Toggle(zh ? "离开控制区域后自动隐藏" : "Auto-Hide After Pointer Leaves", isOn: Binding(
+                        get: { cfg.autoHideEnabled },
+                        set: { val in controller.updateConfig { $0.autoHideEnabled = val } }
+                    ))
+
+                    HStack {
+                        Text(zh ? "自动隐藏延迟" : "Auto-Hide Delay")
+                        Spacer()
+                        Slider(value: Binding(
+                            get: { Double(cfg.autoHideDelayMs) },
+                            set: { val in controller.updateConfig { $0.autoHideDelayMs = Int(val) } }
+                        ), in: 2000...15000, step: 500)
+                        .frame(width: 200)
+                        Text(String(format: "%.1fs", Double(cfg.autoHideDelayMs) / 1000.0))
+                            .monospacedDigit()
+                            .frame(width: 48, alignment: .trailing)
+                    }
+
+                    HStack {
+                        Text(zh ? "液态玻璃背景暗度" : "Liquid Glass Tint Dimming")
+                        Spacer()
+                        Slider(value: Binding(
+                            get: { cfg.backdropDim },
+                            set: { val in controller.updateConfig { $0.backdropDim = val } }
+                        ), in: 0.15...0.70, step: 0.01)
+                        .frame(width: 200)
+                        Text("\(Int((cfg.backdropDim * 100).rounded()))%")
+                            .monospacedDigit()
+                            .frame(width: 48, alignment: .trailing)
+                    }
+                }
+                .padding(8)
+            }
+
+            Text(zh ? "播放与系统" : "Playback & System")
+                .font(.headline)
+
+            GroupBox {
+                VStack(spacing: 12) {
+                    HStack {
+                        Text(zh ? "主音量" : "Master Volume")
+                        Spacer()
+                        Slider(value: Binding(
+                            get: { cfg.volume },
+                            set: { val in controller.updateConfig { $0.volume = val } }
+                        ), in: 0...1)
+                        .frame(width: 200)
+                        Text("\(Int((cfg.volume * 100).rounded()))%")
+                            .monospacedDigit()
+                            .frame(width: 48, alignment: .trailing)
+                    }
+
+                    Divider()
+
+                    HStack {
+                        Text(zh ? "定时关闭" : "Sleep Timer")
+                        Spacer()
+                        Menu {
+                            ForEach([0, 15, 30, 45, 60, 90], id: \.self) { m in
+                                Button(m == 0 ? (zh ? "关闭" : "Off") : (zh ? "\(m) 分钟后关闭" : "\(m) min")) {
+                                    controller.setSleepTimer(minutes: m)
+                                }
+                            }
+                        } label: {
+                            if let rem = controller.sleepTimerRemainingSeconds {
+                                Text("\(rem / 60):\(String(format: "%02d", rem % 60))")
+                                    .monospacedDigit()
+                            } else {
+                                Text(zh ? "未开启" : "Off")
+                            }
+                        }
+                        .frame(width: 140)
+                    }
+
+                    Divider()
+
+                    Toggle(zh ? "开机自启动" : "Launch at Login", isOn: Binding(
+                        get: { cfg.launchAtStartup },
+                        set: { val in controller.updateConfig { $0.launchAtStartup = val } }
+                    ))
+
+                    Toggle(zh ? "启动时自动播放上次电台" : "Auto-Play Last Station on Launch", isOn: Binding(
+                        get: { cfg.autoPlayOnLaunch },
+                        set: { val in controller.updateConfig { $0.autoPlayOnLaunch = val } }
+                    ))
+                }
+                .padding(8)
+            }
+        }
+    }
+
+    // MARK: - 2. Local Audio Packs
+
+    private var packTab: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text(zh ? "本地音频包" : "Custom Audio Pack")
+                .font(.title2.bold())
+
+            GroupBox {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(spacing: 10) {
+                        Button(zh ? "选择文件夹…" : "Select Folder…") {
+                            pickFolder()
+                        }
+                        .buttonStyle(.borderedProminent)
+
+                        Button(zh ? "添加音频文件…" : "Add Audio Files…") {
+                            pickFiles()
+                        }
+
+                        Button(zh ? "重新扫描" : "Rescan") {
+                            controller.rescanPacksAndRebuild()
+                        }
+
+                        Button(zh ? "打开默认目录" : "Default Folder") {
+                            MacConfigStore.ensureDirectories()
+                            NSWorkspace.shared.open(MacConfigStore.defaultPacksDir)
+                        }
+                    }
+
+                    HStack {
+                        TextField(zh ? "或粘贴本地目录路径，例如 ~/Music/GTA6Radio" : "Paste folder path…", text: $pasteFolderText)
+                            .textFieldStyle(.roundedBorder)
+                        Button(zh ? "添加" : "Add") {
+                            let expanded = NSString(string: pasteFolderText.trimmingCharacters(in: .whitespacesAndNewlines)).expandingTildeInPath
+                            if !expanded.isEmpty && !controller.config.packFolders.contains(expanded) {
+                                controller.updateConfig { $0.packFolders.append(expanded) }
+                                pasteFolderText = ""
+                            }
+                        }
+                    }
+
+                    Text(zh
+                         ? "支持 .m4a / .mp3 / .flac / .wav / .aac / .ogg（含 ffmpeg 时自动转码）。结构：<根目录>/<电台名>/<音频>，含 DJ & Idents 子目录自动识别播报与广告。"
+                         : "Supports .m4a / .mp3 / .flac / .wav / .aac / .ogg (auto-converts .ogg via ffmpeg if installed). Layout: <root>/<station>/<audio>.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(8)
+            }
+
+            Text(zh ? "已导入目录（共 \(controller.scanResult.totalLocalFiles) 个本地音频）" : "Imported Folders (\(controller.scanResult.totalLocalFiles) files)")
+                .font(.headline)
+
+            GroupBox {
+                VStack(spacing: 8) {
+                    ForEach(controller.scanResult.folderSummaries) { sum in
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(sum.path).font(.system(size: 12, weight: .medium))
+                                Text(sum.exists
+                                     ? (zh ? "\(sum.stationCount) 个电台 · \(sum.fileCount) 个文件" : "\(sum.stationCount) station(s) · \(sum.fileCount) file(s)")
+                                     : (zh ? "目录不存在" : "Not found"))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Button(zh ? "访达显示" : "Reveal") {
+                                NSWorkspace.shared.open(URL(fileURLWithPath: sum.path))
+                            }
+                            if sum.path != MacConfigStore.defaultPacksDir.path {
+                                Button(zh ? "移除" : "Remove", role: .destructive) {
+                                    controller.updateConfig { $0.packFolders.removeAll { $0 == sum.path } }
+                                }
+                            }
+                        }
+                        Divider()
+                    }
+                }
+                .padding(8)
+            }
+        }
+    }
+
+    // MARK: - 3. Shortcuts
+
+    private var keysTab: some View {
+        let cfg = controller.config
+        return VStack(alignment: .leading, spacing: 16) {
+            Text(zh ? "快捷键" : "Keyboard Shortcuts")
+                .font(.title2.bold())
+
+            Text(zh ? "全局快捷键（无需辅助功能权限，任意桌面或全屏下生效）" : "Global Hotkeys (Zero Accessibility Permissions Needed)")
+                .font(.headline)
+
+            GroupBox {
+                VStack(spacing: 10) {
+                    hotkeyRow(label: zh ? "呼出 / 隐藏电台 HUD" : "Show / Hide Radio HUD", value: cfg.hotkeyToggleHud, singleKey: false) { val in
+                        controller.updateConfig { $0.hotkeyToggleHud = val }
+                        MacHotkeyManager.shared.refreshAll()
+                    }
+                    Divider()
+                    hotkeyRow(label: zh ? "切换上一个电台" : "Previous Station", value: cfg.hotkeyPrevStation, singleKey: false) { val in
+                        controller.updateConfig { $0.hotkeyPrevStation = val }
+                        MacHotkeyManager.shared.refreshAll()
+                    }
+                    Divider()
+                    hotkeyRow(label: zh ? "切换下一个电台" : "Next Station", value: cfg.hotkeyNextStation, singleKey: false) { val in
+                        controller.updateConfig { $0.hotkeyNextStation = val }
+                        MacHotkeyManager.shared.refreshAll()
+                    }
+                    Divider()
+                    hotkeyRow(label: zh ? "开启 / 关闭广播" : "Toggle Play / Mute", value: cfg.hotkeyPlayPause, singleKey: false) { val in
+                        controller.updateConfig { $0.hotkeyPlayPause = val }
+                        MacHotkeyManager.shared.refreshAll()
+                    }
+                    Divider()
+                    hotkeyRow(label: zh ? "切换 GTA VI / GTA V 风格" : "Switch GTA VI / GTA V Style", value: cfg.hotkeySwitchStyle, singleKey: false) { val in
+                        controller.updateConfig { $0.hotkeySwitchStyle = val }
+                        MacHotkeyManager.shared.refreshAll()
+                    }
+                }
+                .padding(8)
+            }
+
+            Text(zh ? "HUD 内切换键（呼出界面时使用）" : "In-HUD Switch Keys")
+                .font(.headline)
+
+            GroupBox {
+                VStack(spacing: 10) {
+                    hotkeyRow(label: zh ? "向左切换电台" : "Step Previous", value: cfg.hudPrevKey, singleKey: true) { val in
+                        controller.updateConfig { $0.hudPrevKey = val }
+                    }
+                    Divider()
+                    hotkeyRow(label: zh ? "向右切换电台" : "Step Next", value: cfg.hudNextKey, singleKey: true) { val in
+                        controller.updateConfig { $0.hudNextKey = val }
+                    }
+                }
+                .padding(8)
+            }
+        }
+    }
+
+    private func hotkeyRow(label: String, value: String, singleKey: Bool, onCapture: @escaping (String) -> Void) -> some View {
+        HStack {
+            Text(label)
+            Spacer()
+            KeyRecorderButton(currentValue: value, singleKeyOnly: singleKey, zh: zh, onCapture: onCapture)
+        }
+    }
+
+    // MARK: - 4. Sources & Cache
+
+    private var sourcesTab: some View {
+        let cfg = controller.config
+        return VStack(alignment: .leading, spacing: 16) {
+            Text(zh ? "音源与缓存" : "Sources & Cache")
+                .font(.title2.bold())
+
+            GroupBox {
+                VStack(spacing: 12) {
+                    Picker(zh ? "DJ 串词与广告频率" : "DJ & Ad Cadence", selection: Binding(
+                        get: { cfg.djCadence },
+                        set: { val in controller.updateConfig { $0.djCadence = val } }
+                    )) {
+                        Text(zh ? "标准（歌曲 + DJ + 广告）" : "Authentic").tag(DJCadence.authentic.rawValue)
+                        Text(zh ? "高频 DJ 与广告" : "Frequent").tag(DJCadence.frequent.rawValue)
+                        Text(zh ? "仅音乐" : "Music Only").tag(DJCadence.musicOnly.rawValue)
+                    }
+                    Toggle(zh ? "自动音量均衡 (AGC)" : "Auto Volume Leveling (AGC)", isOn: Binding(
+                        get: { cfg.autoVolumeLevelingEnabled },
+                        set: { val in controller.updateConfig { $0.autoVolumeLevelingEnabled = val } }
+                    ))
+                    Toggle(zh ? "FM 调频电流声与按键音" : "FM Static & Click SFX", isOn: Binding(
+                        get: { cfg.staticSFXEnabled },
+                        set: { val in controller.updateConfig { $0.staticSFXEnabled = val } }
+                    ))
+                    Toggle(zh ? "双轨 DJ 叠播混音" : "Dual-Deck DJ Voice-Over Mix", isOn: Binding(
+                        get: { cfg.djVoiceOverMixEnabled },
+                        set: { val in controller.updateConfig { $0.djVoiceOverMixEnabled = val } }
+                    ))
+                }
+                .padding(8)
+            }
+
+            GroupBox {
+                VStack(alignment: .leading, spacing: 10) {
+                    Toggle(zh ? "内置 R2 镜像源（含 gtamusic.fun 备用）" : "Built-in R2 Mirror (gtamusic.fun Fallback)", isOn: Binding(
+                        get: { cfg.useGTAMusicFunSource },
+                        set: { on in
+                            controller.updateConfig {
+                                $0.useGTAMusicFunSource = on
+                                if on { $0.useCustomRemoteSource = false }
+                            }
+                        }
+                    ))
+                    Toggle(zh ? "自定义远端源 (manifest.json)" : "Custom Remote Source", isOn: Binding(
+                        get: { cfg.useCustomRemoteSource },
+                        set: { on in
+                            controller.updateConfig {
+                                $0.useCustomRemoteSource = on
+                                if on { $0.useGTAMusicFunSource = false }
+                            }
+                        }
+                    ))
+                    HStack {
+                        TextField("https://.../manifest.json", text: $remoteURLDraft)
+                            .textFieldStyle(.roundedBorder)
+                        Button(zh ? "保存并同步" : "Save & Sync") {
+                            let clean = remoteURLDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                            controller.updateConfig {
+                                $0.remoteManifestOrBaseURL = clean
+                                $0.useCustomRemoteSource = !clean.isEmpty
+                                if !clean.isEmpty { $0.useGTAMusicFunSource = false }
+                            }
+                            Task { await controller.syncCustomRemoteSource() }
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+                    HStack {
+                        Text(zh ? "离线缓存占用：\(ByteCountFormatter.string(fromByteCount: controller.scanResult.totalCacheBytes, countStyle: .file))" : "Offline Cache: \(ByteCountFormatter.string(fromByteCount: controller.scanResult.totalCacheBytes, countStyle: .file))")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        if controller.scanResult.totalCacheBytes > 0 {
+                            Button(zh ? "清空全部缓存" : "Clear All", role: .destructive) {
+                                controller.clearOfflineCache(stationID: nil)
+                            }
+                        }
+                    }
+                }
+                .padding(8)
+            }
+
+            Text(zh ? "23 个电台状态" : "23 Stations")
+                .font(.headline)
+
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 260), spacing: 10)], spacing: 10) {
+                ForEach(controller.playableStations) { st in
+                    HStack(spacing: 10) {
+                        if let img = MacLogoCache.shared.image(for: st) {
+                            Image(nsImage: img)
+                                .resizable()
+                                .scaledToFill()
+                                .frame(width: 34, height: 34)
+                                .clipShape(RoundedRectangle(cornerRadius: 6))
+                        }
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(MacStationNames.displayName(for: st, isChinese: zh))
+                                .font(.system(size: 12.5, weight: .semibold))
+                                .lineLimit(1)
+                            Text("\(st.frequency) · \(controller.stationStatusLabel(for: st))")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        if controller.downloadingStations.contains(st.id) {
+                            ProgressView().controlSize(.small)
+                        } else if controller.isStationCachedOffline(st.id) {
+                            Button(zh ? "清除" : "Clear") { controller.clearOfflineCache(stationID: st.id) }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                        } else if cfg.useGTAMusicFunSource || cfg.useCustomRemoteSource {
+                            Button(zh ? "缓存" : "Cache") { controller.cacheStationOffline(st) }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                        }
+                    }
+                    .padding(8)
+                    .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.05)))
+                }
+            }
+        }
+    }
+
+    // MARK: - 5. About
+
+    private var aboutTab: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text(zh ? "关于 Vice Radio" : "About Vice Radio")
+                .font(.title2.bold())
+
+            GroupBox {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Vice Radio for macOS — v1.0.16 (Build 21)")
+                        .font(.headline)
+                    Text(zh ? "作者 PorkLegoGuy · 使用 Native macOS Liquid Glass 构建 · MIT 开源协议" : "by PorkLegoGuy · Built with Native macOS Liquid Glass · MIT License")
+                        .foregroundStyle(.secondary)
+                    Divider()
+                    HStack(spacing: 12) {
+                        Button("GitHub: PorkLegoGuy/GTA6Radio") {
+                            NSWorkspace.shared.open(URL(string: "https://github.com/PorkLegoGuy/GTA6Radio")!)
+                        }
+                        Button("ShrikarT/gta-radio-player") {
+                            NSWorkspace.shared.open(URL(string: "https://github.com/ShrikarT/gta-radio-player")!)
+                        }
+                        Button("gtamusic.fun") {
+                            NSWorkspace.shared.open(URL(string: "https://gtamusic.fun")!)
+                        }
+                    }
+                    Text(zh
+                         ? "声明：本项目为非官方粉丝复刻作品，所有 Grand Theft Auto VI 商标与电台素材版权归 Rockstar Games 所有，本软件不含受版权保护的游戏音频。"
+                         : "Disclaimer: Unofficial fan project, not affiliated with Rockstar Games. Contains no copyrighted game audio files.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(8)
+            }
+        }
+    }
+
+    private func pickFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        if panel.runModal() == .OK, let url = panel.url {
+            controller.updateConfig {
+                if !$0.packFolders.contains(url.path) { $0.packFolders.append(url.path) }
+            }
+        }
+    }
+
+    private func pickFiles() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = true
+        panel.allowedContentTypes = [.audio]
+        if panel.runModal() == .OK {
+            let paths = panel.urls.map(\.path)
+            controller.updateConfig {
+                for p in paths where !$0.importedFiles.contains(p) {
+                    $0.importedFiles.append(p)
+                }
+            }
+        }
+    }
+}
+
+private struct KeyRecorderButton: View {
+    let currentValue: String
+    let singleKeyOnly: Bool
+    let zh: Bool
+    let onCapture: (String) -> Void
+
+    @State private var isRecording = false
+    @State private var monitor: Any?
+
+    var body: some View {
+        Button {
+            if isRecording {
+                stopRecording()
+            } else {
+                startRecording()
+            }
+        } label: {
+            Text(isRecording ? (zh ? "请按下按键…" : "Press keys…") : (singleKeyOnly ? MacStationNames.formatKeycap(currentValue) : currentValue))
+                .font(.system(size: 12, weight: .bold, design: .monospaced))
+                .frame(minWidth: 110)
+        }
+        .buttonStyle(.bordered)
+        .onDisappear { stopRecording() }
+    }
+
+    private func startRecording() {
+        isRecording = true
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { ev in
+            if ev.keyCode == 53 { // Esc cancels
+                stopRecording()
+                return nil
+            }
+            if let formatted = MacHotkeyManager.formatNSEvent(ev, singleKeyOnly: singleKeyOnly) {
+                stopRecording()
+                onCapture(formatted)
+                return nil
+            }
+            return nil
+        }
+    }
+
+    private func stopRecording() {
+        isRecording = false
+        if let m = monitor {
+            NSEvent.removeMonitor(m)
+            monitor = nil
+        }
+    }
+}

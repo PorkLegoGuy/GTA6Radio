@@ -1,8 +1,9 @@
 # Vice Radio
 
 ![iOS 17+](https://img.shields.io/badge/iOS-17.0%2B-000000?logo=apple)
+![macOS 14+](https://img.shields.io/badge/macOS-14.0%2B-000000?logo=apple)
 ![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white)
-![Windows 10/11](https://img.shields.io/badge/Windows-10%2F11%20x64-0078D6?logo=windows&logoColor=white)
+![Windows 10/11](https://img.shields.io/badge/Windows-10%2F11%20x64%2FARM64-0078D6?logo=windows&logoColor=white)
 ![Built with Antigravity](https://img.shields.io/badge/Built%20with-Google%20Antigravity-4285F4?logo=google&logoColor=white)
 ![Powered by Gemini](https://img.shields.io/badge/Model-Gemini-8E75B2?logo=googlegemini&logoColor=white)
 ![License: MIT](https://img.shields.io/badge/License-MIT-green)
@@ -14,9 +15,10 @@
 >
 > 本项目完全免费且非商业用途，与 Rockstar Games 或 Take-Two Interactive 无任何隶属、合作或官方背书关系。Grand Theft Auto 及所有相关名称、台标与视觉素材均为其各自权利人的商标或版权所有，仅用于非商业性质的粉丝展示与交流，部分电台台标为粉丝自制。所有音乐、电台录音与图片素材的版权均归原权利人所有；本仓库本身不包含受版权保护的游戏音频文件。如权利人要求下架或移除相关内容，请通过 [GitHub Issues](https://github.com/PorkLegoGuy/GTA6Radio/issues) 联系，我们将在核实后第一时间处理。
 
-一个跨平台的 GTA VI 风格电台播放器，支持 **iOS（SwiftUI / UIKit）**、**Android（Kotlin / Jetpack Compose）** 和 **Windows（Win32 / WebView2）**。包含 23 个直播电台、7 档 On Demand 播客，支持 24/7 时间轴同步播放、本地音频包导入、自定义 Cloudflare R2 / NAS 音源以及离线缓存。
+一个跨平台的 GTA VI 风格电台播放器，支持 **iOS（SwiftUI / UIKit）**、**macOS（AppKit / SwiftUI Liquid Glass）**、**Android（Kotlin / Jetpack Compose）** 和 **Windows（Win32 / WebView2）**。包含 23 个直播电台、7 档 On Demand 播客，支持 24/7 时间轴同步播放、本地音频包导入、自定义 Cloudflare R2 / NAS 音源以及离线缓存。
 
 安装包可在 [Releases](https://github.com/PorkLegoGuy/GTA6Radio/releases) 页面直接下载：
+- **macOS**：`ViceRadio-macOS.dmg`（拖拽 `Vice Radio.app` 至 `Applications` 即可，支持原生液态玻璃）
 - **Windows**：`ViceRadio-Setup.exe`（一键安装/覆盖更新）
 - **Android**：`ViceRadio-v*.apk`
 - **iOS**：`ViceRadio.ipa`（配合 AltStore / SideStore / Sideloadly / TrollStore 安装，或用 Xcode 本地编译）
@@ -80,6 +82,11 @@
 | 鼠标靠近屏幕顶部 | 横排模式下自动滑出电台条 |
 | `Esc` / 点击空白虚化区 | 隐藏 HUD（左键点击托盘图标打开设置） |
 
+### macOS 原生桌面端（`macos/`）
+- **原生全屏液态玻璃 HUD**：直接调用 macOS `NSGlassEffectView` 全屏折射模糊（macOS 14–15 自动回退系统毛玻璃），复刻 **GTA VI 顶部横向电台条**（收藏 / 电台 / 随选收听）与 **GTA V 30 槽位悬浮圆形轮盘**（23 电台 + 7 播客）；安装包仅约 6.9 MB，常驻内存约 60 MB。
+- **零权限全局快捷键 & 菜单栏常驻**：通过 Carbon 注册全局快捷键（无需申请辅助功能权限），默认 `Option+R` 长按呼出 / 松开隐藏、`Option+←/→` 切台、`Option+Space` 开关、`Option+Shift+G` 切换横排/轮盘风格，并支持屏幕顶部悬停呼出、系统控制中心 `Now Playing` 与 Mac 媒体键控制。
+- **本地音频包 & 独立设置窗**：支持导入本地电台目录（`.m4a` / `.mp3` / `.flac` / `.wav` / `.aac`；本机装有 `ffmpeg` 时支持 `.ogg` 自动转码），通过顶部菜单栏图标打开设置窗口。
+
 ### iOS & Android 移动端（`GTA6Radio/`、`android/`）
 - **系统媒体控制**：iOS 接入 `MPNowPlayingInfoCenter`（支持灵动岛与锁屏全屏封面），Android 接入 Media3 锁屏与蓝牙耳机切台控制。
 - **WAiNK 望尻相机**：车辆轮廓扫描、车标切换、音效循环、历史记录与分享卡片（桌面端不包含此模块）。
@@ -119,6 +126,14 @@ open GTA6Radio.xcodeproj
 ```bash
 cd android
 ./gradlew testReleaseUnitTest assembleRelease
+```
+
+### macOS（Xcode + XcodeGen，生成 `.dmg`）
+
+```bash
+brew install xcodegen
+./macos/build_dmg.sh
+# 生成文件：build/Vice Radio.app 与 build/ViceRadio-macOS.dmg
 ```
 
 ### Windows（PowerShell，无需额外 SDK）

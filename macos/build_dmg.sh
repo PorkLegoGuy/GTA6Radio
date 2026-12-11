@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+ICON_SRC="$REPO_ROOT/GTA6Radio/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png"
+ICNS_OUT="$SCRIPT_DIR/Resources/AppIcon.icns"
+BUILD_ROOT="$REPO_ROOT/build"
+DERIVED_MAC="$BUILD_ROOT/DerivedMac"
+APP_OUT="$BUILD_ROOT/Vice Radio.app"
+DMG_STAGE="$BUILD_ROOT/dmg-stage"
+DMG_OUT="$BUILD_ROOT/ViceRadio-macOS.dmg"
+
+echo "[1/4] Generating AppIcon.icns from shared AppIcon.png..."
+ICONSET_DIR="$SCRIPT_DIR/Resources/AppIcon.iconset"
+rm -rf "$ICONSET_DIR"
+mkdir -p "$ICONSET_DIR"
+for sz in 16 32 128 256 512; do
+  sips -z "$sz" "$sz" "$ICON_SRC" --out "$ICONSET_DIR/icon_${sz}x${sz}.png" >/dev/null
+  double=$((sz * 2))
+  sips -z "$double" "$double" "$ICON_SRC" --out "$ICONSET_DIR/icon_${sz}x${sz}@2x.png" >/dev/null
+done
+iconutil -c icns "$ICONSET_DIR" -o "$ICNS_OUT"
+rm -rf "$ICONSET_DIR"
+
+echo "[2/4] Generating Xcode project..."
+(cd "$SCRIPT_DIR" && xcodegen generate)
+
+echo "[3/4] Building Release Vice Radio.app..."
+rm -rf "$DERIVED_MAC" "$APP_OUT"
+mkdir -p "$BUILD_ROOT"
+xcodebuild \
+  -project "$SCRIPT_DIR/ViceRadioMac.xcodeproj" \
+  -scheme ViceRadioMac \
+  -configuration Release \
+  -derivedDataPath "$DERIVED_MAC" \
+  CODE_SIGN_IDENTITY="-" \
+  CODE_SIGN_STYLE=Manual \
+  DEVELOPMENT_TEAM="" \
+  -quiet \
+  build
+
+BUILT_APP="$DERIVED_MAC/Build/Products/Release/Vice Radio.app"
+if [[ ! -d "$BUILT_APP" ]]; then
+  echo "ERROR: Built app not found at $BUILT_APP" >&2
+  exit 1
+fi
+cp -R "$BUILT_APP" "$APP_OUT"
+codesign --force --deep --sign - "$APP_OUT"
+
+echo "[4/4] Packaging ViceRadio-macOS.dmg..."
+rm -rf "$DMG_STAGE" "$DMG_OUT"
+mkdir -p "$DMG_STAGE"
+cp -R "$APP_OUT" "$DMG_STAGE/Vice Radio.app"
+ln -s /Applications "$DMG_STAGE/Applications"
+hdiutil create -volname "Vice Radio" -srcfolder "$DMG_STAGE" -ov -format UDZO "$DMG_OUT" >/dev/null
+rm -rf "$DMG_STAGE"
+
+ls -lh "$APP_OUT" "$DMG_OUT"

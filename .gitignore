@@ -40,3 +40,7 @@ windows/app/
 windows/dist/
 windows/vendor/
 *.exe
+
+# macOS Desktop Client
+*.dmg
+macos/ViceRadioMac.xcodeproj/
