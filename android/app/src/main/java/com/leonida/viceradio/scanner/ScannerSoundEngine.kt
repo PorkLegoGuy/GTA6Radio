@@ -7,6 +7,7 @@ import android.media.AudioTrack
 import com.leonida.viceradio.R
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.min
@@ -33,16 +34,47 @@ class ScannerSoundEngine(private val context: Context) {
     )
 
     private var loopTrack: AudioTrack? = null
+    private var loopThread: Thread? = null
     private var lastAcquireAtMs = 0L
+
     @Volatile
     private var loopPlaying = false
+
+    @Volatile
+    private var preloadedLoopPcm: ByteArray? = null
+
+    private val cachedOneShots = ConcurrentHashMap<SoundID, ByteArray>()
+
+    @Volatile
+    private var preloading = false
+
+    fun isLoopPlaying(): Boolean = loopPlaying
+
+    fun preload() {
+        if (preloading && cachedOneShots.size >= SoundID.entries.size) return
+        preloading = true
+        Thread({
+            if (preloadedLoopPcm == null) {
+                preloadedLoopPcm = loadBundledLoopPcm() ?: synthesizePcmBytes(SoundID.SCAN_TICK)
+            }
+            for (id in SoundID.entries) {
+                if (!cachedOneShots.containsKey(id)) {
+                    cachedOneShots[id] = synthesizePcmBytes(id)
+                }
+            }
+            preloading = false
+        }, "ViceScannerSoundPreload").apply {
+            isDaemon = true
+            start()
+        }
+    }
 
     fun playTargetAcquire(enabled: Boolean) {
         if (!enabled) return
         val now = System.currentTimeMillis()
         if (now - lastAcquireAtMs < 1500L) return
         lastAcquireAtMs = now
-        playOneShot(SoundID.ACQUIRE, 0.90f)
+        playOneShot(SoundID.ACQUIRE, 0.92f)
     }
 
     @Synchronized
@@ -50,129 +82,191 @@ class ScannerSoundEngine(private val context: Context) {
         stopScanningLoop()
         if (!enabled) return
 
-        val pcmBytes = loadBundledLoopPcm() ?: synthesizeShortArray(SoundID.SCAN_TICK).let { shorts ->
-            val buf = ByteBuffer.allocate(shorts.size * 2).order(ByteOrder.LITTLE_ENDIAN)
-            shorts.forEach { buf.putShort(it) }
-            buf.array()
-        }
-        val frameCount = pcmBytes.size / 2
-        if (frameCount <= 0) return
+        val pcmBytes = preloadedLoopPcm
+            ?: (loadBundledLoopPcm() ?: synthesizePcmBytes(SoundID.SCAN_TICK)).also {
+                preloadedLoopPcm = it
+            }
+        if (pcmBytes.isEmpty()) return
 
-        val track = runCatching {
-            AudioTrack.Builder()
-                .setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                        .build()
-                )
-                .setAudioFormat(
-                    AudioFormat.Builder()
-                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                        .setSampleRate(SAMPLE_RATE)
-                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                        .build()
-                )
-                .setBufferSizeInBytes(pcmBytes.size)
-                .setTransferMode(AudioTrack.MODE_STATIC)
-                .build()
-        }.getOrNull() ?: return
+        val minBuf = runCatching {
+            AudioTrack.getMinBufferSize(
+                SAMPLE_RATE,
+                AudioFormat.CHANNEL_OUT_MONO,
+                AudioFormat.ENCODING_PCM_16BIT
+            )
+        }.getOrDefault(4096).coerceAtLeast(4096)
+        val bufferSize = maxOf(minBuf * 2, 8192)
 
-        runCatching {
-            track.write(pcmBytes, 0, pcmBytes.size)
-            track.setLoopPoints(0, frameCount, -1)
-            track.setVolume(0.88f)
-            track.play()
-            loopTrack = track
-            loopPlaying = true
-        }.onFailure {
-            runCatching { track.release() }
+        val track = buildMediaStreamTrack(bufferSize) ?: return
+        loopTrack = track
+        loopPlaying = true
+
+        val worker = Thread({
+            try {
+                track.setVolume(0.92f)
+                track.play()
+                while (loopPlaying && !Thread.currentThread().isInterrupted) {
+                    val written = track.write(pcmBytes, 0, pcmBytes.size, AudioTrack.WRITE_BLOCKING)
+                    if (written < 0) break
+                }
+            } catch (_: Throwable) {
+                // Stopped or interrupted intentionally
+            } finally {
+                runCatching {
+                    track.pause()
+                    track.flush()
+                    track.release()
+                }
+            }
+        }, "ViceScannerLoop").apply {
+            isDaemon = true
         }
+        loopThread = worker
+        worker.start()
     }
 
     @Synchronized
     fun stopScanningLoop() {
         loopPlaying = false
         val t = loopTrack
+        val worker = loopThread
         loopTrack = null
+        loopThread = null
         if (t != null) {
             runCatching {
                 t.pause()
                 t.flush()
-                t.release()
             }
         }
+        worker?.interrupt()
     }
 
     fun playLockConfirm(enabled: Boolean) {
         stopScanningLoop()
-        if (enabled) playOneShot(SoundID.LOCK_CONFIRM, 0.92f)
+        if (enabled) playOneShot(SoundID.LOCK_CONFIRM, 0.95f)
     }
 
     fun playDismiss(enabled: Boolean) {
         stopScanningLoop()
-        if (enabled) playOneShot(SoundID.DISMISS, 0.85f)
+        if (enabled) playOneShot(SoundID.DISMISS, 0.88f)
     }
 
     fun playScanError(enabled: Boolean) {
         stopScanningLoop()
-        if (enabled) playOneShot(SoundID.ERROR, 0.85f)
+        if (enabled) playOneShot(SoundID.ERROR, 0.88f)
     }
+
+    private fun buildMediaStreamTrack(bufferSizeBytes: Int): AudioTrack? = runCatching {
+        AudioTrack.Builder()
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+            )
+            .setAudioFormat(
+                AudioFormat.Builder()
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setSampleRate(SAMPLE_RATE)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                    .build()
+            )
+            .setBufferSizeInBytes(bufferSizeBytes)
+            .setTransferMode(AudioTrack.MODE_STREAM)
+            .build()
+    }.getOrNull()
 
     private fun loadBundledLoopPcm(): ByteArray? = runCatching {
         context.resources.openRawResource(R.raw.scanner_scan_loop).use { input ->
-            val all = input.readBytes()
-            if (all.size > 44 && all[0] == 'R'.code.toByte() && all[8] == 'W'.code.toByte()) {
-                all.copyOfRange(44, all.size)
-            } else {
-                null
-            }
+            parseWavDataChunk(input.readBytes())
         }
     }.getOrNull()
 
     private fun playOneShot(id: SoundID, volume: Float) {
-        val shorts = synthesizeShortArray(id)
-        val bytes = ByteArray(shorts.size * 2)
-        ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).apply {
-            shorts.forEach { putShort(it) }
-        }
-        val track = runCatching {
-            AudioTrack.Builder()
-                .setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                        .build()
-                )
-                .setAudioFormat(
-                    AudioFormat.Builder()
-                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                        .setSampleRate(SAMPLE_RATE)
-                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                        .build()
-                )
-                .setBufferSizeInBytes(bytes.size)
-                .setTransferMode(AudioTrack.MODE_STATIC)
-                .build()
-        }.getOrNull() ?: return
+        val rawPcm = cachedOneShots[id] ?: synthesizePcmBytes(id).also { cachedOneShots[id] = it }
+        // Append 30ms trailing silence so AudioTrack drains the tail cleanly without clipping.
+        val tailPadBytes = ((SAMPLE_RATE * 0.030).toInt()) * 2
+        val padded = ByteArray(rawPcm.size + tailPadBytes)
+        System.arraycopy(rawPcm, 0, padded, 0, rawPcm.size)
 
-        Thread {
-            runCatching {
-                track.write(bytes, 0, bytes.size)
+        val minBuf = runCatching {
+            AudioTrack.getMinBufferSize(
+                SAMPLE_RATE,
+                AudioFormat.CHANNEL_OUT_MONO,
+                AudioFormat.ENCODING_PCM_16BIT
+            )
+        }.getOrDefault(4096).coerceAtLeast(4096)
+        val bufferSize = maxOf(minBuf * 2, padded.size)
+        val track = buildMediaStreamTrack(bufferSize) ?: return
+
+        Thread({
+            try {
                 track.setVolume(volume)
                 track.play()
-                val sleepMs = ((shorts.size.toDouble() / SAMPLE_RATE.toDouble()) * 1000.0).toLong() + 45L
-                Thread.sleep(sleepMs)
+                var offset = 0
+                while (offset < padded.size) {
+                    val written = track.write(padded, offset, padded.size - offset, AudioTrack.WRITE_BLOCKING)
+                    if (written <= 0) break
+                    offset += written
+                }
+                val durationMs = ((rawPcm.size / 2.0) / SAMPLE_RATE.toDouble() * 1000.0).toLong() + 70L
+                Thread.sleep(durationMs)
+            } catch (_: Throwable) {
+                // Ignore transient interruption
+            } finally {
+                runCatching {
+                    track.pause()
+                    track.flush()
+                    track.stop()
+                    track.release()
+                }
             }
-            runCatching {
-                track.stop()
-                track.release()
-            }
-        }.start()
+        }, "ViceScannerOneShot-$id").apply {
+            isDaemon = true
+            start()
+        }
     }
 
     companion object {
         const val SAMPLE_RATE = 44_100
+
+        fun synthesizePcmBytes(id: SoundID): ByteArray {
+            val shorts = synthesizeShortArray(id)
+            val buf = ByteBuffer.allocate(shorts.size * 2).order(ByteOrder.LITTLE_ENDIAN)
+            shorts.forEach { buf.putShort(it) }
+            return buf.array()
+        }
+
+        /**
+         * Scans RIFF/WAVE chunks cleanly so extra INFO/LIST/JUNK subchunks never corrupt playback.
+         */
+        fun parseWavDataChunk(raw: ByteArray): ByteArray? {
+            if (raw.size < 12) return null
+            if (raw[0] != 'R'.code.toByte() || raw[1] != 'I'.code.toByte() ||
+                raw[2] != 'F'.code.toByte() || raw[3] != 'F'.code.toByte() ||
+                raw[8] != 'W'.code.toByte() || raw[9] != 'A'.code.toByte() ||
+                raw[10] != 'V'.code.toByte() || raw[11] != 'E'.code.toByte()
+            ) {
+                return null
+            }
+
+            var pos = 12
+            val order = ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN)
+            while (pos + 8 <= raw.size) {
+                val id = String(raw, pos, 4, Charsets.US_ASCII)
+                val size = order.getInt(pos + 4)
+                val dataStart = pos + 8
+                if (size < 0) return null
+                val available = raw.size - dataStart
+                val clampedSize = minOf(size, available)
+                if (id == "data" && clampedSize > 0) {
+                    return raw.copyOfRange(dataStart, dataStart + clampedSize)
+                }
+                val paddedAdvance = if (size % 2 == 1) size + 1 else size
+                pos = dataStart + paddedAdvance
+            }
+            return null
+        }
 
         fun synthesizeShortArray(id: SoundID): ShortArray {
             val notes = when (id) {

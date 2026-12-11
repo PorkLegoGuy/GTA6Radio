@@ -8,6 +8,7 @@ enum StationLogoLoader {
         c.countLimit = 48
         return c
     }()
+    private static var hasPreloadedStations = false
 
     private static let fullResCache: NSCache<NSString, UIImage> = {
         let c = NSCache<NSString, UIImage>()
@@ -60,6 +61,20 @@ enum StationLogoLoader {
         image(named: "gta-vi-badge")
     }
 
+    static func preloadAll(stations: [RadioStation]) {
+        guard !hasPreloadedStations else { return }
+        hasPreloadedStations = true
+        let stems: [String] = stations.compactMap { st in
+            guard !st.isRadioOff else { return nil }
+            return (st.logoFilename as NSString?)?.deletingPathExtension ?? st.id
+        }
+        Task.detached(priority: .utility) {
+            for stem in stems {
+                _ = image(named: stem)
+            }
+        }
+    }
+
     private static func downsampledImage(at url: URL, maxPixelSize: CGFloat) -> UIImage? {
         let sourceOptions = [kCGImageSourceShouldCache: false] as CFDictionary
         guard let source = CGImageSourceCreateWithURL(url as CFURL, sourceOptions) else {
@@ -78,10 +93,14 @@ enum StationLogoLoader {
     }
 }
 
-struct StationEmblemView: View {
+struct StationEmblemView: View, Equatable {
     let station: RadioStation
     var size: CGFloat = 76
     var isSelected: Bool = false
+
+    static func == (lhs: StationEmblemView, rhs: StationEmblemView) -> Bool {
+        lhs.station.id == rhs.station.id && lhs.size == rhs.size && lhs.isSelected == rhs.isSelected
+    }
 
     var body: some View {
         ZStack {

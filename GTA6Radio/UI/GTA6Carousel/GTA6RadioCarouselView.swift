@@ -6,11 +6,16 @@ struct GTA6RadioCarouselView: View {
     let stations: [RadioStation]
 
     @State private var scrolledID: String?
-    @State private var dragProgress: Bool = false
+    @State private var previewStationID: String?
+    @State private var isUserScrolling: Bool = false
     @State private var swipeTuneTask: Task<Void, Never>?
 
     private var activeStation: RadioStation {
-        controller.currentStation
+        if let previewStationID,
+           let matched = stations.first(where: { $0.id == previewStationID }) {
+            return matched
+        }
+        return controller.currentStation
     }
 
     private var activeIndex: Int {
@@ -28,28 +33,40 @@ struct GTA6RadioCarouselView: View {
             }
         }
         .onAppear {
-            syncScrollTarget()
+            StationLogoLoader.preloadAll(stations: stations)
+            previewStationID = controller.currentStation.id
+            syncScrollTarget(animated: false)
         }
-        .onChange(of: controller.currentStation.id) { _, _ in
-            syncScrollTarget()
+        .onChange(of: controller.currentStation.id) { _, newID in
+            if !isUserScrolling {
+                previewStationID = newID
+                syncScrollTarget(animated: true)
+            }
         }
         .onChange(of: stations.map(\.id)) { _, _ in
-            syncScrollTarget()
+            previewStationID = controller.currentStation.id
+            syncScrollTarget(animated: false)
         }
     }
 
-    private func syncScrollTarget() {
+    private func syncScrollTarget(animated: Bool = true) {
+        guard !isUserScrolling else { return }
         let target = stations.contains(where: { $0.id == controller.currentStation.id })
             ? controller.currentStation.id
             : stations.first?.id
-        if scrolledID != target {
-            withAnimation(.snappy(duration: 0.25)) {
+        guard scrolledID != target else { return }
+        if animated {
+            withAnimation(.snappy(duration: 0.22)) {
                 scrolledID = target
             }
+        } else {
+            scrolledID = target
         }
     }
 
     private func stepVisibleStation(delta: Int) {
+        swipeTuneTask?.cancel()
+        isUserScrolling = false
         let selectable = stations.filter { !$0.isRadioOff }
         let pool = selectable.isEmpty ? stations : selectable
         guard pool.count > 1 else { return }
@@ -59,7 +76,17 @@ struct GTA6RadioCarouselView: View {
             delta: delta
         )
         guard idx >= 0, idx < pool.count else { return }
-        controller.tuneToStation(pool[idx], playStatic: true)
+        let targetStation = pool[idx]
+        previewStationID = targetStation.id
+        controller.tuneToStation(targetStation, playStatic: true)
+    }
+
+    private func commitPreviewStationIfNeeded() {
+        swipeTuneTask?.cancel()
+        guard let targetID = previewStationID ?? scrolledID,
+              targetID != controller.currentStation.id,
+              let matched = stations.first(where: { $0.id == targetID }) else { return }
+        controller.tuneToStation(matched, playStatic: true)
     }
 
     // MARK: - Portrait Layout (1:1 GTA 6 Selector + Status Card)
@@ -129,67 +156,23 @@ struct GTA6RadioCarouselView: View {
             .buttonStyle(.plain)
             .disabled(!canStep)
 
-            ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(spacing: max(12, itemSize * 0.14)) {
-                    ForEach(stations) { station in
-                        let isCurrent = station.id == activeStation.id
-                        let isMuted = controller.isRadioMuted
-                        Button {
-                            if isCurrent {
-                                controller.togglePlayPause()
-                            } else {
-                                controller.tuneToStation(station, playStatic: true)
-                            }
-                        } label: {
-                            StationEmblemView(
-                                station: station,
-                                size: itemSize,
-                                isSelected: isCurrent
-                            )
-                            .saturation(isMuted ? 0.35 : 1.0)
-                            .opacity(isMuted ? 0.52 : (isCurrent ? 1.0 : 0.90))
-                            .blur(radius: isMuted ? 1.8 : 0.0)
-                            .scaleEffect(isCurrent ? 1.07 : 0.91)
-                            .animation(.easeInOut(duration: 0.25), value: isMuted)
-                            .animation(.spring(response: 0.24, dampingFraction: 0.8), value: isCurrent)
-                        }
-                        .buttonStyle(.plain)
-                        .id(station.id)
-                    }
-                }
-                .scrollTargetLayout()
-            }
-            .id(listKey)
-            .frame(width: scrollWidth, height: stripHeight)
-            .contentMargins(.horizontal, sideInset, for: .scrollContent)
-            .scrollTargetBehavior(.viewAligned)
-            .scrollPosition(id: $scrolledID)
-            .simultaneousGesture(
-                DragGesture(minimumDistance: 4)
-                    .onChanged { _ in
-                        if !dragProgress {
-                            dragProgress = true
-                            controller.isScrubbingSelector = true
+            carouselScrollView(scrollWidth: scrollWidth, stripHeight: stripHeight, sideInset: sideInset, itemSize: itemSize)
+                .onChange(of: scrolledID) { _, newID in
+                    guard let newID else { return }
+                    if previewStationID != newID {
+                        previewStationID = newID
+                        if isUserScrolling {
+                            HapticManager.shared.detent()
                         }
                     }
-                    .onEnded { _ in
-                        dragProgress = false
-                        controller.isScrubbingSelector = false
-                    }
-            )
-            .onChange(of: scrolledID) { _, newID in
-                swipeTuneTask?.cancel()
-                guard let newID,
-                      newID != controller.currentStation.id,
-                      let matched = stations.first(where: { $0.id == newID }) else { return }
-                swipeTuneTask = Task { @MainActor in
-                    try? await Task.sleep(nanoseconds: 140_000_000)
-                    guard !Task.isCancelled else { return }
-                    if controller.currentStation.id != matched.id {
-                        controller.tuneToStation(matched, playStatic: true)
+                    // Fallback debounce for iOS 17 (on iOS 18+, onScrollPhaseChange commits immediately on .idle)
+                    swipeTuneTask?.cancel()
+                    swipeTuneTask = Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: 220_000_000)
+                        guard !Task.isCancelled, !isUserScrolling else { return }
+                        commitPreviewStationIfNeeded()
                     }
                 }
-            }
 
             Button {
                 stepVisibleStation(delta: 1)
@@ -205,6 +188,65 @@ struct GTA6RadioCarouselView: View {
         }
         .padding(.horizontal, 6)
         .frame(width: width, height: stripHeight)
+    }
+
+    @ViewBuilder
+    private func carouselScrollView(scrollWidth: CGFloat, stripHeight: CGFloat, sideInset: CGFloat, itemSize: CGFloat) -> some View {
+        let isMuted = controller.isRadioMuted
+        let base = ScrollView(.horizontal, showsIndicators: false) {
+            LazyHStack(spacing: max(12, itemSize * 0.14)) {
+                ForEach(stations) { station in
+                    let isCurrent = station.id == activeStation.id
+                    Button {
+                        swipeTuneTask?.cancel()
+                        isUserScrolling = false
+                        if station.id == controller.currentStation.id {
+                            controller.togglePlayPause()
+                        } else {
+                            previewStationID = station.id
+                            controller.tuneToStation(station, playStatic: true)
+                        }
+                    } label: {
+                        StationEmblemView(
+                            station: station,
+                            size: itemSize,
+                            isSelected: isCurrent
+                        )
+                        .equatable()
+                        .opacity(isMuted ? 0.52 : (isCurrent ? 1.0 : 0.90))
+                        .modifier(MutedEmblemBlurModifier(isMuted: isMuted))
+                        .scaleEffect(isCurrent ? 1.07 : 0.91)
+                        .animation(.easeOut(duration: 0.16), value: isCurrent)
+                    }
+                    .buttonStyle(.plain)
+                    .id(station.id)
+                }
+            }
+            .scrollTargetLayout()
+        }
+        .id(stations.count)
+        .frame(width: scrollWidth, height: stripHeight)
+        .contentMargins(.horizontal, sideInset, for: .scrollContent)
+        .scrollTargetBehavior(.viewAligned)
+        .scrollPosition(id: $scrolledID)
+
+        #if compiler(>=6.0)
+        if #available(iOS 18.0, *) {
+            base.onScrollPhaseChange { _, newPhase in
+                let active = newPhase == .interacting || newPhase == .decelerating || newPhase == .tracking
+                if isUserScrolling != active {
+                    isUserScrolling = active
+                }
+                if newPhase == .idle {
+                    commitPreviewStationIfNeeded()
+                }
+            }
+        } else {
+            base
+        }
+        #else
+        base
+        #endif
     }
 
     // MARK: - [L1] ━━▮━━━━ [R1] Scrubber
@@ -432,6 +474,21 @@ struct GTA6RadioCarouselView: View {
                 }
                 .buttonStyle(.plain)
             }
+        }
+    }
+}
+
+private struct MutedEmblemBlurModifier: ViewModifier {
+    let isMuted: Bool
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if isMuted {
+            content
+                .saturation(0.35)
+                .blur(radius: 1.6)
+        } else {
+            content
         }
     }
 }

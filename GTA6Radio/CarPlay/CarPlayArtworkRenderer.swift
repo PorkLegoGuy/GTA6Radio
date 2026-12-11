@@ -68,6 +68,38 @@ final class CarPlayArtworkRenderer {
         return rendered
     }
 
+    func cachedNowPlayingArtwork(for station: RadioStation) -> MPMediaItemArtwork? {
+        let logoName = station.isRadioOff ? nil : ((station.logoFilename as NSString?)?.deletingPathExtension ?? station.id)
+        return cachedSquareArtwork(named: logoName, accentHex: station.accentHex, isOff: station.isRadioOff)
+    }
+
+    func cachedNowPlayingArtwork(forEpisode episode: OnDemandEpisode) -> MPMediaItemArtwork? {
+        cachedSquareArtwork(named: episode.artworkName, accentHex: episode.accentHex, isOff: false)
+    }
+
+    func prepareNowPlayingArtworkAsync(for station: RadioStation, completion: @escaping @Sendable (MPMediaItemArtwork?) -> Void) {
+        let logoName = station.isRadioOff ? nil : ((station.logoFilename as NSString?)?.deletingPathExtension ?? station.id)
+        let accentHex = station.accentHex
+        let isOff = station.isRadioOff
+        DispatchQueue.global(qos: .utility).async {
+            let art = self.highResSquareArtwork(named: logoName, accentHex: accentHex, isOff: isOff)
+            DispatchQueue.main.async {
+                completion(art)
+            }
+        }
+    }
+
+    func prepareNowPlayingArtworkAsync(forEpisode episode: OnDemandEpisode, completion: @escaping @Sendable (MPMediaItemArtwork?) -> Void) {
+        let logoName = episode.artworkName
+        let accentHex = episode.accentHex
+        DispatchQueue.global(qos: .utility).async {
+            let art = self.highResSquareArtwork(named: logoName, accentHex: accentHex, isOff: false)
+            DispatchQueue.main.async {
+                completion(art)
+            }
+        }
+    }
+
     func nowPlayingArtwork(for station: RadioStation) -> MPMediaItemArtwork? {
         let logoName = station.isRadioOff ? nil : ((station.logoFilename as NSString?)?.deletingPathExtension ?? station.id)
         return highResSquareArtwork(named: logoName, accentHex: station.accentHex, isOff: station.isRadioOff)
@@ -77,15 +109,22 @@ final class CarPlayArtworkRenderer {
         highResSquareArtwork(named: episode.artworkName, accentHex: episode.accentHex, isOff: false)
     }
 
+    private func cachedSquareArtwork(named logoName: String?, accentHex: String, isOff: Bool) -> MPMediaItemArtwork? {
+        let size = CGSize(width: 512, height: 512)
+        let cacheKey = (isOff ? "off-\(accentHex)" : "\(logoName ?? "default")-\(accentHex)") as NSString
+        guard let cached = nowPlayingArtworkCache.object(forKey: cacheKey) else { return nil }
+        return MPMediaItemArtwork(boundsSize: size) { _ in cached }
+    }
+
     private func highResSquareArtwork(named logoName: String?, accentHex: String, isOff: Bool) -> MPMediaItemArtwork {
-        let size = CGSize(width: 1024, height: 1024)
+        let size = CGSize(width: 512, height: 512)
         let cacheKey = (isOff ? "off-\(accentHex)" : "\(logoName ?? "default")-\(accentHex)") as NSString
 
         let preRenderedImage: UIImage
         if let cached = nowPlayingArtworkCache.object(forKey: cacheKey) {
             preRenderedImage = cached
         } else {
-            let sourceImage = isOff ? nil : StationLogoLoader.fullResolutionImage(named: logoName)
+            let sourceImage = isOff ? nil : (StationLogoLoader.image(named: logoName) ?? StationLogoLoader.fullResolutionImage(named: logoName))
             let format = UIGraphicsImageRendererFormat()
             format.scale = 1.0
             format.opaque = true

@@ -153,4 +153,51 @@ class BroadcastTimelineEngineTest {
             assertTrue(ep.fallbackRemoteUrl?.startsWith("https://audio.gtamusic.fun/stations/") == true)
         }
     }
+
+    @Test
+    fun scannerSoundSynthesizesAudiblePcmAndContourHandlesWhiteCar() {
+        for (id in com.leonida.viceradio.scanner.ScannerSoundEngine.SoundID.entries) {
+            val pcm = com.leonida.viceradio.scanner.ScannerSoundEngine.synthesizeShortArray(id)
+            assertTrue("Expected non-empty PCM for $id", pcm.size > 1000)
+            var peak = 0
+            for (s in pcm) peak = maxOf(peak, kotlin.math.abs(s.toInt()))
+            assertTrue("Expected audible peak for $id, got $peak", peak > 3000)
+        }
+
+        // Build a synthetic minimal RIFF/WAVE payload and verify chunk parser extracts data cleanly
+        val payload = ByteArray(16) { it.toByte() }
+        val wav = java.io.ByteArrayOutputStream().apply {
+            write("RIFF".toByteArray(Charsets.US_ASCII))
+            write(byteArrayOf(36, 0, 0, 0))
+            write("WAVE".toByteArray(Charsets.US_ASCII))
+            write("fmt ".toByteArray(Charsets.US_ASCII))
+            write(byteArrayOf(16, 0, 0, 0, 1, 0, 1, 0, 0x44, 0xAC.toByte(), 0, 0, 0x88.toByte(), 0x58, 1, 0, 2, 0, 16, 0))
+            write("data".toByteArray(Charsets.US_ASCII))
+            write(byteArrayOf(16, 0, 0, 0))
+            write(payload)
+        }.toByteArray()
+        val parsed = com.leonida.viceradio.scanner.ScannerSoundEngine.parseWavDataChunk(wav)
+        assertNotNull(parsed)
+        assertEquals(16, parsed!!.size)
+
+        // Low-contrast bright white car over light-gray screen background must still produce solid center alpha
+        val w = 72
+        val h = 108
+        val pixels = IntArray(w * h) { idx ->
+            val x = idx % w
+            val y = idx / w
+            if (x in 16..56 && y in 36..72) 0xFFF5F6FA.toInt() else 0xFFD2D5DC.toInt()
+        }
+        val (maskPx, _) = com.leonida.viceradio.scanner.VehicleContourExtractor.computeContourAlphaGrid(pixels, w, h)
+        var coreOpaque = 0
+        var centralTotal = 0
+        for (y in (h * 0.28f).toInt()..(h * 0.72f).toInt()) {
+            for (x in (w * 0.16f).toInt()..(w * 0.84f).toInt()) {
+                centralTotal++
+                val alpha = (maskPx[y * w + x] ushr 24) and 0xFF
+                if (alpha >= 160) coreOpaque++
+            }
+        }
+        assertTrue("Expected >= 10% core opaque alpha, got $coreOpaque / $centralTotal", coreOpaque * 10 >= centralTotal)
+    }
 }

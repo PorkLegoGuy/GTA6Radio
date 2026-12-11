@@ -3,54 +3,73 @@ import ImageIO
 import SwiftUI
 import UIKit
 
+private struct BackdropPair {
+    let sharp: UIImage
+    let blurred: UIImage?
+}
+
 private enum BackdropImageStore {
     private static let ciContext = CIContext(options: [.useSoftwareRenderer: false])
     private static let sharpCache: NSCache<NSString, UIImage> = {
         let c = NSCache<NSString, UIImage>()
-        c.countLimit = 12
+        c.countLimit = 32
         return c
     }()
     private static let blurCache: NSCache<NSString, UIImage> = {
         let c = NSCache<NSString, UIImage>()
-        c.countLimit = 12
+        c.countLimit = 32
         return c
     }()
 
     static let portraitURLs: [URL] = urls(inSubdir: "Backdrops/Portrait")
     static let landscapeURLs: [URL] = urls(inSubdir: "Backdrops/Landscape")
 
-    static func pair(forIndex index: Int, isLandscape: Bool) -> (sharp: UIImage, blurred: UIImage?)? {
+    static func cachedPair(forIndex index: Int, isLandscape: Bool) -> BackdropPair? {
+        guard let url = url(forIndex: index, isLandscape: isLandscape) else { return nil }
+        let key = url.path as NSString
+        guard let sharp = sharpCache.object(forKey: key) else { return nil }
+        return BackdropPair(sharp: sharp, blurred: blurCache.object(forKey: key))
+    }
+
+    static func loadPairAsync(forIndex index: Int, isLandscape: Bool) async -> BackdropPair? {
+        if let hit = cachedPair(forIndex: index, isLandscape: isLandscape) {
+            return hit
+        }
+        guard let targetURL = url(forIndex: index, isLandscape: isLandscape) else { return nil }
+        let maxPx: CGFloat = isLandscape ? 1400 : 1180
+        return await Task.detached(priority: .utility) {
+            let key = targetURL.path as NSString
+            let sharp: UIImage?
+            if let hit = sharpCache.object(forKey: key) {
+                sharp = hit
+            } else if let loaded = downsample(at: targetURL, maxPixelSize: maxPx) ?? UIImage(contentsOfFile: targetURL.path) {
+                sharpCache.setObject(loaded, forKey: key)
+                sharp = loaded
+            } else {
+                sharp = nil
+            }
+            guard let sharp else { return nil }
+
+            let blurred: UIImage?
+            if let hit = blurCache.object(forKey: key) {
+                blurred = hit
+            } else if let tiny = downsample(at: targetURL, maxPixelSize: 256),
+                      let preblurred = preblur(tiny, radius: 12) {
+                blurCache.setObject(preblurred, forKey: key)
+                blurred = preblurred
+            } else {
+                blurred = nil
+            }
+            return BackdropPair(sharp: sharp, blurred: blurred)
+        }.value
+    }
+
+    private static func url(forIndex index: Int, isLandscape: Bool) -> URL? {
         let primary = isLandscape ? landscapeURLs : portraitURLs
         let fallback = isLandscape ? portraitURLs : landscapeURLs
-        let urls = primary.isEmpty ? fallback : primary
-        guard !urls.isEmpty else { return nil }
-
-        let url = urls[abs(index) % urls.count]
-        let key = url.path as NSString
-
-        let sharp: UIImage?
-        if let hit = sharpCache.object(forKey: key) {
-            sharp = hit
-        } else if let loaded = downsample(at: url, maxPixelSize: isLandscape ? 1600 : 1290) {
-            sharpCache.setObject(loaded, forKey: key)
-            sharp = loaded
-        } else {
-            sharp = UIImage(contentsOfFile: url.path)
-        }
-        guard let sharp else { return nil }
-
-        let blurred: UIImage?
-        if let hit = blurCache.object(forKey: key) {
-            blurred = hit
-        } else if let tiny = downsample(at: url, maxPixelSize: 320),
-                  let preblurred = preblur(tiny, radius: 14) {
-            blurCache.setObject(preblurred, forKey: key)
-            blurred = preblurred
-        } else {
-            blurred = nil
-        }
-
-        return (sharp, blurred)
+        let list = primary.isEmpty ? fallback : primary
+        guard !list.isEmpty else { return nil }
+        return list[abs(index) % list.count]
     }
 
     private static func urls(inSubdir subdir: String) -> [URL] {
@@ -95,11 +114,12 @@ struct SlowMoBackdropView: View {
     let switchTrigger: Int
 
     @State private var slideIndex: Int = 0
-    @State private var isTransitionBlurring: Bool = false
-    @State private var blurClearTask: Task<Void, Never>?
+    @State private var isLandscapeLayout: Bool = false
+    @State private var currentPair: BackdropPair?
+    @State private var slideLoadTask: Task<Void, Never>?
 
     private var shouldBlur: Bool {
-        isScrubbing || isBuffering || isTransitionBlurring || isMuted
+        isScrubbing || isBuffering || isMuted
     }
 
     var body: some View {
@@ -109,8 +129,7 @@ struct SlowMoBackdropView: View {
             ZStack {
                 LeonidaTheme.charcoalGlass
 
-                if showSlideshow,
-                   let images = BackdropImageStore.pair(forIndex: slideIndex, isLandscape: isLandscape) {
+                if showSlideshow, let images = currentPair {
                     Image(uiImage: images.sharp)
                         .resizable()
                         .scaledToFill()
@@ -118,18 +137,18 @@ struct SlowMoBackdropView: View {
                         .clipped()
                         .opacity(shouldBlur ? 0.25 : 0.72)
 
-                    if let blurred = images.blurred {
+                    if shouldBlur, let blurred = images.blurred {
                         Image(uiImage: blurred)
                             .resizable()
                             .scaledToFill()
                             .frame(width: proxy.size.width, height: proxy.size.height)
                             .scaleEffect(1.04)
                             .clipped()
-                            .opacity(shouldBlur ? 0.62 : 0.0)
+                            .opacity(0.62)
                     }
                 }
 
-                // Atmospheric station accent wash (heavier while switching, subtle while playing)
+                // Atmospheric station accent wash (heavier when paused/buffering, subtle while playing)
                 RadialGradient(
                     colors: [
                         Color(hex: accentHex).opacity(shouldBlur ? 0.34 : 0.16),
@@ -154,23 +173,62 @@ struct SlowMoBackdropView: View {
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
             .clipped()
-            .animation(.easeOut(duration: 0.32), value: shouldBlur)
-            .animation(.easeInOut(duration: 0.9), value: slideIndex)
+            .animation(.easeOut(duration: 0.24), value: shouldBlur)
+            .onAppear {
+                isLandscapeLayout = isLandscape
+                loadBackdropNow(index: slideIndex, isLandscape: isLandscape)
+            }
+            .onChange(of: isLandscape) { _, newValue in
+                isLandscapeLayout = newValue
+                loadBackdropNow(index: slideIndex, isLandscape: newValue)
+            }
         }
         .ignoresSafeArea()
         .onChange(of: switchTrigger) { _, _ in
-            slideIndex &+= 1
-            blurClearTask?.cancel()
-            isTransitionBlurring = true
-            blurClearTask = Task { @MainActor in
-                try? await Task.sleep(nanoseconds: 420_000_000)
-                guard !Task.isCancelled else { return }
-                isTransitionBlurring = false
-            }
+            guard showSlideshow else { return }
+            scheduleDebouncedSlideAdvance(delayNs: 450_000_000)
         }
         .onReceive(Timer.publish(every: 14, on: .main, in: .common).autoconnect()) { _ in
             guard showSlideshow else { return }
+            scheduleDebouncedSlideAdvance(delayNs: 0)
+        }
+        .onDisappear {
+            slideLoadTask?.cancel()
+        }
+    }
+
+    private func loadBackdropNow(index: Int, isLandscape: Bool) {
+        if let hit = BackdropImageStore.cachedPair(forIndex: index, isLandscape: isLandscape) {
+            currentPair = hit
+            return
+        }
+        slideLoadTask?.cancel()
+        slideLoadTask = Task { @MainActor in
+            if let loaded = await BackdropImageStore.loadPairAsync(forIndex: index, isLandscape: isLandscape),
+               !Task.isCancelled {
+                currentPair = loaded
+            }
+        }
+    }
+
+    private func scheduleDebouncedSlideAdvance(delayNs: UInt64) {
+        slideLoadTask?.cancel()
+        let landscape = isLandscapeLayout
+        slideLoadTask = Task { @MainActor in
+            if delayNs > 0 {
+                try? await Task.sleep(nanoseconds: delayNs)
+                guard !Task.isCancelled else { return }
+            }
             slideIndex &+= 1
+            let targetIndex = slideIndex
+            if let hit = BackdropImageStore.cachedPair(forIndex: targetIndex, isLandscape: landscape) {
+                currentPair = hit
+                return
+            }
+            if let loaded = await BackdropImageStore.loadPairAsync(forIndex: targetIndex, isLandscape: landscape),
+               !Task.isCancelled {
+                currentPair = loaded
+            }
         }
     }
 }

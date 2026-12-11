@@ -42,34 +42,26 @@ struct StaticGrainFlashOverlay: View {
     @State private var opacity: Double = 0
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 20.0, paused: opacity <= 0.01)) { context in
-            Canvas { ctx, size in
-                guard opacity > 0.01 else { return }
-                var seed = UInt64(context.date.timeIntervalSinceReferenceDate * 1000)
-                let step: CGFloat = 24
-                var y: CGFloat = 0
-                while y < size.height {
-                    var x: CGFloat = 0
-                    while x < size.width {
-                        seed = seed &* 6364136223846793005 &+ 1442695040888963407
-                        let v = Double((seed >> 32) & 0xFF) / 255.0
-                        if v > 0.68 {
-                            ctx.fill(
-                                Path(CGRect(x: x, y: y, width: step, height: step)),
-                                with: .color(.white.opacity((v - 0.6) * 0.30 * opacity))
-                            )
-                        }
-                        x += step
-                    }
-                    y += step
-                }
+        ZStack {
+            if opacity > 0.005 {
+                LinearGradient(
+                    colors: [
+                        Color.white.opacity(0.18 * opacity),
+                        Color.clear,
+                        Color.white.opacity(0.12 * opacity),
+                        Color.clear,
+                        Color.white.opacity(0.16 * opacity)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
             }
         }
         .ignoresSafeArea()
         .allowsHitTesting(false)
         .onChange(of: triggerCount) { _, _ in
-            opacity = 0.9
-            withAnimation(.easeOut(duration: 0.22)) {
+            opacity = 0.85
+            withAnimation(.easeOut(duration: 0.18)) {
                 opacity = 0.0
             }
         }

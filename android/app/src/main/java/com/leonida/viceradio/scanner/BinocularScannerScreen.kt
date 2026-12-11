@@ -218,6 +218,7 @@ fun BinocularScannerScreen(
     }
 
     LaunchedEffect(Unit) {
+        soundEngine.preload()
         if (!hasCameraPerm) {
             permLauncher.launch(Manifest.permission.CAMERA)
         }
@@ -271,34 +272,35 @@ fun BinocularScannerScreen(
         errorBanner = null
         isPressingScan = true
         phase = ScanPhase.ACQUIRED
-        scanProgress = 0.04f
+        scanProgress = 0.06f
         soundEngine.playTargetAcquire(sfxEnabled)
         soundEngine.startScanningLoop(sfxEnabled)
 
         preflightFrame = null
         preflightContour = null
         val snap = previewViewRef?.bitmap ?: studioFallbackBitmap
+        preflightFrame = snap
         preflightJob?.cancel()
         preflightJob = scope.launch {
-            delay(100L)
-            val liveSnap = previewViewRef?.bitmap ?: snap
-            preflightFrame = liveSnap
-            preflightContour = withContext(Dispatchers.Default) {
-                VehicleContourExtractor.extractContour(liveSnap)
+            val extracted = withContext(Dispatchers.Default) {
+                VehicleContourExtractor.extractContour(snap)
+            }
+            if (isPressingScan || phase == ScanPhase.ACQUIRED || phase == ScanPhase.IDENTIFYING) {
+                preflightContour = extracted
             }
         }
 
         holdJob?.cancel()
         holdJob = scope.launch {
-            val steps = 15
+            val steps = 30
             for (step in 1..steps) {
                 delay(30L)
                 if (!isPressingScan || phase != ScanPhase.ACQUIRED) return@launch
-                scanProgress = min(0.84f, 0.04f + (step.toFloat() / steps) * 0.80f)
+                scanProgress = min(0.84f, 0.06f + (step.toFloat() / steps) * 0.78f)
             }
             if (!isPressingScan || phase != ScanPhase.ACQUIRED) return@launch
 
-            val frame = preflightFrame ?: previewViewRef?.bitmap ?: studioFallbackBitmap
+            val frame = preflightFrame ?: snap
             val contour = preflightContour
             isPressingScan = false
             launchIdentification(
@@ -382,14 +384,13 @@ fun BinocularScannerScreen(
         val animatedProgress by animateFloatAsState(
             targetValue = when (phase) {
                 ScanPhase.AIMING -> 0f
-                ScanPhase.ACQUIRED -> scanProgress
-                ScanPhase.IDENTIFYING -> 0.88f
+                ScanPhase.ACQUIRED, ScanPhase.IDENTIFYING -> scanProgress
                 ScanPhase.COMPLETED -> 1.0f
             },
-            animationSpec = tween(durationMillis = 120),
+            animationSpec = tween(durationMillis = 75),
             label = "scanFill"
         )
-        if (displayMask != null && animatedProgress > 0.01f) {
+        if (displayMask != null && (phase == ScanPhase.COMPLETED || animatedProgress > 0.01f)) {
             VehicleGlassSilhouetteOverlay(
                 maskBitmap = displayMask,
                 imageWidth = displayImgW,
@@ -397,7 +398,7 @@ fun BinocularScannerScreen(
                 normalizedBox = displayBox,
                 viewportWidthPx = vpWidthPx,
                 viewportHeightPx = vpHeightPx,
-                fillFraction = animatedProgress,
+                fillFraction = if (phase == ScanPhase.COMPLETED) 1.0f else animatedProgress,
                 isScanning = (phase == ScanPhase.ACQUIRED || phase == ScanPhase.IDENTIFYING),
                 lockFlash = lockFlash
             )
@@ -577,14 +578,26 @@ private fun launchIdentification(
     onIdentifyJob: (Job) -> Unit
 ) {
     onPhase(ScanPhase.IDENTIFYING)
-    onProgress(0.88f)
+    var currentProgress = if (precomputedContour != null) 0.84f else 0.08f
+    onProgress(currentProgress)
     onFrozen(frame, precomputedContour?.maskBitmap, precomputedContour?.normalizedBox)
+    if (!soundEngine.isLoopPlaying()) {
+        soundEngine.startScanningLoop(sfxEnabled)
+    }
 
     val job = scope.launch {
         val contour = precomputedContour ?: withContext(Dispatchers.Default) {
             VehicleContourExtractor.extractContour(frame)
         }
         onFrozen(frame, contour.maskBitmap, contour.normalizedBox)
+
+        val creepJob = launch {
+            while (currentProgress < 0.94f) {
+                delay(40L)
+                currentProgress = min(0.94f, currentProgress + 0.025f)
+                onProgress(currentProgress)
+            }
+        }
 
         val outcome = VehicleIdentifierService.identifyVehicle(
             jpegBytes = contour.uploadJpegBytes,
@@ -593,11 +606,11 @@ private fun launchIdentification(
             isChinese = isChinese,
             currency = currency
         )
-        soundEngine.stopScanningLoop()
+        creepJob.cancel()
 
         when (outcome) {
             is VehicleIdentificationOutcome.Identified -> {
-                val saved = withContext(Dispatchers.IO) {
+                val savedDeferred = withContext(Dispatchers.IO) {
                     historyStore.saveResult(
                         result = outcome.result,
                         fullFrameBitmap = frame,
@@ -605,12 +618,19 @@ private fun launchIdentification(
                         normalizedBox = contour.normalizedBox
                     )
                 }
+                // Guarantee the radial vehicle fill reaches 100% cleanly before card reveal
+                val finishSteps = 8
+                val startFill = currentProgress.coerceIn(0.35f, 0.96f)
+                for (s in 1..finishSteps) {
+                    onProgress(startFill + (1.0f - startFill) * (s.toFloat() / finishSteps.toFloat()))
+                    delay(30L)
+                }
                 soundEngine.playLockConfirm(sfxEnabled)
-                onResult(saved)
+                onResult(savedDeferred)
                 onPhase(ScanPhase.COMPLETED)
                 onProgress(1.0f)
                 onLockFlash(1.0f)
-                delay(400L)
+                delay(420L)
                 onLockFlash(0f)
             }
             is VehicleIdentificationOutcome.NotAVehicle -> {
@@ -741,14 +761,16 @@ private fun VehicleGlassSilhouetteOverlay(
         val dstOffset = androidx.compose.ui.unit.IntOffset(originX.toInt(), originY.toInt())
         val dstSize = androidx.compose.ui.unit.IntSize(drawnW.toInt().coerceAtLeast(1), drawnH.toInt().coerceAtLeast(1))
 
-        // Draw Layer 2 translucent wash masked by alpha mask & radial bloom
+        // 1. Alpha mask silhouette aligned with ContentScale.Crop
         drawImage(image = maskImg, dstOffset = dstOffset, dstSize = dstSize)
-        if (clamped < 0.99f && isScanning) {
-            val r = max(1f, clamped * maxRadius)
+
+        // 2. Radial bloom reveal outward from the reticle during scanning
+        val r = max(12f, clamped * maxRadius)
+        if (clamped < 0.995f && isScanning) {
             drawRect(
                 brush = Brush.radialGradient(
                     0.0f to Color.White,
-                    0.75f to Color.White,
+                    0.68f to Color.White,
                     1.0f to Color.Transparent,
                     center = Offset(reticleX, reticleY),
                     radius = r
@@ -756,15 +778,28 @@ private fun VehicleGlassSilhouetteOverlay(
                 blendMode = BlendMode.DstIn
             )
         }
+
+        // 3. Translucent chromatic cyan -> blue -> violet body wash inside the clipped mask
         drawRect(
             brush = grad,
-            alpha = if (isScanning) 0.38f else 0.34f,
+            alpha = if (isScanning) 0.56f else 0.48f,
             blendMode = BlendMode.SrcIn
         )
+
+        // 4. Crisp scanning wavefront ring & lock-in holographic sheen strictly inside the mask (SrcAtop)
+        if (isScanning && clamped < 0.995f) {
+            drawCircle(
+                color = Color(0xCC9AF4FF),
+                radius = r * 0.92f,
+                center = Offset(reticleX, reticleY),
+                style = Stroke(width = 4.dp.toPx()),
+                blendMode = BlendMode.SrcAtop
+            )
+        }
         drawRect(
             brush = grad,
-            alpha = (if (isScanning) 0.14f else 0.06f) + lockFlash * 0.16f,
-            blendMode = BlendMode.Screen
+            alpha = (if (isScanning) 0.16f else 0.08f) + lockFlash * 0.28f,
+            blendMode = BlendMode.SrcAtop
         )
     }
 }

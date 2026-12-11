@@ -144,6 +144,7 @@ final class RadioAudioController: ObservableObject {
     private var currentClipStartedAt: Date = Date()
     private var consecutivePrimaryFailures: Int = 0
     private var sleepFadeTriggered: Bool = false
+    private var isAudioSessionActive: Bool = false
 
     private init() {
         let defaults = UserDefaults.standard
@@ -525,20 +526,25 @@ final class RadioAudioController: ObservableObject {
 
     // MARK: - Audio Session & Remote Commands
 
-    private func activateAudioSessionForPlayback() {
+    private func activateAudioSessionForPlayback(force: Bool = false) {
+        if isAudioSessionActive && !force {
+            return
+        }
         let session = AVAudioSession.sharedInstance()
         do {
             try session.setCategory(.playback, mode: .default, policy: .longFormAudio, options: [])
             try session.setActive(true)
+            isAudioSessionActive = true
         } catch {
             try? session.setCategory(.playback, mode: .default, options: [])
             try? session.setActive(true)
+            isAudioSessionActive = true
         }
         UIApplication.shared.beginReceivingRemoteControlEvents()
     }
 
     private func configureAudioSession() {
-        activateAudioSessionForPlayback()
+        activateAudioSessionForPlayback(force: true)
 
         NotificationCenter.default.addObserver(
             forName: AVAudioSession.interruptionNotification,
@@ -550,6 +556,7 @@ final class RadioAudioController: ObservableObject {
                   let typeRaw = info[AVAudioSessionInterruptionTypeKey] as? UInt,
                   let type = AVAudioSession.InterruptionType(rawValue: typeRaw) else { return }
             if type == .began {
+                self.isAudioSessionActive = false
                 self.cancelVolumeRamps()
                 self.player.pause()
                 self.djOverlayPlayer.pause()
@@ -557,7 +564,7 @@ final class RadioAudioController: ObservableObject {
                 self.demoSynth.stop()
             } else if type == .ended {
                 if self.isPlaying && !self.currentStation.isRadioOff {
-                    self.activateAudioSessionForPlayback()
+                    self.activateAudioSessionForPlayback(force: true)
                     if self.player.currentItem != nil {
                         self.player.play()
                     }
@@ -1521,7 +1528,7 @@ final class RadioAudioController: ObservableObject {
 
     func refreshNowPlayingOnBackground() {
         guard isPlaying else { return }
-        activateAudioSessionForPlayback()
+        activateAudioSessionForPlayback(force: true)
         updateNowPlayingInfo()
     }
 
@@ -1548,20 +1555,46 @@ final class RadioAudioController: ObservableObject {
             info[MPMediaItemPropertyPlaybackDuration] = resolvedDuration
             info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = episodeElapsed
             info[MPNowPlayingInfoPropertyIsLiveStream] = false
-            if let artwork = CarPlayArtworkRenderer.shared.nowPlayingArtwork(forEpisode: ep) {
+            if let artwork = CarPlayArtworkRenderer.shared.cachedNowPlayingArtwork(forEpisode: ep) {
                 info[MPMediaItemPropertyArtwork] = artwork
+                center.nowPlayingInfo = info
+            } else {
+                center.nowPlayingInfo = info
+                let expectedID = ep.id
+                CarPlayArtworkRenderer.shared.prepareNowPlayingArtworkAsync(forEpisode: ep) { [weak self] _ in
+                    Task { @MainActor [weak self] in
+                        guard let self,
+                              self.activeTier == .onDemand,
+                              self.currentEpisode?.id == expectedID,
+                              CarPlayArtworkRenderer.shared.cachedNowPlayingArtwork(forEpisode: ep) != nil else { return }
+                        self.updateNowPlayingInfo()
+                    }
+                }
             }
         } else {
+            let station = currentStation
             info[MPMediaItemPropertyTitle] = currentTrackTitle
             info[MPMediaItemPropertyArtist] = isRadioMuted
                 ? "Leonida Radio"
-                : "\(currentStation.name) (\(currentStation.frequency)) • \(currentArtist)"
-            info[MPMediaItemPropertyAlbumTitle] = isRadioMuted ? "Vice Radio" : currentStation.name
+                : "\(station.name) (\(station.frequency)) • \(currentArtist)"
+            info[MPMediaItemPropertyAlbumTitle] = isRadioMuted ? "Vice Radio" : station.name
             info[MPNowPlayingInfoPropertyIsLiveStream] = true
-            if let artwork = CarPlayArtworkRenderer.shared.nowPlayingArtwork(for: currentStation) {
+            if let artwork = CarPlayArtworkRenderer.shared.cachedNowPlayingArtwork(for: station) {
                 info[MPMediaItemPropertyArtwork] = artwork
+                center.nowPlayingInfo = info
+            } else {
+                center.nowPlayingInfo = info
+                let expectedID = station.id
+                CarPlayArtworkRenderer.shared.prepareNowPlayingArtworkAsync(for: station) { [weak self] _ in
+                    Task { @MainActor [weak self] in
+                        guard let self,
+                              self.activeTier == .liveRadio,
+                              self.currentStation.id == expectedID,
+                              CarPlayArtworkRenderer.shared.cachedNowPlayingArtwork(for: station) != nil else { return }
+                        self.updateNowPlayingInfo()
+                    }
+                }
             }
         }
-        center.nowPlayingInfo = info
     }
 }
