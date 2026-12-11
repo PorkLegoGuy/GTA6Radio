@@ -26,12 +26,17 @@
   <img src="docs/screenshots/windows-gta5-wheel.jpg" alt="Windows GTA V 悬浮圆形轮盘" width="48%" />
 </p>
 
-### iOS、Android 与 WAiNK 望尻相机
+### iOS 与 WAiNK 望尻相机
 <p align="center">
-  <img src="docs/screenshots/ios-carousel.jpg" alt="iOS GTA VI 横向电台条" width="23%" />
-  <img src="docs/screenshots/ios-wheel.jpg" alt="iOS 圆形轮盘" width="23%" />
-  <img src="docs/screenshots/android-carousel.jpg" alt="Android 客户端界面" width="23%" />
-  <img src="docs/screenshots/waink-scanner.jpg" alt="WAiNK 望尻相机车辆识别" width="23%" />
+  <img src="docs/screenshots/ios-carousel.jpg" alt="iOS GTA VI 横向电台条" width="28%" />
+  <img src="docs/screenshots/ios-wheel.jpg" alt="iOS 圆形轮盘" width="28%" />
+  <img src="docs/screenshots/waink-scanner.jpg" alt="WAiNK 望尻相机车辆识别" width="28%" />
+</p>
+
+### Android 客户端
+<p align="center">
+  <img src="docs/screenshots/android-carousel.jpg" alt="Android GTA VI 横向电台条" width="28%" />
+  <img src="docs/screenshots/android-wheel.jpg" alt="Android 圆形轮盘" width="28%" />
 </p>
 
 ### CarPlay 实车演示

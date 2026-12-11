@@ -26,12 +26,17 @@ Prebuilt packages are available on the [Releases](https://github.com/PorkLegoGuy
   <img src="docs/screenshots/windows-gta5-wheel.jpg" alt="Windows GTA V Floating Wheel" width="48%" />
 </p>
 
-### iOS, Android & WAiNK Vehicle Scanner
+### iOS & WAiNK Vehicle Scanner
 <p align="center">
-  <img src="docs/screenshots/ios-carousel.jpg" alt="iOS GTA VI Carousel" width="23%" />
-  <img src="docs/screenshots/ios-wheel.jpg" alt="iOS Classic Wheel" width="23%" />
-  <img src="docs/screenshots/android-carousel.jpg" alt="Android Client" width="23%" />
-  <img src="docs/screenshots/waink-scanner.jpg" alt="WAiNK Vehicle Scanner" width="23%" />
+  <img src="docs/screenshots/ios-carousel.jpg" alt="iOS GTA VI Carousel" width="28%" />
+  <img src="docs/screenshots/ios-wheel.jpg" alt="iOS Classic Wheel" width="28%" />
+  <img src="docs/screenshots/waink-scanner.jpg" alt="WAiNK Vehicle Scanner" width="28%" />
+</p>
+
+### Android Client
+<p align="center">
+  <img src="docs/screenshots/android-carousel.jpg" alt="Android GTA VI Carousel" width="28%" />
+  <img src="docs/screenshots/android-wheel.jpg" alt="Android Classic Wheel" width="28%" />
 </p>
 
 ### CarPlay Demo
