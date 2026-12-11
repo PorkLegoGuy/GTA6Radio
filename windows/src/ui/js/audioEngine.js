@@ -238,11 +238,12 @@ export class RadioAudioController {
     this.audioCtx = null;
     this.masterGain = null;
     this.compressor = null;
-    this.analyser = null;
-    this.freqData = null;
     this.staticEngine = null;
     this.demoSynth = null;
     this.deckAudioNodes = new WeakMap();
+    this._timer1s = null;
+    this._timerMix250ms = null;
+    this._suspendCtxTimer = null;
 
     this.activeSegment = null;
     this.activeScheduleIndex = null;
@@ -258,9 +259,37 @@ export class RadioAudioController {
     this._bindDeckEvents(this.deckA);
     this._bindDeckEvents(this.deckB);
     this._setupMediaSession();
+  }
 
-    setInterval(() => this._tick1s(), 1000);
-    setInterval(() => this._tickMix250ms(), 250);
+  _syncTimers() {
+    const need1s = this.isPlaying || this.sleepTimerRemainingSeconds != null;
+    if (need1s && !this._timer1s) {
+      this._timer1s = setInterval(() => this._tick1s(), 1000);
+    } else if (!need1s && this._timer1s) {
+      clearInterval(this._timer1s);
+      this._timer1s = null;
+    }
+
+    const needMix = this.isPlaying
+      && this.activeTier === "liveRadio"
+      && Boolean(this.config.djVoiceOverMixEnabled)
+      && Boolean(this.activeSegment)
+      && !this.activeSegment.isContinuousRecording;
+    if (needMix && !this._timerMix250ms) {
+      this._timerMix250ms = setInterval(() => this._tickMix250ms(), 250);
+    } else if (!needMix && this._timerMix250ms) {
+      clearInterval(this._timerMix250ms);
+      this._timerMix250ms = null;
+    }
+  }
+
+  _scheduleAudioCtxSuspend() {
+    clearTimeout(this._suspendCtxTimer);
+    this._suspendCtxTimer = setTimeout(() => {
+      if (!this.isPlaying && this.audioCtx && this.audioCtx.state === "running") {
+        this.audioCtx.suspend().catch(() => { });
+      }
+    }, 300);
   }
 
   _createAudioEl() {
@@ -271,6 +300,7 @@ export class RadioAudioController {
   }
 
   _ensureAudioGraph() {
+    clearTimeout(this._suspendCtxTimer);
     if (!this.audioCtx) {
       const Ctx = window.AudioContext || window.webkitAudioContext;
       this.audioCtx = new Ctx();
@@ -284,14 +314,8 @@ export class RadioAudioController {
       this.compressor.attack.value = 0.008;
       this.compressor.release.value = 0.18;
 
-      this.analyser = this.audioCtx.createAnalyser();
-      this.analyser.fftSize = 64;
-      this.analyser.smoothingTimeConstant = 0.78;
-      this.freqData = new Uint8Array(this.analyser.frequencyBinCount);
-
       this.masterGain.connect(this.compressor);
-      this.compressor.connect(this.analyser);
-      this.analyser.connect(this.audioCtx.destination);
+      this.compressor.connect(this.audioCtx.destination);
 
       this.staticEngine = new StaticNoiseEngine(this.audioCtx, this.masterGain);
       this.demoSynth = new ProceduralDemoSynthEngine(this.audioCtx, this.masterGain);
@@ -604,6 +628,7 @@ export class RadioAudioController {
     if (!this.config.staticSFXEnabled) return;
     this._ensureAudioGraph();
     this.staticEngine?.triggerDetentClick();
+    if (!this.isPlaying) this._scheduleAudioCtxSuspend();
   }
 
   togglePlayPause() {
@@ -627,6 +652,8 @@ export class RadioAudioController {
     this.currentSegmentKind = "off";
     this.currentTrackTitle = this.config.language === "zh" ? "电台已关闭" : "Radio Off";
     this.currentArtist = this.config.language === "zh" ? "桌面广播已静音" : "Desktop Audio Muted";
+    this._syncTimers();
+    this._scheduleAudioCtxSuspend();
     this._updateMediaSession();
     this._emit();
   }
@@ -688,6 +715,7 @@ export class RadioAudioController {
       this.demoSynth?.start(this.currentStation.synthGenre);
     }
 
+    this._syncTimers();
     this._updateMediaSession();
     this._emit();
   }
@@ -1058,6 +1086,7 @@ export class RadioAudioController {
       this.currentSourceStatus = "demo";
       this.demoSynth?.start(ep.synthGenre || "talkAmbient");
     }
+    this._syncTimers();
     this._updateMediaSession();
     this._emit();
   }
@@ -1094,6 +1123,7 @@ export class RadioAudioController {
       this.sleepFadeTriggered = false;
       this.sleepTimerRemainingSeconds = minutes * 60;
     }
+    this._syncTimers();
     this._emit();
   }
 

@@ -23,6 +23,12 @@ class ViceRadioHud {
 
     this.hudTier = "liveRadio"; // favorites | liveRadio | onDemand
     this.hudVisible = false;
+    this.disclaimerVisible = false;
+    this._dirtyWhileHidden = false;
+    this._lastActivityPing = 0;
+    this._dialRect = null;
+    this._wheelRafPending = false;
+    this._lastWheelEvt = null;
     this.hoveredWheelIdx = null;
     this.lastFlashCount = 0;
     this.volToastTimer = null;
@@ -106,16 +112,53 @@ class ViceRadioHud {
     }
 
     this._bindInteractions();
-    this.render();
+    if (!this.config.disclaimerAccepted) {
+      this._showDisclaimerModal();
+    }
+    this.render(true);
     postHost({ type: "ui-ready" });
 
-    if (this.config.autoPlayOnLaunch) {
+    if (this.config.disclaimerAccepted) {
+      this._triggerAutoPlayIfEnabled();
+    }
+  }
+
+  _triggerAutoPlayIfEnabled() {
+    if (this.config && this.config.autoPlayOnLaunch) {
       setTimeout(() => {
         if (!this.controller.isPlaying) {
           this.controller.tuneToStation(this.controller.currentStation, false);
         }
-      }, 420);
+      }, 360);
     }
+  }
+
+  _showDisclaimerModal() {
+    this.disclaimerVisible = true;
+    const zh = this.zh;
+    $("disclaimerTitle").textContent = zh ? "非官方粉丝项目" : "Unofficial fan project";
+    $("disclaimerBody").textContent = zh
+      ? "本客户端为免费、非商业开源粉丝项目，与 Rockstar Games 或 Take-Two Interactive 无任何官方关联或背书。Grand Theft Auto 及所有相关名称、徽标与美术作品均归其各自权利人所有。所有音乐、电台录音与美术素材均归其版权方所有，仅用于非商业粉丝交流目的，部分电台台标为粉丝自制。如有版权方提出下架要求，我们将第一时间配合移除。"
+      : "This client is a free, non-commercial open-source fan project and is not affiliated with or endorsed by Rockstar Games or Take-Two Interactive. Grand Theft Auto and all related names, logos and artwork are trademarks of their owners. All music, station recordings and artwork belong to their respective rights holders and are used here for non-commercial fan purposes. Some station logos are fan-made. Any takedown request from rights holders will be complied with promptly.";
+    $("btnAcceptDisclaimer").textContent = zh ? "我知道了" : "Got it";
+
+    $("app").classList.add("is-disclaimer");
+    $("disclaimerOverlay").classList.remove("hidden");
+    setTimeout(() => {
+      try { $("btnAcceptDisclaimer").focus(); } catch { }
+    }, 30);
+  }
+
+  _acceptDisclaimer() {
+    if (!this.disclaimerVisible) return;
+    this.disclaimerVisible = false;
+    this.config.disclaimerAccepted = true;
+    $("disclaimerOverlay").classList.add("hidden");
+    $("app").classList.remove("is-disclaimer");
+    postHost({ type: "accept-disclaimer" });
+    this.render(true);
+    setTimeout(() => this._centerCarousel(), 30);
+    this._triggerAutoPlayIfEnabled();
   }
 
   async saveConfigPatch(patch) {
@@ -145,14 +188,21 @@ class ViceRadioHud {
 
   _handleHostMessage(msg) {
     if (!msg || !msg.type) return;
-    if (msg.type === "hud-visibility") {
+    if (msg.type === "show-disclaimer") {
+      this._showDisclaimerModal();
+    } else if (msg.type === "hud-visibility") {
       this.hudVisible = Boolean(msg.visible);
       $("app").classList.toggle("is-hidden", !this.hudVisible);
       if (this.hudVisible) {
         this.hoveredWheelIdx = null;
-        this.render();
+        this._dialRect = null;
+        if (this._dirtyWhileHidden || true) {
+          this._dirtyWhileHidden = false;
+          this.render(true);
+        }
         setTimeout(() => this._centerCarousel(), 30);
       } else {
+        this._dialRect = null;
         postHost({ type: "pointer-on-hud", active: false });
       }
     } else if (msg.type === "commit-on-release") {
@@ -174,6 +224,7 @@ class ViceRadioHud {
       this.config = msg.config;
       this.controller.config = msg.config;
       this.controller._applyAgcSetting();
+      this.controller._syncTimers();
       this.controller.setVolume(msg.config.volume);
 
       if (prevR2 !== msg.config.useGTAMusicFunSource || prevCustom !== msg.config.useCustomRemoteSource || prevUrl !== msg.config.remoteManifestOrBaseURL) {
@@ -214,10 +265,19 @@ class ViceRadioHud {
   }
 
   _bindInteractions() {
-    const ping = () => postHost({ type: "user-activity" });
+    // Throttled user-activity ping (max ~3/sec instead of 1000Hz raw mousemove IPC!)
+    const ping = () => {
+      const now = performance.now();
+      if (now - this._lastActivityPing < 350) return;
+      this._lastActivityPing = now;
+      postHost({ type: "user-activity" });
+    };
     document.addEventListener("mousemove", ping, { passive: true });
     document.addEventListener("wheel", ping, { passive: true });
     document.addEventListener("mousedown", ping, { passive: true });
+    window.addEventListener("resize", () => { this._dialRect = null; }, { passive: true });
+
+    $("btnAcceptDisclaimer").onclick = () => this._acceptDisclaimer();
 
     // Smart auto-hide: NEVER hide while mouse is over the GTA VI bar or GTA V wheel dial!
     const bindHoverKeepAlive = (el) => {
@@ -228,11 +288,21 @@ class ViceRadioHud {
     bindHoverKeepAlive($("gta6Hud"));
     bindHoverKeepAlive($("wheelDial"));
 
-    // Click empty blurred backdrop to dismiss HUD smoothly
-    $("dismissBackdrop").addEventListener("mousedown", () => postHost({ type: "hide-hud" }));
+    // Click empty blurred backdrop to dismiss HUD smoothly (blocked during first-launch disclaimer)
+    $("dismissBackdrop").addEventListener("mousedown", () => {
+      if (this.disclaimerVisible) return;
+      postHost({ type: "hide-hud" });
+    });
 
     // Keyboard controls while HUD is visible (supports Arrow keys + custom user switch keys!)
     document.addEventListener("keydown", (e) => {
+      if (this.disclaimerVisible) {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          this._acceptDisclaimer();
+        }
+        return;
+      }
       if (!this.hudVisible) return;
       ping();
       const prevKey = (this.config.hudPrevKey || "ArrowLeft").toLowerCase();
@@ -319,7 +389,7 @@ class ViceRadioHud {
     // Mouse wheel anywhere on HUD switches stations (Ctrl+Wheel adjusts volume!)
     let wheelStamp = 0;
     document.addEventListener("wheel", (e) => {
-      if (!this.hudVisible) return;
+      if (!this.hudVisible || this.disclaimerVisible) return;
       e.preventDefault();
       if (e.ctrlKey) {
         this._nudgeVolume(e.deltaY < 0 ? 0.05 : -0.05);
@@ -331,15 +401,18 @@ class ViceRadioHud {
       this.stepActive(e.deltaY > 0 || e.deltaX > 0 ? 1 : -1);
     }, { passive: false });
 
-    // GTA V Wheel: Authentic radial mouse angle selection across the entire wheel!
+    // GTA V Wheel: Authentic radial mouse angle selection across the entire wheel (rAF-coalesced, cached rect)
     const dial = $("wheelDial");
-    dial.addEventListener("mousemove", (e) => {
-      if (this.config.displayMode !== "gta5" || !this.hudVisible) return;
-      const rect = dial.getBoundingClientRect();
+    const processWheelPointer = () => {
+      this._wheelRafPending = false;
+      const ev = this._lastWheelEvt;
+      if (!ev || this.config.displayMode !== "gta5" || !this.hudVisible || this.disclaimerVisible) return;
+      const rect = this._dialRect || (this._dialRect = dial.getBoundingClientRect());
+      if (!rect || rect.width <= 0) return;
       const cx = rect.left + rect.width / 2;
       const cy = rect.top + rect.height / 2;
-      const dx = e.clientX - cx;
-      const dy = e.clientY - cy;
+      const dx = ev.clientX - cx;
+      const dy = ev.clientY - cy;
       const dist = Math.hypot(dx, dy);
       const minRadius = rect.width * 0.22;
       if (dist < minRadius) {
@@ -358,7 +431,15 @@ class ViceRadioHud {
         this.controller.triggerDetentClick();
         this._renderWheelFocusOnly();
       }
-    });
+    };
+    dial.addEventListener("mousemove", (e) => {
+      if (this.config.displayMode !== "gta5" || !this.hudVisible || this.disclaimerVisible) return;
+      this._lastWheelEvt = { clientX: e.clientX, clientY: e.clientY };
+      if (!this._wheelRafPending) {
+        this._wheelRafPending = true;
+        requestAnimationFrame(processWheelPointer);
+      }
+    }, { passive: true });
 
     dial.addEventListener("mouseleave", () => {
       if (this.hoveredWheelIdx !== null) {
@@ -487,8 +568,13 @@ class ViceRadioHud {
     }
   }
 
-  render() {
+  render(force = false) {
     if (!this.controller || !this.config) return;
+    // Ultra-low-power: skip ALL DOM mutations & layout reads when HUD is hidden in tray!
+    if (!force && !this.hudVisible && !this.disclaimerVisible) {
+      this._dirtyWhileHidden = true;
+      return;
+    }
     const isMuted = !this.controller.isPlaying;
     const isGta5 = this.config.displayMode === "gta5";
 
@@ -546,7 +632,7 @@ class ViceRadioHud {
         btn.className = "g6-tile";
         btn.dataset.id = item.id;
         btn.title = item.name;
-        btn.innerHTML = `<img src="${item.logoUrl}" alt="${item.name}" />`;
+        btn.innerHTML = `<img src="${item.logoUrl}" alt="${item.name}" decoding="async" />`;
         btn.onclick = () => this._activateStripItem(item);
         btn.onmouseenter = () => {
           if (item.id !== activeId) this.controller.triggerDetentClick();
@@ -631,7 +717,7 @@ class ViceRadioHud {
         btn.dataset.idx = String(idx);
         btn.style.left = `${xPct.toFixed(2)}%`;
         btn.style.top = `${yPct.toFixed(2)}%`;
-        btn.innerHTML = `<img src="${slot.logoUrl}" alt="${slot.displayName}" />`;
+        btn.innerHTML = `<img src="${slot.logoUrl}" alt="${slot.displayName}" decoding="async" />`;
         btn.title = slot.displayName;
         container.appendChild(btn);
       });

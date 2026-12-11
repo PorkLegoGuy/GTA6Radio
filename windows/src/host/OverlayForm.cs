@@ -18,6 +18,15 @@ namespace ViceRadioWin
         private const int HK_PLAY_PAUSE = 9004;
         private const int HK_SWITCH_STYLE = 9005;
 
+        private const string WebView2BrowserArgs =
+            "--autoplay-policy=no-user-gesture-required " +
+            "--disable-background-networking " +
+            "--disable-sync " +
+            "--disable-translate " +
+            "--disable-extensions " +
+            "--no-first-run " +
+            "--disable-features=msWebOOUI,msPdfOOUI,Translate,OptimizationHints,MediaRouter";
+
         private readonly string appDir;
         private readonly bool startMinimized;
         private readonly OggPackScanner scanner;
@@ -41,9 +50,11 @@ namespace ViceRadioWin
 
         private bool webReady = false;
         private bool hudVisible = false;
+        private bool disclaimerPending = false;
         private bool pointerOnControls = false;
         private bool isQuitting = false;
         private bool isPlaying = false;
+        private int cachedMinScreenTop = 0;
         private DateTime? topEdgeEnteredAt = null;
         private DateTime lastInteractionAt = DateTime.UtcNow;
         private Screen activeScreen = null;
@@ -87,6 +98,7 @@ namespace ViceRadioWin
                     {
                         RegisterAllHotkeys();
                         SyncTrayMenuLabels();
+                        UpdateWatcherCadence();
                         if (hudVisible)
                         {
                             NativeShell.ApplyFullscreenBlurBehind(this.Handle, true, config.backdropDim);
@@ -102,6 +114,21 @@ namespace ViceRadioWin
             InitializeWindow();
             InitializeTray();
             InitializeTimers();
+            RefreshCachedScreenTop();
+        }
+
+        private void RefreshCachedScreenTop()
+        {
+            try
+            {
+                int minTop = int.MaxValue;
+                foreach (Screen s in Screen.AllScreens)
+                {
+                    if (s.Bounds.Top < minTop) minTop = s.Bounds.Top;
+                }
+                cachedMinScreenTop = (minTop == int.MaxValue) ? 0 : minTop;
+            }
+            catch { cachedMinScreenTop = 0; }
         }
 
         protected override CreateParams CreateParams
@@ -144,13 +171,25 @@ namespace ViceRadioWin
             NativeShell.ApplyFullscreenBlurBehind(this.Handle, true, config.backdropDim);
             RegisterAllHotkeys();
 
+            if (startMinimized && config.disclaimerAccepted)
+            {
+                NativeShell.ShowWindow(this.Handle, NativeShell.SW_HIDE);
+            }
+
             try
             {
+                string loaderDir = NativeShell.ResolveWebView2LoaderDir(appDir);
+                if (!string.IsNullOrEmpty(loaderDir))
+                {
+                    CoreWebView2Environment.SetLoaderDllFolderPath(loaderDir);
+                }
+
                 string userData = Path.Combine(ConfigStore.DataDir, "WebView2Data");
-                var opts = new CoreWebView2EnvironmentOptions("--autoplay-policy=no-user-gesture-required");
+                var opts = new CoreWebView2EnvironmentOptions(WebView2BrowserArgs);
                 sharedWebViewEnv = await CoreWebView2Environment.CreateAsync(null, userData, opts);
                 await webView.EnsureCoreWebView2Async(sharedWebViewEnv);
 
+                try { webView.CoreWebView2.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Low; } catch { }
                 webView.CoreWebView2.Settings.AreDefaultContextMenusEnabled = false;
                 webView.CoreWebView2.Settings.AreDevToolsEnabled = false;
                 webView.CoreWebView2.Settings.IsStatusBarEnabled = false;
@@ -162,10 +201,12 @@ namespace ViceRadioWin
                 webView.CoreWebView2.NavigationCompleted += delegate
                 {
                     webReady = true;
-                    if (startMinimized)
+                    if (startMinimized && config.disclaimerAccepted)
                     {
                         hudVisible = false;
                         NativeShell.ShowWindow(this.Handle, NativeShell.SW_HIDE);
+                        UpdateWatcherCadence();
+                        NativeShell.TrimProcessWorkingSet();
                     }
                 };
 
@@ -195,14 +236,21 @@ namespace ViceRadioWin
                 this.BeginInvoke((MethodInvoker)delegate { OpenStandaloneSettings(); });
                 return;
             }
-            if (hudVisible) HideHud();
+            if (hudVisible && !disclaimerPending) HideHud();
             if (settingsForm == null || settingsForm.IsDisposed)
             {
                 string icoPath = Path.Combine(appDir, "assets", "ViceRadio.ico");
-                settingsForm = new SettingsForm(server.BaseUrl, icoPath, sharedWebViewEnv, delegate(string raw)
-                {
-                    HandleWebMessage(raw, true);
-                });
+                settingsForm = new SettingsForm(
+                    server.BaseUrl,
+                    icoPath,
+                    sharedWebViewEnv,
+                    delegate(string raw) { HandleWebMessage(raw, true); },
+                    delegate
+                    {
+                        settingsForm = null;
+                        NativeShell.TrimProcessWorkingSet();
+                    }
+                );
             }
             settingsForm.ShowAndFocus();
         }
@@ -275,28 +323,63 @@ namespace ViceRadioWin
         private void InitializeTimers()
         {
             watcherTimer = new Timer();
-            watcherTimer.Interval = 16; // ~60Hz ultra-responsive hold-release & edge watcher
+            watcherTimer.Interval = 120;
             watcherTimer.Tick += WatcherTimer_Tick;
-            watcherTimer.Start();
 
             hideFinishTimer = new Timer();
             hideFinishTimer.Interval = 240;
             hideFinishTimer.Tick += delegate
             {
                 hideFinishTimer.Stop();
-                if (!hudVisible)
+                if (!hudVisible && !disclaimerPending)
                 {
+                    // Keep DWM acrylic & WebView2 surface intact (only SW_HIDE) to guarantee ZERO black flash!
                     NativeShell.ShowWindow(this.Handle, NativeShell.SW_HIDE);
+                    NativeShell.TrimProcessWorkingSet();
+                    UpdateWatcherCadence();
                 }
             };
+        }
+
+        /// <summary>
+        /// Adaptive ultra-low-CPU polling:
+        /// - 0 Hz (stopped) when hidden without top-edge trigger
+        /// - ~8 Hz (120 ms) when hidden with GTA VI top-edge trigger enabled
+        /// - 4 Hz (250 ms) when HUD is visible in normal auto-hide mode
+        /// - 60 Hz (16 ms) ONLY during active hold-to-show or top-edge hotzone dwell
+        /// </summary>
+        private void UpdateWatcherCadence()
+        {
+            if (watcherTimer == null || isQuitting) return;
+
+            int desiredInterval = 0;
+            if (pendingHoldSummon || activeHoldSession || topEdgeEnteredAt.HasValue)
+            {
+                desiredInterval = 16;
+            }
+            else if (hudVisible)
+            {
+                desiredInterval = (config.autoHideEnabled && !disclaimerPending) ? 250 : 0;
+            }
+            else if (config.displayMode == "gta6" && config.topEdgeTriggerEnabled)
+            {
+                desiredInterval = 120;
+            }
+
+            if (desiredInterval <= 0)
+            {
+                if (watcherTimer.Enabled) watcherTimer.Stop();
+            }
+            else
+            {
+                if (watcherTimer.Interval != desiredInterval) watcherTimer.Interval = desiredInterval;
+                if (!watcherTimer.Enabled) watcherTimer.Start();
+            }
         }
 
         private void WatcherTimer_Tick(object sender, EventArgs e)
         {
             if (!webReady || isQuitting) return;
-
-            Point pt = NativeShell.GetMousePosition();
-            Screen scr = Screen.FromPoint(pt);
 
             // 1. Handle Hold-to-Show & Release-to-Hide state machine (exact in-game radio wheel feel)
             if (pendingHoldSummon)
@@ -307,12 +390,13 @@ namespace ViceRadioWin
                     pendingHoldSummon = false;
                     heldSummonMod = 0;
                     heldSummonVk = 0;
+                    UpdateWatcherCadence();
                 }
                 else if ((DateTime.UtcNow - holdStartedAt).TotalMilliseconds >= HoldSummonThresholdMs)
                 {
                     pendingHoldSummon = false;
                     activeHoldSession = true;
-                    ShowHud(true, scr);
+                    ShowHud(true, Screen.FromPoint(NativeShell.GetMousePosition()));
                 }
                 return;
             }
@@ -336,6 +420,14 @@ namespace ViceRadioWin
                 // Top-edge hover summon ONLY enabled in GTA VI horizontal mode (GTA V wheel is hotkey-only)
                 if (config.displayMode == "gta6" && config.topEdgeTriggerEnabled)
                 {
+                    Point pt = NativeShell.GetMousePosition();
+                    // Fast-path: skip Screen.FromPoint allocation when cursor is nowhere near top edge
+                    if (pt.Y > cachedMinScreenTop + 20 && !topEdgeEnteredAt.HasValue)
+                    {
+                        return;
+                    }
+
+                    Screen scr = Screen.FromPoint(pt);
                     int zoneWidth = (int)(scr.Bounds.Width * (config.topEdgeTriggerWidthPct / 100.0));
                     int zoneLeft = scr.Bounds.Left + (scr.Bounds.Width - zoneWidth) / 2;
                     int zoneRight = zoneLeft + zoneWidth;
@@ -346,6 +438,7 @@ namespace ViceRadioWin
                         if (!topEdgeEnteredAt.HasValue)
                         {
                             topEdgeEnteredAt = DateTime.UtcNow;
+                            UpdateWatcherCadence();
                         }
                         else if ((DateTime.UtcNow - topEdgeEnteredAt.Value).TotalMilliseconds >= config.topEdgeHoverDelayMs)
                         {
@@ -353,20 +446,22 @@ namespace ViceRadioWin
                             ShowHud(true, scr);
                         }
                     }
-                    else
+                    else if (topEdgeEnteredAt.HasValue)
                     {
                         topEdgeEnteredAt = null;
+                        UpdateWatcherCadence();
                     }
                 }
                 else
                 {
                     topEdgeEnteredAt = null;
+                    UpdateWatcherCadence();
                 }
                 return;
             }
 
-            // 2. Smart Auto-Hide while HUD is visible (NEVER hides while pointer is on radio dial/bar!)
-            if (!config.autoHideEnabled || pointerOnControls)
+            // 2. Smart Auto-Hide while HUD is visible (NEVER hides during disclaimer or while pointer is on radio dial/bar!)
+            if (disclaimerPending || !config.autoHideEnabled || pointerOnControls)
             {
                 lastInteractionAt = DateTime.UtcNow;
                 return;
@@ -387,12 +482,14 @@ namespace ViceRadioWin
             }
 
             hideFinishTimer.Stop();
+            RefreshCachedScreenTop();
+
             activeScreen = targetScreen ?? Screen.FromPoint(NativeShell.GetMousePosition());
             ApplyFullscreenBounds(activeScreen);
-            NativeShell.ApplyFullscreenBlurBehind(this.Handle, true, config.backdropDim);
 
             hudVisible = true;
             lastInteractionAt = DateTime.UtcNow;
+            UpdateWatcherCadence();
 
             NativeShell.ShowWindow(this.Handle, activateWindow ? NativeShell.SW_SHOW : NativeShell.SW_SHOWNOACTIVATE);
             if (activateWindow)
@@ -410,11 +507,13 @@ namespace ViceRadioWin
                 this.BeginInvoke((MethodInvoker)delegate { HideHud(); });
                 return;
             }
+            if (disclaimerPending && !isQuitting) return;
             if (!hudVisible) return;
             hudVisible = false;
             pointerOnControls = false;
             pendingHoldSummon = false;
             activeHoldSession = false;
+            UpdateWatcherCadence();
             SendToHud(new Dictionary<string, object> { { "type", "hud-visibility" }, { "visible", false } });
             hideFinishTimer.Stop();
             hideFinishTimer.Start();
@@ -441,6 +540,7 @@ namespace ViceRadioWin
             config.displayMode = mode;
             ConfigStore.Save(config);
             SyncTrayMenuLabels();
+            UpdateWatcherCadence();
             BroadcastJson(json.Serialize(new Dictionary<string, object> { { "type", "config-sync" }, { "config", config } }));
         }
 
@@ -472,6 +572,11 @@ namespace ViceRadioWin
         {
             if (m.Msg == NativeShell.WM_HOTKEY)
             {
+                if (disclaimerPending)
+                {
+                    ShowHud(true, Screen.FromPoint(NativeShell.GetMousePosition()));
+                    return;
+                }
                 int id = m.WParam.ToInt32();
                 if (id == HK_TOGGLE_HUD)
                 {
@@ -486,6 +591,7 @@ namespace ViceRadioWin
                                 heldSummonVk = vk;
                                 holdStartedAt = DateTime.UtcNow;
                                 pendingHoldSummon = true;
+                                UpdateWatcherCadence();
                             }
                         }
                         else
@@ -534,8 +640,32 @@ namespace ViceRadioWin
                 if (type == "ui-ready")
                 {
                     webReady = true;
-                    if (!startMinimized) ShowHud(true, Screen.PrimaryScreen);
-                    else NativeShell.ShowWindow(this.Handle, NativeShell.SW_HIDE);
+                    if (!config.disclaimerAccepted)
+                    {
+                        disclaimerPending = true;
+                        ShowHud(true, Screen.PrimaryScreen);
+                        SendToHud(new Dictionary<string, object> { { "type", "show-disclaimer" } });
+                    }
+                    else if (!startMinimized)
+                    {
+                        ShowHud(true, Screen.PrimaryScreen);
+                    }
+                    else
+                    {
+                        hudVisible = false;
+                        NativeShell.ShowWindow(this.Handle, NativeShell.SW_HIDE);
+                        UpdateWatcherCadence();
+                        NativeShell.TrimProcessWorkingSet();
+                    }
+                }
+                else if (type == "accept-disclaimer")
+                {
+                    disclaimerPending = false;
+                    config.disclaimerAccepted = true;
+                    ConfigStore.Save(config);
+                    lastInteractionAt = DateTime.UtcNow;
+                    UpdateWatcherCadence();
+                    BroadcastJson(json.Serialize(new Dictionary<string, object> { { "type", "config-sync" }, { "config", config } }));
                 }
                 else if (type == "user-activity")
                 {
@@ -605,7 +735,9 @@ namespace ViceRadioWin
                 else if (type == "open-external")
                 {
                     string url = msg.ContainsKey("url") ? Convert.ToString(msg["url"]) : "";
-                    if (url.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || url.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
+                    if (url.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ||
+                        url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+                        url.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase))
                     {
                         try { Process.Start(url); } catch { }
                     }

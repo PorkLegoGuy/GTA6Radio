@@ -1,5 +1,6 @@
 using System;
 using System.Drawing;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
@@ -98,6 +99,55 @@ namespace ViceRadioWin
 
         [DllImport("user32.dll")]
         public static extern bool SetProcessDPIAware();
+
+        [DllImport("kernel32.dll")]
+        private static extern IntPtr GetCurrentProcess();
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool SetProcessWorkingSetSizeEx(IntPtr hProcess, IntPtr dwMinimumWorkingSetSize, IntPtr dwMaximumWorkingSetSize, uint flags);
+
+        public static string GetCurrentProcessArchTag()
+        {
+            try
+            {
+                Architecture arch = RuntimeInformation.ProcessArchitecture;
+                if (arch == Architecture.Arm64) return "arm64";
+                if (arch == Architecture.X64) return "x64";
+                if (arch == Architecture.X86) return "x86";
+                if (arch == Architecture.Arm) return "arm";
+            }
+            catch { }
+            return IntPtr.Size == 8 ? "x64" : "x86";
+        }
+
+        public static string ResolveWebView2LoaderDir(string appDir)
+        {
+            try
+            {
+                string arch = GetCurrentProcessArchTag();
+                string primary = Path.Combine(appDir, "runtimes", "win-" + arch, "native");
+                if (File.Exists(Path.Combine(primary, "WebView2Loader.dll")))
+                {
+                    return primary;
+                }
+                string fallback = Path.Combine(appDir, "runtimes", "win-x64", "native");
+                if (File.Exists(Path.Combine(fallback, "WebView2Loader.dll")))
+                {
+                    return fallback;
+                }
+            }
+            catch { }
+            return null;
+        }
+
+        public static void TrimProcessWorkingSet()
+        {
+            try
+            {
+                SetProcessWorkingSetSizeEx(GetCurrentProcess(), new IntPtr(-1), new IntPtr(-1), 0);
+            }
+            catch { }
+        }
 
         public static void EnablePerMonitorDpiAwareness()
         {

@@ -21,11 +21,14 @@ if (!(Test-Path $wv2CoreDll)) {
     Remove-Item -Force $nupkg
 }
 
-Write-Host '[2/5] Syncing shared GTA VI logos, catalog data, UI, and icon...'
-New-Item -ItemType Directory -Force -Path "$app\assets\StationLogos", $dist | Out-Null
+Write-Host '[2/5] Syncing shared GTA VI logos, catalog data, UI, dual-arch WebView2 loaders, and icon...'
+New-Item -ItemType Directory -Force -Path "$app\assets\StationLogos", "$app\runtimes\win-x64\native", "$app\runtimes\win-arm64\native", $dist | Out-Null
 Copy-Item "$vendor\extracted\lib\net462\Microsoft.Web.WebView2.Core.dll" $app -Force
 Copy-Item "$vendor\extracted\lib\net462\Microsoft.Web.WebView2.WinForms.dll" $app -Force
-Copy-Item "$vendor\extracted\runtimes\win-x64\native\WebView2Loader.dll" $app -Force
+Copy-Item "$vendor\extracted\runtimes\win-x64\native\WebView2Loader.dll" "$app\runtimes\win-x64\native\WebView2Loader.dll" -Force
+Copy-Item "$vendor\extracted\runtimes\win-arm64\native\WebView2Loader.dll" "$app\runtimes\win-arm64\native\WebView2Loader.dll" -Force
+# Remove legacy single-arch flat WebView2Loader.dll so ARM64 never loads an x64 binary
+if (Test-Path "$app\WebView2Loader.dll") { Remove-Item -Force "$app\WebView2Loader.dll" }
 
 Copy-Item "$sharedRes\StationLogos\*.png" "$app\assets\StationLogos\" -Force
 Copy-Item "$sharedRes\gtavi_data.json" "$app\assets\gtavi_data.json" -Force
@@ -78,8 +81,8 @@ foreach ($buf in $pngBuffers) { $bw.Write($buf) }
 $bw.Close()
 $fs.Close()
 
-Write-Host '[3/5] Compiling ViceRadio.exe...'
-& $csc /nologo /target:winexe /platform:x64 /optimize+ `
+Write-Host '[3/5] Compiling ViceRadio.exe (Universal AnyCPU: Native x64 + Native ARM64)...'
+& $csc /nologo /target:winexe /platform:anycpu /optimize+ `
   /win32icon:"$icoPath" `
   /win32manifest:"$winRoot\src\app.manifest" `
   /out:"$app\ViceRadio.exe" `
@@ -105,9 +108,9 @@ if (Test-Path $payloadZip) { Remove-Item -Force $payloadZip }
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 [System.IO.Compression.ZipFile]::CreateFromDirectory($app, $payloadZip, [System.IO.Compression.CompressionLevel]::Optimal, $false)
 
-Write-Host '[5/5] Building one-click installer ViceRadio-Setup.exe...'
+Write-Host '[5/5] Building universal x64+ARM64 installer ViceRadio-Setup.exe...'
 $setupExe = Join-Path $dist 'ViceRadio-Setup.exe'
-& $csc /nologo /target:winexe /platform:x64 /optimize+ `
+& $csc /nologo /target:winexe /platform:anycpu /optimize+ `
   /win32icon:"$icoPath" `
   /win32manifest:"$winRoot\src\app.manifest" `
   /resource:"$payloadZip,payload.zip" `
@@ -124,4 +127,4 @@ if ($LASTEXITCODE -ne 0) { throw "ViceRadio-Setup.exe compilation failed!" }
 Remove-Item -Force $payloadZip
 
 $info = Get-Item $setupExe
-Write-Host ("SUCCESS! Built {0} ({1:N2} MB)" -f $info.FullName, ($info.Length / 1MB))
+Write-Host ("SUCCESS! Built Universal x64+ARM64 {0} ({1:N2} MB)" -f $info.FullName, ($info.Length / 1MB))

@@ -18,15 +18,17 @@ namespace ViceRadioWin
         private readonly string baseUrl;
         private readonly CoreWebView2Environment sharedEnv;
         private readonly Action<string> onWebMessage;
+        private readonly Action onFormClosed;
         private WebView2 webView;
         private bool ready = false;
         private bool webInitialized = false;
 
-        public SettingsForm(string baseUrl, string icoPath, CoreWebView2Environment sharedEnv, Action<string> onWebMessage)
+        public SettingsForm(string baseUrl, string icoPath, CoreWebView2Environment sharedEnv, Action<string> onWebMessage, Action onFormClosed)
         {
             this.baseUrl = baseUrl;
             this.sharedEnv = sharedEnv;
             this.onWebMessage = onWebMessage;
+            this.onFormClosed = onFormClosed;
 
             float dpi = NativeShell.GetDpiScale(IntPtr.Zero);
             bool dark = NativeShell.IsSystemDarkMode();
@@ -51,12 +53,14 @@ namespace ViceRadioWin
             this.Controls.Add(webView);
 
             this.Load += SettingsForm_Load;
-            this.FormClosing += delegate(object s, FormClosingEventArgs e)
+            // Dispose Settings WebView2 cleanly on close so it holds 0 MB RAM in the background!
+            this.FormClosed += delegate
             {
-                if (e.CloseReason == CloseReason.UserClosing)
+                try { SystemEvents.UserPreferenceChanged -= OnSystemThemeChanged; } catch { }
+                try { if (webView != null) { webView.Dispose(); webView = null; } } catch { }
+                if (this.onFormClosed != null)
                 {
-                    e.Cancel = true;
-                    this.Hide();
+                    try { this.onFormClosed(); } catch { }
                 }
             };
             SystemEvents.UserPreferenceChanged += OnSystemThemeChanged;
@@ -105,6 +109,7 @@ namespace ViceRadioWin
                     env = await CoreWebView2Environment.CreateAsync(null, userData, opts);
                 }
                 await webView.EnsureCoreWebView2Async(env);
+                try { webView.CoreWebView2.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Low; } catch { }
                 webView.CoreWebView2.Settings.AreDefaultContextMenusEnabled = false;
                 webView.CoreWebView2.Settings.AreDevToolsEnabled = false;
                 webView.CoreWebView2.Settings.IsStatusBarEnabled = false;
@@ -116,6 +121,7 @@ namespace ViceRadioWin
                 {
                     ready = true;
                     ApplyCurrentTheme();
+                    PostJson("{\"type\":\"runtime-info\",\"arch\":\"" + NativeShell.GetCurrentProcessArchTag() + "\"}");
                 };
                 webView.Source = new Uri(baseUrl + "/settings.html");
             }

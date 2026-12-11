@@ -46,6 +46,7 @@ namespace ViceRadioWin
         // In-HUD Station Switch Keys (shown in L1/R1 keycaps & usable while HUD is open)
         public string hudPrevKey { get; set; }
         public string hudNextKey { get; set; }
+        public bool disclaimerAccepted { get; set; }
 
         public AppConfig()
         {
@@ -84,6 +85,7 @@ namespace ViceRadioWin
 
             hudPrevKey = "ArrowLeft";
             hudNextKey = "ArrowRight";
+            disclaimerAccepted = false;
         }
     }
 

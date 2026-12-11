@@ -17,6 +17,7 @@ class SettingsWindow {
     this.feedback = "";
     this.recordingField = null;
     this.recordingSingleKey = false;
+    this.runtimeArch = "";
   }
 
   get zh() { return (this.config?.language || "zh") === "zh"; }
@@ -57,6 +58,9 @@ class SettingsWindow {
         const msg = typeof ev.data === "string" ? JSON.parse(ev.data) : ev.data;
         if (msg.type === "system-theme") {
           document.documentElement.setAttribute("data-theme", msg.dark ? "dark" : "light");
+        } else if (msg.type === "runtime-info") {
+          this.runtimeArch = msg.arch || "";
+          if (this.tab === "about") this.render();
         } else if (msg.type === "refresh-settings") {
           await this.reloadAll();
           this.render();
@@ -486,13 +490,16 @@ class SettingsWindow {
   }
 
   _renderAbout(pane) {
+    const archLabel = this.runtimeArch
+      ? (this.zh ? ` · 当前原生运行：${this.runtimeArch.toUpperCase()}` : ` · Active Native: ${this.runtimeArch.toUpperCase()}`)
+      : "";
     pane.innerHTML = `
       <h2>${this.t("关于 Vice Radio", "About Vice Radio")}</h2>
       <div class="group">
         <div class="row">
           <div>
-            <div class="row-label">Vice Radio Windows</div>
-            <div class="row-sub">v1.0.16 · by PorkLegoGuy</div>
+            <div class="row-label">Vice Radio Windows (Universal x64 / ARM64)</div>
+            <div class="row-sub">v1.0.16 · by PorkLegoGuy${archLabel}</div>
           </div>
         </div>
         <div class="row">

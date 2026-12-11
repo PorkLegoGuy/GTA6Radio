@@ -240,6 +240,14 @@ namespace ViceRadioSetup
 
             if (!Directory.Exists(installDir)) Directory.CreateDirectory(installDir);
 
+            // Clean up legacy single-arch WebView2Loader.dll when upgrading to Universal x64+ARM64 layout
+            try
+            {
+                string legacyLoader = Path.Combine(installDir, "WebView2Loader.dll");
+                if (File.Exists(legacyLoader)) File.Delete(legacyLoader);
+            }
+            catch { }
+
             if (onProgress != null) onProgress(25, zh ? "正在解压文件…" : "Extracting files...");
             Assembly asm = Assembly.GetExecutingAssembly();
             using (Stream res = asm.GetManifestResourceStream("payload.zip"))
@@ -576,7 +584,7 @@ namespace ViceRadioSetup
             };
             Label lblSub = new Label
             {
-                Text = zh ? "GTA VI / GTA V 桌面电台客户端" : "GTA VI / GTA V Desktop Radio",
+                Text = zh ? "GTA VI / GTA V 桌面电台客户端 (x64 / ARM64)" : "GTA VI / GTA V Desktop Radio (x64 / ARM64)",
                 Font = PxFont("Microsoft YaHei UI", 13f, FontStyle.Regular),
                 ForeColor = Color.FromArgb(245, 242, 250),
                 BackColor = Color.Transparent,
