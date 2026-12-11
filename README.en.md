@@ -60,6 +60,21 @@ Prebuilt packages are available on the [Releases](https://github.com/PorkLegoGuy
 - **Direct Local Pack Import**: Plays `.ogg`, `.m4a`, `.mp3`, `.flac`, and `.wav` files directly in-place without transcoding or copying. Recognizes `<root>/<Station Name>/<audio>` and `DJ & Idents` subfolders automatically.
 - **Standalone Tray Settings**: Click the system tray icon to open settings in a standard window with Per-Monitor HiDPI scaling and automatic Windows Dark/Light theme support. The installer detects existing install locations for in-place updates.
 
+#### Windows Default Shortcuts (Customizable in Settings)
+
+| Shortcut / Action | Description |
+| :--- | :--- |
+| `Alt + R` (Hold) | Summon fullscreen blurred HUD, release to hide (wheel tunes on release; tap-toggle option in Settings) |
+| `Alt + ←` / `Alt + →` | Global previous / next station |
+| `Alt + P` | Global play / mute toggle |
+| `Alt + M` | Switch between GTA VI Top Strip and GTA V Floating Wheel |
+| `←` / `→` or Mouse Wheel | Step stations / podcasts while HUD is open (customizable) |
+| `↑` / `↓` | Switch between `Favorites` / `Radio` / `On Demand` (top strip mode) |
+| `Space` / `X` or Click Active Tile | Toggle play / mute in-place |
+| `Ctrl + Wheel` or `+` / `-` | Adjust volume |
+| Top Screen Edge Hover | Summon top strip automatically (GTA VI bar mode) |
+| `Esc` / Click Blurred Area | Hide HUD (left-click tray icon to open Settings) |
+
 ### iOS & Android (`GTA6Radio/`, `android/`)
 - **System Media Controls**: Native `MPNowPlayingInfoCenter` integration on iOS (Dynamic Island + full-screen Lock Screen artwork) and Media3 lock-screen / Bluetooth controls on Android.
 - **WAiNK Vehicle Scanner**: Mobile-only camera vehicle scanner with reticle animation, parody/real badges, sound effects, scan history, and share cards.
