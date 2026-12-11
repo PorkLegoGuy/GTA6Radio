@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vice Radio — 设置</title>
+  <link rel="stylesheet" href="css/settings.css" />
+</head>
+<body>
+  <div class="win-shell">
+    <aside class="sidebar">
+      <div class="sb-brand">
+        <img src="/assets/StationLogos/gta-vi-badge.png" alt="VI" />
+        <span>Vice Radio</span>
+      </div>
+      <nav class="sb-nav" id="sbNav">
+        <button class="nav-item active" data-tab="general" id="navGeneral"></button>
+        <button class="nav-item" data-tab="pack" id="navPack"></button>
+        <button class="nav-item" data-tab="keys" id="navKeys"></button>
+        <button class="nav-item" data-tab="sources" id="navSources"></button>
+        <button class="nav-item" data-tab="about" id="navAbout"></button>
+      </nav>
+      <div class="sb-footer">
+        <button id="btnQuit" class="btn danger full"></button>
+      </div>
+    </aside>
+
+    <main class="content" id="contentPane"></main>
+  </div>
+
+  <script type="module" src="js/settings.js"></script>
+</body>
+</html>

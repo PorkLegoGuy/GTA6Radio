@@ -34,3 +34,9 @@ android/.gradle/
 android/build/
 android/app/build/
 android/local.properties
+
+# Windows
+windows/app/
+windows/dist/
+windows/vendor/
+*.exe

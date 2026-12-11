@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vice Radio HUD</title>
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <div id="app" class="hud-fullscreen is-hidden mode-gta6">
+    <!-- Subtle atmospheric fullscreen vignette over DWM Acrylic Blur -->
+    <div id="dismissBackdrop" class="hud-vignette"></div>
+    <!-- Subtle FM static flash on station tune -->
+    <div id="staticFlash" class="static-flash" aria-hidden="true"></div>
+
+    <!-- ==================== 1:1 GTA VI TOP HUD ==================== -->
+    <section id="gta6Hud" class="gta6-hud">
+      <div class="g6-top-row">
+        <!-- Left 3-dot vertical tier rail (exact 1:1 silhouette from reference video) -->
+        <nav class="g6-tier-rail" id="g6TierRail">
+          <div class="g6-rail-line"></div>
+          <button class="g6-tier-item" data-tier="favorites" id="tierFavBtn">
+            <span class="g6-tier-label" id="lblTierFav">收藏</span>
+            <span class="g6-tier-dot"></span>
+          </button>
+          <button class="g6-tier-item active" data-tier="liveRadio" id="tierRadioBtn">
+            <span class="g6-tier-label" id="lblTierRadio">电台</span>
+            <span class="g6-tier-dot"></span>
+          </button>
+          <button class="g6-tier-item" data-tier="onDemand" id="tierOnDemandBtn">
+            <span class="g6-tier-label" id="lblTierOnDemand">随选收听</span>
+            <span class="g6-tier-dot"></span>
+          </button>
+        </nav>
+
+        <!-- Left chevron -->
+        <button id="btnStepPrev" class="g6-chevron" aria-label="Previous">‹</button>
+
+        <!-- 5-tile sharp square strip with fixed center white selection frame -->
+        <div class="g6-strip-wrap" id="g6StripWrap">
+          <div class="g6-viewport" id="carouselViewport">
+            <div class="g6-track" id="carouselTrack"></div>
+          </div>
+          <div class="g6-center-frame" id="g6CenterFrame" aria-hidden="true"></div>
+        </div>
+
+        <!-- Right chevron -->
+        <button id="btnStepNext" class="g6-chevron" aria-label="Next">›</button>
+
+        <!-- Right ⓧ 关闭 / 开启 button (exact 1:1 match to reference video) -->
+        <button id="btnPowerToggle" class="g6-close-radio-btn">
+          <span class="g6-x-circle" id="g6PowerCircle">×</span>
+          <span class="g6-close-label" id="lblPowerToggle">关闭</span>
+        </button>
+      </div>
+
+      <!-- Exact [←] ━━━━━━━━▮━━ [→] Scrubber Bar -->
+      <div class="g6-scrubber-row">
+        <button id="btnKeyPrev" class="g6-keycap">←</button>
+        <div class="g6-scrubber-rail" id="scrubberRail">
+          <div class="g6-scrubber-thumb" id="scrubberThumb"></div>
+        </div>
+        <button id="btnKeyNext" class="g6-keycap">→</button>
+      </div>
+
+      <!-- Exact GTA VI Centered Typography (zero boxes, pure crisp text + shadow) -->
+      <div class="g6-text-stack">
+        <div class="g6-station-row">
+          <span class="g6-station-name" id="lblStationName">FLASH FM</span>
+          <button id="btnFavInline" class="g6-fav-star" title="Favorite">♡</button>
+        </div>
+        <div class="g6-track-name" id="lblTrackTitle"></div>
+        <div class="g6-artist-name" id="lblArtistName"></div>
+      </div>
+
+      <!-- Minimal inline seek bar ONLY when On Demand tier is active -->
+      <div id="g6OnDemandSeek" class="g6-ondemand-seek hidden">
+        <button id="btnEpBack" class="g6-mini-ctrl">-15s</button>
+        <span id="lblEpCur" class="g6-ep-time">00:00</span>
+        <input id="epSeekSlider" type="range" min="0" max="100" value="0" class="g6-seek-range" />
+        <span id="lblEpDur" class="g6-ep-time">00:00</span>
+        <button id="btnEpFwd" class="g6-mini-ctrl">+15s</button>
+      </div>
+    </section>
+
+    <!-- ==================== 1:1 GTA V FULLSCREEN WHEEL ==================== -->
+    <section id="gta5Hud" class="gta5-hud hidden">
+      <div class="g5-wheel" id="wheelDial">
+        <div id="wheelEmblems" class="g5-emblems"></div>
+
+        <!-- Clean open GTA V center readout (zero circles/boxes, pure crisp text) -->
+        <div id="wheelCenter" class="g5-center">
+          <div class="g5-station-name" id="wcName">FLASH FM</div>
+          <div class="g5-track-name" id="wcTrack"></div>
+          <div class="g5-artist-name" id="wcArtist"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Minimal transient volume toast (only flashes briefly when adjusting volume with Ctrl+Wheel or +/-) -->
+    <div id="volToast" class="vol-toast hidden">
+      <span id="volToastLabel">85%</span>
+    </div>
+  </div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

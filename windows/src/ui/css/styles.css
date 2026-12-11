@@ -1,0 +1,643 @@
+:root {
+  --spring: cubic-bezier(0.32, 1.38, 0.58, 1);
+  --smooth: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+* {
+  box-sizing: border-box;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  background: transparent !important;
+  color: #ffffff;
+  font-family: "Microsoft YaHei UI", "Segoe UI Variable Display", "Segoe UI", "PingFang SC", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.hidden { display: none !important; }
+
+/* ==================== FULLSCREEN OVERLAY CONTAINER ==================== */
+.hud-fullscreen {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  opacity: 1;
+  transition: opacity 210ms var(--smooth);
+}
+
+.hud-fullscreen.is-hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.hud-vignette {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  background: radial-gradient(
+    ellipse at 50% 18%,
+    rgba(6, 7, 10, 0.34) 0%,
+    rgba(6, 7, 10, 0.22) 52%,
+    rgba(0, 0, 0, 0.52) 100%
+  );
+  transition: opacity 210ms var(--smooth);
+}
+
+.hud-fullscreen.mode-gta5 .hud-vignette {
+  background: radial-gradient(
+    circle at 50% 50%,
+    rgba(8, 10, 14, 0.22) 0%,
+    rgba(6, 8, 12, 0.42) 60%,
+    rgba(0, 0, 0, 0.62) 100%
+  );
+}
+
+.static-flash {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  pointer-events: none;
+  opacity: 0;
+  background: repeating-linear-gradient(
+    0deg,
+    rgba(255, 255, 255, 0.06) 0px,
+    rgba(255, 255, 255, 0.06) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+  transition: opacity 100ms ease-out;
+}
+.static-flash.flash { opacity: 0.55; }
+
+/* ==================== 1:1 GTA VI TOP HUD ==================== */
+.gta6-hud {
+  position: relative;
+  z-index: 10;
+  margin-top: 26px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  transition: transform 240ms var(--smooth), opacity 220ms var(--smooth);
+  transform: translateY(0);
+}
+
+.hud-fullscreen.is-hidden .gta6-hud {
+  transform: translateY(-22px);
+}
+
+.g6-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+/* Left vertical 3-dot tier rail matching reference video 1:1 */
+.g6-tier-rail {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 11px;
+  margin-right: 4px;
+  min-width: 102px;
+}
+
+.g6-rail-line {
+  position: absolute;
+  right: 9px;
+  top: 12px;
+  bottom: 12px;
+  width: 1.5px;
+  background: rgba(255, 255, 255, 0.36);
+  pointer-events: none;
+}
+
+.g6-tier-item {
+  position: relative;
+  z-index: 2;
+  border: none;
+  background: transparent;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  color: rgba(255, 255, 255, 0.72);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: 0.5px;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.85);
+  transition: color 160ms ease, transform 160ms var(--smooth);
+}
+
+.g6-tier-item:hover {
+  color: #ffffff;
+}
+
+.g6-tier-item.active {
+  color: #ffffff;
+  font-weight: 700;
+}
+
+.g6-tier-dot {
+  width: 20px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+}
+
+.g6-tier-dot::after {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.82);
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.7);
+  transition: all 200ms var(--spring);
+}
+
+.g6-tier-item.active .g6-tier-dot::after {
+  content: "R";
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #ffffff;
+  color: #111114;
+  font-size: 11px;
+  font-weight: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.65);
+}
+
+.g6-chevron {
+  border: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.86);
+  font-size: 22px;
+  font-weight: 400;
+  line-height: 1;
+  padding: 6px 4px;
+  cursor: pointer;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.85);
+  transition: transform 150ms var(--spring), color 150ms ease;
+}
+.g6-chevron:hover { color: #fff; transform: scale(1.22); }
+.g6-chevron:active { transform: scale(0.92); }
+
+/* 5-tile sharp square strip (HiDPI fluid) */
+.g6-strip-wrap {
+  position: relative;
+  width: min(576px, 66vw);
+  height: 120px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.g6-viewport {
+  width: 100%;
+  height: 120px;
+  overflow: hidden;
+  position: relative;
+  mask-image: linear-gradient(90deg, transparent 0%, #000 5%, #000 95%, transparent 100%);
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 5%, #000 95%, transparent 100%);
+}
+
+.g6-track {
+  display: flex;
+  align-items: center;
+  height: 100%;
+  gap: 14px;
+  will-change: transform;
+  transition: transform 270ms var(--smooth);
+}
+
+.g6-tile {
+  position: relative;
+  flex: 0 0 100px;
+  width: 100px;
+  height: 100px;
+  border-radius: 0px; /* Crisp 1:1 square like GTA VI */
+  border: none;
+  padding: 0;
+  background: #141418;
+  overflow: hidden;
+  cursor: pointer;
+  transform: scale(0.96);
+  opacity: 0.90;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.50);
+  transition:
+    transform 230ms var(--spring),
+    opacity 180ms ease,
+    filter 240ms ease,
+    box-shadow 200ms ease;
+}
+
+.g6-tile img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.g6-tile:hover {
+  transform: scale(1.06);
+  opacity: 1;
+  z-index: 8;
+}
+
+.g6-tile.selected {
+  transform: scale(1.08);
+  opacity: 1;
+  z-index: 12;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.68);
+}
+
+.hud-fullscreen.is-muted .g6-tile {
+  filter: saturate(0.28) brightness(0.76) blur(1.4px);
+}
+.hud-fullscreen.is-muted .g6-tile.selected {
+  filter: saturate(0.38) brightness(0.84) blur(0.8px);
+}
+
+/* Fixed crisp pure-white center selection frame (1:1 match to reference video) */
+.g6-center-frame {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 112px;
+  height: 112px;
+  transform: translate(-50%, -50%);
+  border: 3px solid #ffffff;
+  box-shadow: 0 0 16px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(0, 0, 0, 0.25);
+  pointer-events: none;
+  z-index: 20;
+  transition: opacity 200ms ease;
+}
+
+/* Right ⓧ 关闭 button matching reference video */
+.g6-close-radio-btn {
+  border: none;
+  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 4px;
+  min-width: 102px;
+  cursor: pointer;
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.85);
+  transition: transform 150ms var(--spring), opacity 150ms ease;
+}
+.g6-close-radio-btn:hover { transform: scale(1.06); }
+.g6-close-radio-btn:active { transform: scale(0.95); }
+
+.g6-x-circle {
+  width: 21px;
+  height: 21px;
+  border-radius: 50%;
+  background: #ffffff;
+  color: #111114;
+  font-size: 15px;
+  font-weight: 900;
+  line-height: 20px;
+  text-align: center;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.55);
+}
+.g6-close-radio-btn.is-off .g6-x-circle {
+  background: rgba(255, 255, 255, 0.35);
+  color: #ffffff;
+}
+
+/* Exact [L1] ━━━━━━━━━▮━━ [R1] Scrubber Row */
+.g6-scrubber-row {
+  margin-top: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+.g6-keycap {
+  min-width: 26px;
+  height: 19px;
+  padding: 0 6px;
+  border: none;
+  border-radius: 4px;
+  background: #ffffff;
+  color: #101114;
+  font-family: "Segoe UI", "Cascadia Mono", sans-serif;
+  font-size: 11px;
+  font-weight: 900;
+  line-height: 19px;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
+  transition: transform 140ms var(--spring);
+}
+.g6-keycap:hover { transform: scale(1.08); }
+.g6-keycap:active { transform: scale(0.92); }
+
+.g6-scrubber-rail {
+  width: 196px;
+  height: 14px;
+  position: relative;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+}
+.g6-scrubber-rail::before {
+  content: "";
+  width: 100%;
+  height: 3px;
+  background: rgba(255, 255, 255, 0.30);
+  border-radius: 2px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
+}
+.g6-scrubber-thumb {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  margin-top: -2px;
+  width: 14px;
+  height: 4px;
+  border-radius: 2px;
+  background: #ffffff;
+  box-shadow: 0 0 8px rgba(255, 255, 255, 0.75);
+  transition: left 220ms var(--smooth);
+}
+
+/* Exact 1:1 GTA VI Typography Stack */
+.g6-text-stack {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  max-width: 680px;
+  padding: 0 16px;
+  text-shadow:
+    0 2px 6px rgba(0, 0, 0, 0.92),
+    0 4px 18px rgba(0, 0, 0, 0.72);
+}
+
+.g6-station-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.g6-station-name {
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: 0.8px;
+  color: #ffffff;
+  line-height: 1.25;
+}
+
+.g6-fav-star {
+  border: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.38);
+  font-size: 16px;
+  cursor: pointer;
+  padding: 0 2px;
+  transition: transform 160ms var(--spring), color 160ms ease;
+}
+.g6-fav-star:hover { color: #ffffff; transform: scale(1.2); }
+.g6-fav-star.liked { color: #ff4f7a; opacity: 1; }
+
+.g6-track-name {
+  margin-top: 4px;
+  font-size: 15.5px;
+  font-weight: 600;
+  letter-spacing: 0.9px;
+  color: #ffffff;
+  text-transform: uppercase;
+  line-height: 1.35;
+}
+
+.g6-artist-name {
+  margin-top: 2px;
+  font-size: 14.5px;
+  font-weight: 500;
+  letter-spacing: 0.8px;
+  color: rgba(255, 255, 255, 0.90);
+  text-transform: uppercase;
+  line-height: 1.35;
+}
+
+/* Minimal On Demand seek row (appears only when in 随选收听 tier) */
+.g6-ondemand-seek {
+  margin-top: 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 380px;
+}
+.g6-mini-ctrl {
+  border: 1px solid rgba(255, 255, 255, 0.32);
+  background: rgba(0, 0, 0, 0.35);
+  color: #fff;
+  border-radius: 4px;
+  padding: 2px 7px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.g6-mini-ctrl:hover { background: rgba(255, 255, 255, 0.2); }
+.g6-ep-time { font-size: 11.5px; font-family: Consolas, monospace; color: rgba(255,255,255,0.82); }
+.g6-seek-range { flex: 1; accent-color: #ffffff; cursor: pointer; height: 4px; }
+
+/* ==================== 1:1 GTA V IN-GAME FLOATING CIRCULAR WHEEL ==================== */
+.gta5-hud {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  transition: transform 200ms var(--smooth), opacity 180ms var(--smooth);
+  transform: scale(1);
+}
+
+.hud-fullscreen.is-hidden .gta5-hud {
+  transform: scale(0.90);
+}
+
+.g5-wheel {
+  position: relative;
+  width: min(82vh, 82vw, 760px);
+  height: min(82vh, 82vw, 760px);
+  border-radius: 50%;
+  pointer-events: auto;
+}
+
+.g5-emblems {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* Authentic GTA V floating circular translucent station emblem (sized cleanly for 30 slots) */
+.g5-item {
+  position: absolute;
+  width: 7.8%;
+  height: 7.8%;
+  transform: translate(-50%, -50%) scale(1);
+  border-radius: 50%;
+  border: none;
+  background: rgba(12, 14, 18, 0.58);
+  padding: 0;
+  overflow: hidden;
+  pointer-events: auto;
+  cursor: pointer;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0.78;
+  filter: saturate(0.72) brightness(0.92);
+  box-shadow:
+    0 0 0 1.5px rgba(255, 255, 255, 0.14),
+    0 5px 14px rgba(0, 0, 0, 0.62);
+  transition:
+    transform 185ms var(--spring),
+    opacity 160ms ease,
+    filter 180ms ease,
+    box-shadow 180ms ease;
+}
+
+.g5-item img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 50%;
+  display: block;
+}
+
+/* Active currently playing station (resting) */
+.g5-item.active {
+  transform: translate(-50%, -50%) scale(1.22);
+  z-index: 16;
+  opacity: 1;
+  filter: saturate(1.08) brightness(1.04);
+  box-shadow:
+    0 0 0 2.5px rgba(10, 12, 16, 0.94),
+    0 0 0 5.5px #5CB4F5,
+    0 0 18px rgba(92, 180, 245, 0.55),
+    0 8px 22px rgba(0, 0, 0, 0.78);
+}
+
+/* Hovered / Aimed station — iconic GTA V glowing ice-blue circular halo + magnification */
+.g5-item.hovered {
+  transform: translate(-50%, -50%) scale(1.44);
+  z-index: 36;
+  opacity: 1;
+  filter: saturate(1.15) brightness(1.08);
+  box-shadow:
+    0 0 0 2.5px rgba(10, 12, 16, 0.95),
+    0 0 0 6px #6CC2FF,
+    0 0 26px rgba(108, 194, 255, 0.72),
+    0 12px 30px rgba(0, 0, 0, 0.85);
+}
+
+/* Muted state softens resting emblems cleanly */
+.hud-fullscreen.is-muted .g5-item:not(.hovered) {
+  filter: saturate(0.22) brightness(0.74);
+  opacity: 0.64;
+}
+.hud-fullscreen.is-muted .g5-item.active:not(.hovered) {
+  box-shadow:
+    0 0 0 2px rgba(10, 12, 16, 0.9),
+    0 0 0 4.5px rgba(255, 255, 255, 0.45),
+    0 6px 16px rgba(0, 0, 0, 0.65);
+}
+
+/* Open GTA V center readout (zero border, pure game HUD typography) */
+.g5-center {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 52%;
+  height: 44%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 12px;
+  cursor: pointer;
+  z-index: 20;
+  text-shadow:
+    0 2px 6px rgba(0, 0, 0, 0.96),
+    0 4px 18px rgba(0, 0, 0, 0.85);
+}
+
+.g5-station-name {
+  font-size: clamp(19px, 2.5vmin, 27px);
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  color: #ffffff;
+  line-height: 1.25;
+}
+
+.g5-track-name {
+  margin-top: 5px;
+  font-size: clamp(13px, 1.6vmin, 16px);
+  font-weight: 600;
+  color: #ffffff;
+  line-height: 1.32;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.g5-artist-name {
+  margin-top: 2px;
+  font-size: clamp(12px, 1.45vmin, 14.5px);
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.86);
+  line-height: 1.28;
+}
+
+/* Transient Volume Toast */
+.vol-toast {
+  position: fixed;
+  bottom: 42px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 50;
+  padding: 6px 16px;
+  border-radius: 999px;
+  background: rgba(12, 14, 18, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 13px;
+  font-weight: 700;
+  color: #fff;
+  pointer-events: none;
+}

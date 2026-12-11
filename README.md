@@ -1,7 +1,8 @@
-# Vice Radio — 原生 iOS & Android GTA 6 电台播放器
+# Vice Radio — 原生 iOS、Android & Windows GTA 6 电台播放器
 
 ![iOS 17+](https://img.shields.io/badge/iOS-17.0%2B-000000?logo=apple)
 ![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B%20Phone%20%26%20Tablet-3DDC84?logo=android&logoColor=white)
+![Windows 10/11](https://img.shields.io/badge/Windows-10%2F11%20x64-0078D6?logo=windows&logoColor=white)
 ![SwiftUI & Compose](https://img.shields.io/badge/UI-SwiftUI%20%7C%20Jetpack%20Compose-F05138?logo=swift&logoColor=white)
 ![Built with Antigravity](https://img.shields.io/badge/Built%20with-Google%20Antigravity-4285F4?logo=google&logoColor=white)
 ![Powered by Gemini](https://img.shields.io/badge/Model-Gemini-8E75B2?logo=googlegemini&logoColor=white)
@@ -11,7 +12,7 @@
 
 > **by PorkLegoGuy** · 使用 **Google Antigravity（Gemini）** 协同开发 · 灵感与备用测试音源来自原作者 **ShrikarT** 的开源项目：[gta-radio-player](https://github.com/ShrikarT/gta-radio-player)（[gtamusic.fun](https://gtamusic.fun)）
 
-1:1 还原 **Grand Theft Auto VI** 电台交互体验的跨平台原生播放器（**iOS SwiftUI/UIKit + Android Kotlin/Jetpack Compose & Media3**），收录全部 **23 个官方直播电台** 与 **On Demand 播客点播**，支持自定义 Cloudflare R2 / NAS 远端清单、本地离线缓存、iOS 灵动岛与 Android 锁屏/蓝牙媒体控制，全面自适应手机与平板横竖屏。
+1:1 还原 **Grand Theft Auto VI** 电台交互体验的跨平台原生播放器（**iOS SwiftUI/UIKit + Android Kotlin/Jetpack Compose & Media3 + Windows Win32/WebView2**），收录全部 **23 个官方直播电台** 与 **7 档 On Demand 播客点播**，支持自定义 Cloudflare R2 / NAS 远端清单、Windows 本地 `.ogg` 数据包零转码直读、本地离线缓存、iOS 灵动岛与 Android 锁屏/蓝牙媒体控制。
 
 ---
 
@@ -45,6 +46,10 @@
    - **共享 R2 离线镜像源**：23 个电台主混音与 7 档 On Demand 官方播客主源直接高速拉取共享 Cloudflare R2 镜像，并保留 `gtamusic.fun` 自动故障转移备用链；默认关闭自动本地缓存，可按需手动点击单台「缓存」。
    - **自定义远端源**：默认留空不内置私人链接，可在「电台与音源设置」填入自己的 `manifest.json` 或音频目录链接并点击 **保存**（与内置源二选一互斥，关闭后自动保留链接）。
    - **CarPlay 模块预留**：`GTA6Radio/CarPlay/CarPlaySceneDelegate.swift` 已实现完整 CarPlay 界面逻辑；当前工程默认关闭 CarPlay Entitlement 以便用免费个人 Apple ID 直接签名安装，拥有付费开发者证书后只需在 `project.yml` / `Info.plist` / `Entitlements` 中重新开启即可。
+
+5. **Windows 桌面轻量化客户端（`windows/`，一键安装包约 7 MB）**
+   - **全屏实时虚化 HUD + 双风格切换**：1:1 还原 GTA VI 顶部横向电台条（含左侧收藏/电台/随选收听竖轨、固定纯白选中框与 `[←] ━━━▮━━ [→]` 滑轨）与 GTA V 原版 30 槽位悬浮圆形轮盘（23 直播台 + 7 档播客），支持长按全局快捷键呼出松手即切、横排顶部悬停呼出及智能自动隐藏。
+   - **本地 `.ogg` 数据包直接导入**：无需转码、无需复制，直接挂载本地电台文件夹（支持 `.ogg` / `.m4a` / `.mp3` / `.flac` / `.wav` 与 `DJ & Idents` 子目录分类），独立系统托盘设置窗口自动适配 Windows 深浅色与 Per-Monitor HiDPI。
 
 ---
 
@@ -82,6 +87,16 @@ open GTA6Radio.xcodeproj
 ```bash
 cd android
 ./gradlew testReleaseUnitTest assembleRelease
+```
+
+### Windows（Win32 C# + Edge WebView2）
+
+位于 [`windows/`](windows/) 目录，无需安装额外 SDK，使用 Windows 内置 `.NET Framework 4.8` 编译器即可一键打包约 **7 MB** 的 `ViceRadio-Setup.exe`：
+
+```powershell
+cd windows
+powershell -ExecutionPolicy Bypass -File .\build.ps1
+# 输出位于 windows\dist\ViceRadio-Setup.exe
 ```
 
 ---

@@ -1,0 +1,687 @@
+import {
+  BUILT_IN_EPISODES,
+  loadStationCatalog,
+  formatKeycapLabel,
+  formatTime
+} from "./catalog.js";
+import { stepStationIndex } from "./timeline.js";
+import { RadioAudioController } from "./audioEngine.js";
+
+const $ = (id) => document.getElementById(id);
+
+function postHost(msg) {
+  if (window.chrome && window.chrome.webview) {
+    window.chrome.webview.postMessage(JSON.stringify(msg));
+  }
+}
+
+class ViceRadioHud {
+  constructor() {
+    this.stations = [];
+    this.config = null;
+    this.controller = null;
+
+    this.hudTier = "liveRadio"; // favorites | liveRadio | onDemand
+    this.hudVisible = false;
+    this.hoveredWheelIdx = null;
+    this.lastFlashCount = 0;
+    this.volToastTimer = null;
+  }
+
+  get zh() {
+    return (this.config?.language || "zh") === "zh";
+  }
+
+  t(zhText, enText) {
+    return this.zh ? zhText : enText;
+  }
+
+  stationDisplayName(st) {
+    if (!st) return "";
+    return this.zh ? (st.zhName || st.name) : st.name;
+  }
+
+  get currentStripItems() {
+    if (this.hudTier === "onDemand") {
+      return this.controller.allEpisodes().map((ep) => ({
+        isEpisode: true,
+        id: ep.id,
+        name: ep.showName,
+        title: ep.title,
+        artist: ep.host,
+        logoUrl: `/assets/StationLogos/${ep.artworkName || "gta-vi-badge"}.png`,
+        raw: ep
+      }));
+    }
+    if (this.hudTier === "favorites") {
+      const favs = new Set(this.config.favoriteStationIDs || []);
+      const filtered = this.stations.filter((s) => favs.has(s.id));
+      const list = filtered.length > 0 ? filtered : this.stations;
+      return list.map((s) => ({ isEpisode: false, id: s.id, name: this.stationDisplayName(s), logoUrl: s.logoUrl, raw: s }));
+    }
+    return this.stations.map((s) => ({ isEpisode: false, id: s.id, name: this.stationDisplayName(s), logoUrl: s.logoUrl, raw: s }));
+  }
+
+  get wheelSlots() {
+    // 23 official live stations + 7 official On Demand podcasts = 30 floating circular wheel slots!
+    // Clicking the currently active station or podcast toggles ON/OFF in-place.
+    const liveSlots = this.stations.map((s) => ({
+      isEpisode: false,
+      id: s.id,
+      station: s,
+      episode: null,
+      logoUrl: s.logoUrl,
+      displayName: this.stationDisplayName(s)
+    }));
+    const allEps = this.controller ? this.controller.allEpisodes() : BUILT_IN_EPISODES;
+    const podcastSlots = BUILT_IN_EPISODES.map((builtIn) => {
+      const matched = allEps.find((e) => e.id === builtIn.id || e.artworkName === builtIn.artworkName) || builtIn;
+      return {
+        isEpisode: true,
+        id: `pod:${matched.id}`,
+        station: null,
+        episode: matched,
+        logoUrl: `/assets/StationLogos/${matched.artworkName || builtIn.artworkName || "gta-vi-badge"}.png`,
+        displayName: matched.showName
+      };
+    });
+    return [...liveSlots, ...podcastSlots];
+  }
+
+  async init() {
+    this._bindHostMessages();
+    const [stations, config, library] = await Promise.all([
+      loadStationCatalog(),
+      fetch("/api/config").then((r) => r.json()),
+      fetch("/api/library").then((r) => r.json())
+    ]);
+
+    this.stations = stations;
+    this.config = config;
+    this.controller = new RadioAudioController(stations, config, () => this.render());
+    this.controller.applyScanResult(library);
+
+    if (config.useCustomRemoteSource && config.remoteManifestOrBaseURL && config.remoteManifestOrBaseURL.toLowerCase().endsWith(".json")) {
+      this.controller.syncCustomRemoteSource();
+    }
+
+    this._bindInteractions();
+    this.render();
+    postHost({ type: "ui-ready" });
+
+    if (this.config.autoPlayOnLaunch) {
+      setTimeout(() => {
+        if (!this.controller.isPlaying) {
+          this.controller.tuneToStation(this.controller.currentStation, false);
+        }
+      }, 420);
+    }
+  }
+
+  async saveConfigPatch(patch) {
+    Object.assign(this.config, patch);
+    this.controller._applyAgcSetting();
+    try {
+      await fetch("/api/config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(this.config)
+      });
+    } catch { }
+    this.render();
+  }
+
+  _bindHostMessages() {
+    if (window.chrome && window.chrome.webview) {
+      window.chrome.webview.addEventListener("message", (ev) => {
+        try {
+          const msg = typeof ev.data === "string" ? JSON.parse(ev.data) : ev.data;
+          this._handleHostMessage(msg);
+        } catch { }
+      });
+    }
+    window.addEventListener("vice-step-station", (e) => this.stepActive(e.detail || 1));
+  }
+
+  _handleHostMessage(msg) {
+    if (!msg || !msg.type) return;
+    if (msg.type === "hud-visibility") {
+      this.hudVisible = Boolean(msg.visible);
+      $("app").classList.toggle("is-hidden", !this.hudVisible);
+      if (this.hudVisible) {
+        this.hoveredWheelIdx = null;
+        this.render();
+        setTimeout(() => this._centerCarousel(), 30);
+      } else {
+        postHost({ type: "pointer-on-hud", active: false });
+      }
+    } else if (msg.type === "commit-on-release") {
+      // In GTA V wheel hold-to-show mode: releasing hotkey tunes to the currently hovered station or podcast (1:1 game feel!)
+      if (this.config.displayMode === "gta5" && this.hoveredWheelIdx != null) {
+        const slot = this.wheelSlots[this.hoveredWheelIdx];
+        if (slot) this._selectWheelSlot(slot, false);
+      }
+    } else if (msg.type === "host-action") {
+      if (msg.action === "next-station") this.stepActive(1);
+      else if (msg.action === "prev-station") this.stepActive(-1);
+      else if (msg.action === "toggle-play") this.controller.togglePlayPause();
+    } else if (msg.type === "config-sync" && msg.config) {
+      const prevCadence = this.config?.djCadence;
+      const prevR2 = this.config?.useGTAMusicFunSource;
+      const prevCustom = this.config?.useCustomRemoteSource;
+      const prevUrl = this.config?.remoteManifestOrBaseURL;
+
+      this.config = msg.config;
+      this.controller.config = msg.config;
+      this.controller._applyAgcSetting();
+      this.controller.setVolume(msg.config.volume);
+
+      if (prevR2 !== msg.config.useGTAMusicFunSource || prevCustom !== msg.config.useCustomRemoteSource || prevUrl !== msg.config.remoteManifestOrBaseURL) {
+        this.controller.rebuildLibraries();
+        if (msg.config.useCustomRemoteSource && msg.config.remoteManifestOrBaseURL && msg.config.remoteManifestOrBaseURL.toLowerCase().endsWith(".json")) {
+          this.controller.syncCustomRemoteSource();
+        }
+      }
+      if (prevCadence !== msg.config.djCadence && this.controller.isPlaying && this.controller.activeTier === "liveRadio") {
+        this.controller.tuneToStation(this.controller.currentStation, false);
+      }
+      this.render();
+    } else if (msg.type === "set-volume") {
+      this.controller.setVolume(msg.volume);
+    } else if (msg.type === "set-sleep-timer") {
+      this.controller.setSleepTimer(msg.minutes);
+    } else if (msg.type === "sync-remote") {
+      this.controller.syncCustomRemoteSource();
+    } else if (msg.type === "cache-station" && msg.stationId) {
+      this.controller.downloadStationOffline(msg.stationId);
+    } else if (msg.type === "pack-rescanned") {
+      if (msg.config) {
+        this.config = msg.config;
+        this.controller.config = msg.config;
+      }
+      if (msg.library) this.controller.applyScanResult(msg.library);
+      if (this.controller.isPlaying && this.controller.activeTier === "liveRadio") {
+        this.controller.tuneToStation(this.controller.currentStation, false);
+      }
+      this.render();
+    } else if (msg.type === "cache-updated") {
+      if (msg.stationId) this.controller.downloadingStations.delete(msg.stationId);
+      fetch("/api/library").then((r) => r.json()).then((lib) => {
+        this.controller.applyScanResult(lib);
+        this.render();
+      });
+    }
+  }
+
+  _bindInteractions() {
+    const ping = () => postHost({ type: "user-activity" });
+    document.addEventListener("mousemove", ping, { passive: true });
+    document.addEventListener("wheel", ping, { passive: true });
+    document.addEventListener("mousedown", ping, { passive: true });
+
+    // Smart auto-hide: NEVER hide while mouse is over the GTA VI bar or GTA V wheel dial!
+    const bindHoverKeepAlive = (el) => {
+      if (!el) return;
+      el.addEventListener("mouseenter", () => postHost({ type: "pointer-on-hud", active: true }));
+      el.addEventListener("mouseleave", () => postHost({ type: "pointer-on-hud", active: false }));
+    };
+    bindHoverKeepAlive($("gta6Hud"));
+    bindHoverKeepAlive($("wheelDial"));
+
+    // Click empty blurred backdrop to dismiss HUD smoothly
+    $("dismissBackdrop").addEventListener("mousedown", () => postHost({ type: "hide-hud" }));
+
+    // Keyboard controls while HUD is visible (supports Arrow keys + custom user switch keys!)
+    document.addEventListener("keydown", (e) => {
+      if (!this.hudVisible) return;
+      ping();
+      const prevKey = (this.config.hudPrevKey || "ArrowLeft").toLowerCase();
+      const nextKey = (this.config.hudNextKey || "ArrowRight").toLowerCase();
+      const pressed = e.key.toLowerCase();
+
+      if (e.key === "Escape") {
+        e.preventDefault();
+        postHost({ type: "hide-hud" });
+        return;
+      }
+      if (pressed === prevKey || e.key === "ArrowLeft") {
+        e.preventDefault();
+        this.stepActive(-1);
+        return;
+      }
+      if (pressed === nextKey || e.key === "ArrowRight") {
+        e.preventDefault();
+        this.stepActive(1);
+        return;
+      }
+      if (this.config.displayMode === "gta6") {
+        if (e.key === "ArrowUp") {
+          e.preventDefault();
+          this._cycleTier(-1);
+          return;
+        }
+        if (e.key === "ArrowDown") {
+          e.preventDefault();
+          this._cycleTier(1);
+          return;
+        }
+      }
+      if (e.key === " " || e.key === "x" || e.key === "X") {
+        e.preventDefault();
+        this.controller.togglePlayPause();
+        return;
+      }
+      if (e.key === "=" || e.key === "+") {
+        e.preventDefault();
+        this._nudgeVolume(0.05);
+      } else if (e.key === "-") {
+        e.preventDefault();
+        this._nudgeVolume(-0.05);
+      }
+    });
+
+    // GTA VI tier rail buttons
+    $("g6TierRail").addEventListener("click", (e) => {
+      const btn = e.target.closest(".g6-tier-item");
+      if (!btn) return;
+      this._setTier(btn.dataset.tier);
+    });
+
+    $("btnStepPrev").onclick = () => this.stepActive(-1);
+    $("btnStepNext").onclick = () => this.stepActive(1);
+    $("btnKeyPrev").onclick = () => this.stepActive(-1);
+    $("btnKeyNext").onclick = () => this.stepActive(1);
+    $("btnPowerToggle").onclick = () => this.controller.togglePlayPause();
+    $("btnFavInline").onclick = () => {
+      if (this.hudTier === "onDemand") return;
+      const id = this.controller.currentStation.id;
+      const set = new Set(this.config.favoriteStationIDs || []);
+      if (set.has(id)) set.delete(id);
+      else set.add(id);
+      this.saveConfigPatch({ favoriteStationIDs: Array.from(set) });
+    };
+
+    // Scrubber rail click
+    $("scrubberRail").addEventListener("click", (e) => {
+      const rect = $("scrubberRail").getBoundingClientRect();
+      const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+      const items = this.currentStripItems;
+      if (!items.length) return;
+      const idx = Math.round(ratio * (items.length - 1));
+      this._activateStripItem(items[idx]);
+    });
+
+    // On Demand seek controls
+    $("epSeekSlider").addEventListener("input", (e) => this.controller.seekEpisode(Number(e.target.value)));
+    $("btnEpBack").onclick = () => this.controller.skipEpisode(-15);
+    $("btnEpFwd").onclick = () => this.controller.skipEpisode(15);
+
+    // Mouse wheel anywhere on HUD switches stations (Ctrl+Wheel adjusts volume!)
+    let wheelStamp = 0;
+    document.addEventListener("wheel", (e) => {
+      if (!this.hudVisible) return;
+      e.preventDefault();
+      if (e.ctrlKey) {
+        this._nudgeVolume(e.deltaY < 0 ? 0.05 : -0.05);
+        return;
+      }
+      const now = performance.now();
+      if (now - wheelStamp < 105) return;
+      wheelStamp = now;
+      this.stepActive(e.deltaY > 0 || e.deltaX > 0 ? 1 : -1);
+    }, { passive: false });
+
+    // GTA V Wheel: Authentic radial mouse angle selection across the entire wheel!
+    const dial = $("wheelDial");
+    dial.addEventListener("mousemove", (e) => {
+      if (this.config.displayMode !== "gta5" || !this.hudVisible) return;
+      const rect = dial.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      const dx = e.clientX - cx;
+      const dy = e.clientY - cy;
+      const dist = Math.hypot(dx, dy);
+      const minRadius = rect.width * 0.22;
+      if (dist < minRadius) {
+        if (this.hoveredWheelIdx !== null) {
+          this.hoveredWheelIdx = null;
+          this._renderWheelFocusOnly();
+        }
+        return;
+      }
+      const slots = this.wheelSlots;
+      let degFromTop = (Math.atan2(dy, dx) * 180 / Math.PI) + 90;
+      while (degFromTop < 0) degFromTop += 360;
+      const idx = Math.round((degFromTop / 360) * slots.length) % slots.length;
+      if (idx !== this.hoveredWheelIdx) {
+        this.hoveredWheelIdx = idx;
+        this.controller.triggerDetentClick();
+        this._renderWheelFocusOnly();
+      }
+    });
+
+    dial.addEventListener("mouseleave", () => {
+      if (this.hoveredWheelIdx !== null) {
+        this.hoveredWheelIdx = null;
+        this._renderWheelFocusOnly();
+      }
+    });
+
+    dial.addEventListener("click", (e) => {
+      if (this.config.displayMode !== "gta5") return;
+      if (e.target.closest("#wheelCenter")) {
+        this.controller.togglePlayPause();
+        return;
+      }
+      if (this.hoveredWheelIdx != null) {
+        const slot = this.wheelSlots[this.hoveredWheelIdx];
+        if (slot) this._selectWheelSlot(slot, true);
+      }
+    });
+  }
+
+  _nudgeVolume(delta) {
+    const next = Math.max(0, Math.min(1, (this.config.volume ?? 0.85) + delta));
+    this.controller.setVolume(next);
+    this.saveConfigPatch({ volume: next });
+    const toast = $("volToast");
+    $("volToastLabel").textContent = `${Math.round(next * 100)}%`;
+    toast.classList.remove("hidden");
+    clearTimeout(this.volToastTimer);
+    this.volToastTimer = setTimeout(() => toast.classList.add("hidden"), 1100);
+  }
+
+  _cycleTier(delta) {
+    const order = ["favorites", "liveRadio", "onDemand"];
+    const idx = order.indexOf(this.hudTier);
+    const next = order[Math.max(0, Math.min(order.length - 1, idx + delta))];
+    if (next !== this.hudTier) this._setTier(next);
+  }
+
+  _setTier(tier) {
+    this.hudTier = tier;
+    this.controller.triggerDetentClick();
+    if (tier === "onDemand") {
+      const eps = this.controller.allEpisodes();
+      if (!this.controller.currentEpisode && eps.length > 0) {
+        this.controller.playEpisode(eps[0]);
+      } else if (this.controller.currentEpisode) {
+        this.controller.activeTier = "onDemand";
+      }
+    } else {
+      this.controller.activeTier = "liveRadio";
+      const items = this.currentStripItems;
+      if (items.length > 0 && !items.some((x) => x.id === this.controller.currentStation.id)) {
+        this.controller.tuneToStation(items[0].raw, true);
+        this.saveConfigPatch({ lastStationID: items[0].raw.id });
+      }
+    }
+    this.render();
+  }
+
+  _activateStripItem(item) {
+    if (!item) return;
+    if (item.isEpisode) {
+      if (this.controller.currentEpisode?.id === item.id && this.controller.activeTier === "onDemand") {
+        this.controller.togglePlayPause();
+      } else {
+        this.controller.playEpisode(item.raw);
+      }
+    } else {
+      if (item.id === this.controller.currentStation.id && this.controller.activeTier === "liveRadio") {
+        this.controller.togglePlayPause();
+      } else {
+        this.controller.tuneToStation(item.raw, true);
+        this.saveConfigPatch({ lastStationID: item.raw.id });
+      }
+    }
+  }
+
+  _isWheelSlotActive(slot) {
+    if (!slot) return false;
+    if (slot.isEpisode) {
+      return this.controller.activeTier === "onDemand" && this.controller.currentEpisode && this.controller.currentEpisode.id === slot.episode.id;
+    }
+    return this.controller.activeTier === "liveRadio" && this.controller.currentStation.id === slot.station.id;
+  }
+
+  _selectWheelSlot(slot, allowToggleAndHide) {
+    if (!slot) return;
+    if (this._isWheelSlotActive(slot)) {
+      if (allowToggleAndHide) this.controller.togglePlayPause();
+      return;
+    }
+    if (slot.isEpisode) {
+      this.hudTier = "onDemand";
+      this.controller.playEpisode(slot.episode);
+    } else {
+      this.hudTier = "liveRadio";
+      this.controller.tuneToStation(slot.station, true);
+      this.saveConfigPatch({ lastStationID: slot.station.id });
+    }
+    if (allowToggleAndHide) {
+      setTimeout(() => postHost({ type: "hide-hud" }), 140);
+    }
+  }
+
+  stepActive(delta) {
+    if (this.config.displayMode === "gta5") {
+      const slots = this.wheelSlots;
+      if (slots.length <= 1) return;
+      const curIdx = Math.max(0, slots.findIndex((s) => this._isWheelSlotActive(s)));
+      const nextIdx = (((curIdx + delta) % slots.length) + slots.length) % slots.length;
+      this._selectWheelSlot(slots[nextIdx], false);
+      return;
+    }
+    const items = this.currentStripItems;
+    if (items.length <= 1) return;
+    const curId = this.hudTier === "onDemand" ? (this.controller.currentEpisode?.id || items[0].id) : this.controller.currentStation.id;
+    const idx = stepStationIndex(items.map((x) => x.id), curId, delta);
+    if (idx >= 0 && items[idx]) {
+      const target = items[idx];
+      if (target.isEpisode) this.controller.playEpisode(target.raw);
+      else {
+        this.controller.tuneToStation(target.raw, true);
+        this.saveConfigPatch({ lastStationID: target.raw.id });
+      }
+    }
+  }
+
+  render() {
+    if (!this.controller || !this.config) return;
+    const isMuted = !this.controller.isPlaying;
+    const isGta5 = this.config.displayMode === "gta5";
+
+    if (this.controller.staticFlashCounter !== this.lastFlashCount) {
+      this.lastFlashCount = this.controller.staticFlashCounter;
+      const fl = $("staticFlash");
+      fl.classList.add("flash");
+      setTimeout(() => fl.classList.remove("flash"), 115);
+    }
+
+    const app = $("app");
+    app.classList.toggle("is-muted", isMuted);
+    app.classList.toggle("mode-gta6", !isGta5);
+    app.classList.toggle("mode-gta5", isGta5);
+
+    $("gta6Hud").classList.toggle("hidden", isGta5);
+    $("gta5Hud").classList.toggle("hidden", !isGta5);
+
+    if (isGta5) this._renderGta5Wheel();
+    else this._renderGta6Hud();
+  }
+
+  _renderGta6Hud() {
+    const isMuted = !this.controller.isPlaying;
+    const items = this.currentStripItems;
+    const activeId = this.hudTier === "onDemand"
+      ? (this.controller.currentEpisode?.id || items[0]?.id)
+      : this.controller.currentStation.id;
+    const activeIdx = Math.max(0, items.findIndex((x) => x.id === activeId));
+
+    // Tier rail labels & active dot
+    $("lblTierFav").textContent = this.t("收藏", "FAVORITES");
+    $("lblTierRadio").textContent = this.t("电台", "RADIO");
+    $("lblTierOnDemand").textContent = this.t("随选收听", "ON DEMAND");
+    $("g6TierRail").querySelectorAll(".g6-tier-item").forEach((b) => {
+      b.classList.toggle("active", b.dataset.tier === this.hudTier);
+    });
+
+    // Right ⓧ 关闭 / 开启 button
+    $("lblPowerToggle").textContent = isMuted ? this.t("开启", "ON") : this.t("关闭", "OFF");
+    $("btnPowerToggle").classList.toggle("is-off", isMuted);
+
+    // Keycaps
+    $("btnKeyPrev").textContent = formatKeycapLabel(this.config.hudPrevKey || "ArrowLeft");
+    $("btnKeyNext").textContent = formatKeycapLabel(this.config.hudNextKey || "ArrowRight");
+
+    // Carousel tiles
+    const track = $("carouselTrack");
+    const listKey = `${this.hudTier}|${items.map((x) => x.id).join(",")}`;
+    if (track.dataset.key !== listKey) {
+      track.dataset.key = listKey;
+      track.innerHTML = "";
+      items.forEach((item) => {
+        const btn = document.createElement("button");
+        btn.className = "g6-tile";
+        btn.dataset.id = item.id;
+        btn.title = item.name;
+        btn.innerHTML = `<img src="${item.logoUrl}" alt="${item.name}" />`;
+        btn.onclick = () => this._activateStripItem(item);
+        btn.onmouseenter = () => {
+          if (item.id !== activeId) this.controller.triggerDetentClick();
+        };
+        track.appendChild(btn);
+      });
+    }
+
+    track.querySelectorAll(".g6-tile").forEach((el) => {
+      el.classList.toggle("selected", el.dataset.id === activeId);
+    });
+    this._centerCarousel(activeIdx);
+
+    // Scrubber thumb
+    const ratio = items.length <= 1 ? 0.5 : activeIdx / (items.length - 1);
+    const railW = $("scrubberRail").clientWidth || 196;
+    $("scrubberThumb").style.left = `${Math.round((railW - 14) * ratio)}px`;
+
+    // Pure GTA VI Typography
+    if (this.hudTier === "onDemand" && this.controller.currentEpisode) {
+      const ep = this.controller.currentEpisode;
+      $("lblStationName").textContent = ep.showName;
+      $("lblTrackTitle").textContent = isMuted ? this.t("已暂停", "PAUSED") : ep.title;
+      $("lblArtistName").textContent = ep.host || "";
+      $("btnFavInline").classList.add("hidden");
+
+      const total = Math.max(1, this.controller.episodeDuration || ep.duration);
+      $("g6OnDemandSeek").classList.remove("hidden");
+      $("epSeekSlider").max = String(Math.floor(total));
+      $("epSeekSlider").value = String(Math.floor(this.controller.episodeElapsed));
+      $("lblEpCur").textContent = formatTime(this.controller.episodeElapsed);
+      $("lblEpDur").textContent = formatTime(total);
+    } else {
+      const st = this.controller.currentStation;
+      $("lblStationName").textContent = this.stationDisplayName(st);
+      $("lblTrackTitle").textContent = isMuted
+        ? this.t("电台已关闭", "RADIO OFF")
+        : (this.controller.isBuffering ? this.t("调频中…", "TUNING…") : this.controller.currentTrackTitle);
+      $("lblArtistName").textContent = isMuted ? "" : (this.controller.currentArtist || "");
+
+      const favSet = new Set(this.config.favoriteStationIDs || []);
+      const liked = favSet.has(st.id);
+      $("btnFavInline").classList.remove("hidden");
+      $("btnFavInline").classList.toggle("liked", liked);
+      $("btnFavInline").textContent = liked ? "♥" : "♡";
+      $("g6OnDemandSeek").classList.add("hidden");
+    }
+  }
+
+  _centerCarousel(forcedIdx) {
+    const items = this.currentStripItems;
+    if (!items.length) return;
+    const activeId = this.hudTier === "onDemand"
+      ? (this.controller.currentEpisode?.id || items[0]?.id)
+      : this.controller.currentStation.id;
+    const idx = forcedIdx != null ? forcedIdx : Math.max(0, items.findIndex((x) => x.id === activeId));
+    const vpWidth = $("carouselViewport").clientWidth || 576;
+    const step = 100 + 14;
+    const itemCenter = idx * step + 50;
+    const tx = Math.round(vpWidth / 2 - itemCenter);
+    $("carouselTrack").style.transform = `translate3d(${tx}px, 0, 0)`;
+  }
+
+  _renderGta5Wheel() {
+    const slots = this.wheelSlots;
+    const container = $("wheelEmblems");
+    const listKey = slots.map((s) => s.id).join("|");
+    // 30 floating circular emblems (23 live stations + 7 podcasts) cleanly spaced around 43.2% radius
+    const ringPct = 43.2;
+
+    if (container.dataset.key !== listKey) {
+      container.dataset.key = listKey;
+      container.innerHTML = "";
+      slots.forEach((slot, idx) => {
+        const deg = -90 + (idx / slots.length) * 360;
+        const rad = (deg * Math.PI) / 180;
+        const xPct = 50 + Math.cos(rad) * ringPct;
+        const yPct = 50 + Math.sin(rad) * ringPct;
+
+        const btn = document.createElement("button");
+        btn.className = "g5-item";
+        btn.dataset.idx = String(idx);
+        btn.style.left = `${xPct.toFixed(2)}%`;
+        btn.style.top = `${yPct.toFixed(2)}%`;
+        btn.innerHTML = `<img src="${slot.logoUrl}" alt="${slot.displayName}" />`;
+        btn.title = slot.displayName;
+        container.appendChild(btn);
+      });
+    }
+
+    this._renderWheelFocusOnly();
+  }
+
+  _renderWheelFocusOnly() {
+    const slots = this.wheelSlots;
+    if (!slots.length) return;
+    const isMuted = !this.controller.isPlaying;
+    const activeIdx = Math.max(0, slots.findIndex((s) => this._isWheelSlotActive(s)));
+
+    const focusIdx = this.hoveredWheelIdx != null ? this.hoveredWheelIdx : activeIdx;
+    const slot = slots[focusIdx] || slots[activeIdx];
+    const isPreviewing = this.hoveredWheelIdx != null && focusIdx !== activeIdx;
+
+    $("wheelEmblems").querySelectorAll(".g5-item").forEach((el) => {
+      const idx = Number(el.dataset.idx);
+      el.classList.toggle("active", idx === activeIdx);
+      el.classList.toggle("hovered", this.hoveredWheelIdx != null && idx === focusIdx);
+    });
+
+    // Clean open GTA V center readout (supports both live stations & 7 On Demand podcasts)
+    if (slot.isEpisode) {
+      const ep = slot.episode;
+      $("wcName").textContent = ep.showName;
+      $("wcTrack").textContent = (!isPreviewing && isMuted) ? this.t("已暂停", "PAUSED") : ep.title;
+      $("wcArtist").textContent = (!isPreviewing && isMuted) ? "" : (ep.host || "");
+    } else {
+      const st = slot.station;
+      $("wcName").textContent = this.stationDisplayName(st);
+      if (isPreviewing) {
+        const preview = this.controller.livePreviewSubtitle(st);
+        const parts = preview.split(" — ");
+        if (parts.length >= 2) {
+          $("wcTrack").textContent = parts.slice(1).join(" — ");
+          $("wcArtist").textContent = parts[0];
+        } else {
+          $("wcTrack").textContent = preview;
+          $("wcArtist").textContent = "";
+        }
+      } else {
+        $("wcTrack").textContent = isMuted ? this.t("电台已关闭", "RADIO OFF") : this.controller.currentTrackTitle;
+        $("wcArtist").textContent = isMuted ? "" : this.controller.currentArtist;
+      }
+    }
+  }
+}
+
+const app = new ViceRadioHud();
+app.init();

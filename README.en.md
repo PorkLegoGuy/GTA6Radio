@@ -1,7 +1,8 @@
-# Vice Radio — Native iOS & Android GTA VI Radio Player
+# Vice Radio — Native iOS, Android & Windows GTA VI Radio Player
 
 ![iOS 17+](https://img.shields.io/badge/iOS-17.0%2B-000000?logo=apple)
 ![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B%20Phone%20%26%20Tablet-3DDC84?logo=android&logoColor=white)
+![Windows 10/11](https://img.shields.io/badge/Windows-10%2F11%20x64-0078D6?logo=windows&logoColor=white)
 ![SwiftUI & Compose](https://img.shields.io/badge/UI-SwiftUI%20%7C%20Jetpack%20Compose-F05138?logo=swift&logoColor=white)
 ![Built with Antigravity](https://img.shields.io/badge/Built%20with-Google%20Antigravity-4285F4?logo=google&logoColor=white)
 ![Powered by Gemini](https://img.shields.io/badge/Model-Gemini-8E75B2?logo=googlegemini&logoColor=white)
@@ -11,7 +12,7 @@
 
 > **by PorkLegoGuy** · Built with **Google Antigravity (Gemini)** · Original inspiration and backup test audio source by **ShrikarT**: [gta-radio-player](https://github.com/ShrikarT/gta-radio-player) ([gtamusic.fun](https://gtamusic.fun))
 
-A cross-platform native radio player (**iOS SwiftUI/UIKit + Android Kotlin/Jetpack Compose & Media3**) faithfully recreating the **Grand Theft Auto VI** radio experience across Phones and Tablets. Includes all **23 official live radio stations** plus **On Demand podcasts**, custom Cloudflare R2 / NAS remote manifests, offline caching, iOS Dynamic Island, and Android Media3 lock-screen & Bluetooth controls.
+A cross-platform native radio player (**iOS SwiftUI/UIKit + Android Kotlin/Jetpack Compose & Media3 + Windows Win32/WebView2**) faithfully recreating the **Grand Theft Auto VI** radio experience across Phones, Tablets, and Desktop. Includes all **23 official live radio stations** plus **7 On Demand podcasts**, custom Cloudflare R2 / NAS remote manifests, direct zero-transcode local `.ogg` pack playback on Windows, offline caching, iOS Dynamic Island, and Android Media3 lock-screen & Bluetooth controls.
 
 ---
 
@@ -46,6 +47,10 @@ A cross-platform native radio player (**iOS SwiftUI/UIKit + Android Kotlin/Jetpa
    - **Shared R2 Offline Mirror**: All 23 continuous station mixes and 7 On Demand podcasts stream directly from the shared Cloudflare R2 mirror with automatic failover to `gtamusic.fun`. Auto-caching is disabled by default while manual per-station offline caching remains available.
    - **Custom Remote Source**: Left blank by default with no prefilled private URLs; enter your own `manifest.json` or audio base URL in **Stations & Sources** and tap **Save** (mutually exclusive with the built-in source while preserving your saved URL).
    - **CarPlay Module Ready**: Full CarPlay templates exist in [`GTA6Radio/CarPlay/CarPlaySceneDelegate.swift`](GTA6Radio/CarPlay/CarPlaySceneDelegate.swift); CarPlay entitlements are disabled by default so you can sideload and sign with a free personal Apple ID, and can be re-enabled anytime with a paid Apple Developer account.
+
+5. **Lightweight Windows Desktop Client (`windows/`, ~7 MB One-Click Installer)**
+   - **Fullscreen DWM Acrylic Blur HUD & Dual Styles**: Faithfully recreates the GTA VI top horizontal radio strip (with Favorites / Radio / On Demand rail, white center frame, and `[←] ━━━▮━━ [→]` scrubber) alongside a 30-slot GTA V floating circular wheel (23 live stations + 7 podcasts). Supports hold-to-show / release-to-tune global hotkeys, top-edge hover summon for the horizontal bar, and pointer-aware auto-hide.
+   - **Direct Zero-Transcode `.ogg` Pack Import**: Link local station folders in-place (`.ogg`, `.m4a`, `.mp3`, `.flac`, `.wav` with `DJ & Idents` classification) without transcoding or copying, paired with a standalone system-tray Settings window featuring Per-Monitor HiDPI and automatic Windows Dark/Light mode support.
 
 ---
 
@@ -83,6 +88,16 @@ Located under [`android/`](android/) with R8 minification & resource shrinking (
 ```bash
 cd android
 ./gradlew testReleaseUnitTest assembleRelease
+```
+
+### Windows (Win32 C# + Edge WebView2)
+
+Located under [`windows/`](windows/). Uses Windows built-in `.NET Framework 4.8` compiler with no extra SDK required, producing a single ~7 MB `ViceRadio-Setup.exe` installer:
+
+```powershell
+cd windows
+powershell -ExecutionPolicy Bypass -File .\build.ps1
+# Output: windows\dist\ViceRadio-Setup.exe
 ```
 
 ---
