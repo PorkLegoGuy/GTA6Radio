@@ -18,6 +18,9 @@ android {
         buildConfigField("String", "VICE_SCANNER_HOST", "\"$scannerHost\"")
         val modelManifestUrl = (project.findProperty("VICE_MODEL_MANIFEST_URL") as? String)?.trim().orEmpty()
         buildConfigField("String", "VICE_MODEL_MANIFEST_URL", "\"$modelManifestUrl\"")
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
     }
 
     signingConfigs {
@@ -64,6 +67,9 @@ android {
     }
 
     packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }

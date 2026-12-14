@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">Vice Radio</string>
+    <string name="playback_channel_name">Vice Radio Playback</string>
 </resources>

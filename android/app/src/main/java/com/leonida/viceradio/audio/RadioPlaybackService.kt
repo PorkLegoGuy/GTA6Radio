@@ -6,9 +6,11 @@ import androidx.annotation.OptIn
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.leonida.viceradio.MainActivity
+import com.leonida.viceradio.R
 
 class RadioPlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
@@ -16,6 +18,13 @@ class RadioPlaybackService : MediaSessionService() {
     @OptIn(UnstableApi::class)
     override fun onCreate() {
         super.onCreate()
+        val notificationProvider = DefaultMediaNotificationProvider.Builder(this)
+            .setChannelId("vice_radio_playback")
+            .setChannelName(R.string.playback_channel_name)
+            .build()
+        notificationProvider.setSmallIcon(R.drawable.ic_notification_radio)
+        setMediaNotificationProvider(notificationProvider)
+
         val controller = RadioController.getInstance(this)
         val wrappedPlayer = object : ForwardingPlayer(controller.primaryPlayer) {
             override fun getAvailableCommands(): Player.Commands {
@@ -26,7 +35,9 @@ class RadioPlaybackService : MediaSessionService() {
                         Player.COMMAND_SEEK_TO_NEXT,
                         Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
                         Player.COMMAND_SEEK_TO_PREVIOUS,
-                        Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM
+                        Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
+                        Player.COMMAND_GET_CURRENT_MEDIA_ITEM,
+                        Player.COMMAND_GET_METADATA
                     )
                     .build()
             }
@@ -37,10 +48,16 @@ class RadioPlaybackService : MediaSessionService() {
                     Player.COMMAND_SEEK_TO_NEXT,
                     Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
                     Player.COMMAND_SEEK_TO_PREVIOUS,
-                    Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM -> true
+                    Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
+                    Player.COMMAND_GET_CURRENT_MEDIA_ITEM,
+                    Player.COMMAND_GET_METADATA -> true
                     else -> super.isCommandAvailable(command)
                 }
             }
+
+            override fun hasNextMediaItem(): Boolean = true
+
+            override fun hasPreviousMediaItem(): Boolean = true
 
             override fun play() {
                 if (controller.state.value.isRadioMuted) controller.togglePlayPause()
@@ -63,19 +80,19 @@ class RadioPlaybackService : MediaSessionService() {
             }
 
             override fun seekToNext() {
-                controller.stepStation(+1)
+                controller.stepMediaFromSystem(+1)
             }
 
             override fun seekToNextMediaItem() {
-                controller.stepStation(+1)
+                controller.stepMediaFromSystem(+1)
             }
 
             override fun seekToPrevious() {
-                controller.stepStation(-1)
+                controller.stepMediaFromSystem(-1)
             }
 
             override fun seekToPreviousMediaItem() {
-                controller.stepStation(-1)
+                controller.stepMediaFromSystem(-1)
             }
         }
 
@@ -92,6 +109,13 @@ class RadioPlaybackService : MediaSessionService() {
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        val player = mediaSession?.player
+        if (player == null || !player.playWhenReady || player.mediaItemCount == 0) {
+            stopSelf()
+        }
+    }
 
     override fun onDestroy() {
         mediaSession?.run {
