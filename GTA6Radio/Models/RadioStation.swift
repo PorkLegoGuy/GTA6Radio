@@ -59,8 +59,27 @@ enum SynthGenre: String, Codable, Sendable {
     case country
 }
 
+struct GTAGame: Identifiable, Hashable, Sendable {
+    let id: String
+    let title: String
+    let shortTitle: String
+    let chineseTitle: String
+    let year: Int
+    let accentHex: String
+    let secondaryHex: String
+    let logoAsset: String
+    let backdropAssets: [String]
+    let hasOnDemand: Bool
+    let stations: [RadioStation]
+
+    func localizedTitle(isChinese: Bool) -> String {
+        isChinese ? chineseTitle : title
+    }
+}
+
 struct RadioStation: Identifiable, Hashable, Sendable {
     let id: String
+    let gameID: String
     let name: String
     let frequency: String
     let genre: String
@@ -72,11 +91,54 @@ struct RadioStation: Identifiable, Hashable, Sendable {
     let isUnlockable: Bool
     let isRadioOff: Bool
     let logoFilename: String?
+    let logoAssetPath: String?
     let timedTracks: [TimedTrack]
     let songList: [String]
     let synthGenre: SynthGenre
     let defaultStreamURL: URL?
     let fallbackStreamURL: URL?
+
+    init(
+        id: String,
+        gameID: String = "vi",
+        name: String,
+        frequency: String,
+        genre: String,
+        hosts: String,
+        duration: TimeInterval,
+        accentHex: String,
+        secondaryHex: String,
+        isTalk: Bool,
+        isUnlockable: Bool,
+        isRadioOff: Bool,
+        logoFilename: String?,
+        logoAssetPath: String? = nil,
+        timedTracks: [TimedTrack],
+        songList: [String],
+        synthGenre: SynthGenre,
+        defaultStreamURL: URL?,
+        fallbackStreamURL: URL?
+    ) {
+        self.id = id
+        self.gameID = gameID
+        self.name = name
+        self.frequency = frequency
+        self.genre = genre
+        self.hosts = hosts
+        self.duration = duration
+        self.accentHex = accentHex
+        self.secondaryHex = secondaryHex
+        self.isTalk = isTalk
+        self.isUnlockable = isUnlockable
+        self.isRadioOff = isRadioOff
+        self.logoFilename = logoFilename
+        self.logoAssetPath = logoAssetPath
+        self.timedTracks = timedTracks
+        self.songList = songList
+        self.synthGenre = synthGenre
+        self.defaultStreamURL = defaultStreamURL
+        self.fallbackStreamURL = fallbackStreamURL
+    }
 
     static let radioOff = RadioStation(
         id: "radio-off",

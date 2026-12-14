@@ -172,11 +172,15 @@ enum MacLocalPackScanner {
         // Offline Cache directory scan
         let cacheRoot = MacConfigStore.cacheDir
         if let cacheFiles = try? fm.contentsOfDirectory(at: cacheRoot, includingPropertiesForKeys: [.fileSizeKey], options: [.skipsHiddenFiles]) {
+            let validIDs = Set(RadioCatalog.shared.allPlayableStations.map { $0.id })
             for f in cacheFiles {
                 let sz = Int64((try? f.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
                 result.totalCacheBytes += sz
                 let stem = f.deletingPathExtension().lastPathComponent
-                if RadioCatalog.shared.playableStations.contains(where: { $0.id == stem }) {
+                let restoredID = stem.replacingOccurrences(of: "__", with: ":")
+                if validIDs.contains(restoredID) {
+                    result.cachedStations.insert(restoredID)
+                } else if validIDs.contains(stem) {
                     result.cachedStations.insert(stem)
                 }
             }
@@ -186,9 +190,25 @@ enum MacLocalPackScanner {
         return result
     }
 
+    private static func safeCacheFileStem(for stationID: String) -> String {
+        stationID
+            .replacingOccurrences(of: ":", with: "__")
+            .replacingOccurrences(of: "/", with: "_")
+    }
+
     static func cachedAudioURL(forStationID stationID: String) -> URL? {
-        let candidate = MacConfigStore.cacheDir.appendingPathComponent("\(stationID).m4a")
-        return FileManager.default.fileExists(atPath: candidate.path) ? candidate : nil
+        let safe = safeCacheFileStem(for: stationID)
+        let candidate = MacConfigStore.cacheDir.appendingPathComponent("\(safe).m4a")
+        if FileManager.default.fileExists(atPath: candidate.path) {
+            return candidate
+        }
+        if safe != stationID {
+            let legacy = MacConfigStore.cacheDir.appendingPathComponent("\(stationID).m4a")
+            if FileManager.default.fileExists(atPath: legacy.path) {
+                return legacy
+            }
+        }
+        return nil
     }
 
     /// Resolves any audio URL; if it's a local `.ogg` file and ffmpeg is installed, transcodes to `.m4a` cleanly once so AVPlayer plays it natively.
@@ -234,17 +254,17 @@ enum MacLocalPackScanner {
         let fm = FileManager.default
         let root = MacConfigStore.cacheDir
         if let stationID, !stationID.isEmpty {
-            let target = root.appendingPathComponent("\(stationID).m4a")
+            let target = root.appendingPathComponent("\(safeCacheFileStem(for: stationID)).m4a")
             try? fm.removeItem(at: target)
         } else if let items = try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) {
             for item in items { try? fm.removeItem(at: item) }
         }
     }
 
-    static func downloadStationOffline(station: RadioStation) async -> Bool {
-        guard let remote = station.defaultStreamURL ?? station.fallbackStreamURL else { return false }
-        let dest = MacConfigStore.cacheDir.appendingPathComponent("\(station.id).m4a")
-        let candidates = [station.defaultStreamURL, station.fallbackStreamURL].compactMap { $0 }
+    static func downloadStationOffline(station: RadioStation, preferredURL: URL? = nil) async -> Bool {
+        guard let remote = preferredURL ?? station.defaultStreamURL ?? station.fallbackStreamURL else { return false }
+        let dest = MacConfigStore.cacheDir.appendingPathComponent("\(safeCacheFileStem(for: station.id)).m4a")
+        let candidates = [preferredURL, station.defaultStreamURL, station.fallbackStreamURL].compactMap { $0 }
         for url in candidates {
             do {
                 let (tmp, resp) = try await URLSession.shared.download(from: url)
@@ -266,13 +286,32 @@ enum MacLocalPackScanner {
     }
 
     static func resolveStationSlug(for components: [String]) -> String? {
-        for comp in components.reversed() {
-            let norm = normalizeSlug(comp)
-            for st in RadioCatalog.shared.playableStations {
-                let idNorm = normalizeSlug(st.id)
-                let nameNorm = normalizeSlug(st.name)
-                if norm == idNorm || norm == nameNorm || norm.contains(idNorm) || idNorm.contains(norm) {
-                    return st.id
+        let gameMatchedStations: [RadioStation] = {
+            let folderNorms = Set(components.dropLast().map { normalizeSlug($0) })
+            if let matchedGame = RadioCatalog.shared.games.first(where: { game in
+                folderNorms.contains(normalizeSlug(game.id)) || folderNorms.contains(normalizeSlug(game.shortTitle))
+            }) {
+                return matchedGame.stations
+            }
+            return []
+        }()
+        let searchPools: [[RadioStation]] = [
+            gameMatchedStations,
+            RadioCatalog.shared.playableStations,
+            RadioCatalog.shared.allPlayableStations
+        ]
+        for pool in searchPools where !pool.isEmpty {
+            for comp in components.reversed() {
+                let norm = normalizeSlug(comp)
+                for st in pool {
+                    let slugPart = st.id.split(separator: ":", maxSplits: 1).last.map(String.init) ?? st.id
+                    let idNorm = normalizeSlug(st.id)
+                    let slugNorm = normalizeSlug(slugPart)
+                    let nameNorm = normalizeSlug(st.name)
+                    if norm == idNorm || norm == slugNorm || norm == nameNorm
+                        || norm.contains(slugNorm) || slugNorm.contains(norm) {
+                        return st.id
+                    }
                 }
             }
         }

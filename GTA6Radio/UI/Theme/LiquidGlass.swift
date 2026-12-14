@@ -1,5 +1,29 @@
 import SwiftUI
 
+struct LiquidGlassContainer<Content: View>: View {
+    let spacing: CGFloat
+    @ViewBuilder let content: () -> Content
+
+    init(spacing: CGFloat = 10, @ViewBuilder content: @escaping () -> Content) {
+        self.spacing = spacing
+        self.content = content
+    }
+
+    var body: some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            GlassEffectContainer(spacing: spacing) {
+                content()
+            }
+        } else {
+            content()
+        }
+        #else
+        content()
+        #endif
+    }
+}
+
 private struct LiquidGlassShapeModifier<S: InsettableShape>: ViewModifier {
     let shape: S
     let tint: Color?
@@ -45,6 +69,12 @@ private struct LiquidGlassShapeModifier<S: InsettableShape>: ViewModifier {
     }
 }
 
+private struct LiquidGlassSheetBackgroundModifier: ViewModifier {
+    func body(content: Content) -> some View {
+        content.presentationBackground(.ultraThinMaterial)
+    }
+}
+
 extension View {
     func liquidGlassCapsule(tint: Color? = nil, interactive: Bool = true) -> some View {
         modifier(LiquidGlassShapeModifier(shape: Capsule(), tint: tint, interactive: interactive))
@@ -62,5 +92,13 @@ extension View {
                 interactive: interactive
             )
         )
+    }
+
+    func liquidGlassCard(cornerRadius: CGFloat = 20, tint: Color? = nil, interactive: Bool = false) -> some View {
+        liquidGlassRoundedRect(cornerRadius: cornerRadius, tint: tint, interactive: interactive)
+    }
+
+    func liquidGlassSheetBackground() -> some View {
+        modifier(LiquidGlassSheetBackgroundModifier())
     }
 }

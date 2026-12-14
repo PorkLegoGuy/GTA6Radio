@@ -45,15 +45,22 @@ if [[ ! -d "$BUILT_APP" ]]; then
   echo "ERROR: Built app not found at $BUILT_APP" >&2
   exit 1
 fi
-cp -R "$BUILT_APP" "$APP_OUT"
-codesign --force --deep --sign - "$APP_OUT"
+STAGE_ROOT="$(mktemp -d /tmp/viceradio_dmg.XXXXXX)"
+STAGE_APP="$STAGE_ROOT/Vice Radio.app"
+STAGE_DMG_DIR="$STAGE_ROOT/dmg"
+trap 'rm -rf "$STAGE_ROOT"' EXIT
+
+ditto --norsrc --noextattr "$BUILT_APP" "$STAGE_APP"
+xattr -cr "$STAGE_APP" 2>/dev/null || true
+codesign --force --deep --sign - "$STAGE_APP"
+
+cp -R "$STAGE_APP" "$APP_OUT"
 
 echo "[4/4] Packaging ViceRadio-macOS.dmg..."
 rm -rf "$DMG_STAGE" "$DMG_OUT"
-mkdir -p "$DMG_STAGE"
-cp -R "$APP_OUT" "$DMG_STAGE/Vice Radio.app"
-ln -s /Applications "$DMG_STAGE/Applications"
-hdiutil create -volname "Vice Radio" -srcfolder "$DMG_STAGE" -ov -format UDZO "$DMG_OUT" >/dev/null
-rm -rf "$DMG_STAGE"
+mkdir -p "$STAGE_DMG_DIR"
+ditto --norsrc "$STAGE_APP" "$STAGE_DMG_DIR/Vice Radio.app"
+ln -s /Applications "$STAGE_DMG_DIR/Applications"
+hdiutil create -volname "Vice Radio" -srcfolder "$STAGE_DMG_DIR" -ov -format UDZO "$DMG_OUT" >/dev/null
 
 ls -lh "$APP_OUT" "$DMG_OUT"

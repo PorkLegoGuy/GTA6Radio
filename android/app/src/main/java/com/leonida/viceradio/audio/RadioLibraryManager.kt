@@ -36,7 +36,8 @@ data class LibraryUiSnapshot(
     val useCustomRemoteSource: Boolean = false,
     val remoteManifestOrBaseUrl: String = "",
     val useGTAMusicFunSource: Boolean = true,
-    val autoCacheEnabled: Boolean = true,
+    val trialSourceBaseUrl: String = RadioLibraryManager.DEFAULT_TRIAL_BASE_URL,
+    val autoCacheEnabled: Boolean = false,
     val revision: Int = 0
 )
 
@@ -62,7 +63,9 @@ class RadioLibraryManager(
             useCustomRemoteSource = prefs.getBoolean(KEY_USE_CUSTOM, false),
             remoteManifestOrBaseUrl = prefs.getString(KEY_REMOTE_URL, "") ?: "",
             useGTAMusicFunSource = prefs.getBoolean(KEY_USE_GTAMUSIC, true),
-            autoCacheEnabled = prefs.getBoolean(KEY_AUTO_CACHE, true)
+            trialSourceBaseUrl = prefs.getString(KEY_TRIAL_BASE_URL, DEFAULT_TRIAL_BASE_URL)
+                ?.trim()?.ifBlank { DEFAULT_TRIAL_BASE_URL } ?: DEFAULT_TRIAL_BASE_URL,
+            autoCacheEnabled = prefs.getBoolean(KEY_AUTO_CACHE, false)
         )
     )
     val state: StateFlow<LibraryUiSnapshot> = _state.asStateFlow()
@@ -155,6 +158,46 @@ class RadioLibraryManager(
                 if (cleaned.lowercase().endsWith(".json")) syncRemoteSource() else rescanLibraries()
             }
         }
+    }
+
+    fun saveTrialSourceBaseUrl(rawUrl: String) {
+        val cleaned = rawUrl.trim().trimEnd('/')
+        if (cleaned.isEmpty()) {
+            resetTrialSourceBaseUrl()
+            return
+        }
+        prefs.edit().putString(KEY_TRIAL_BASE_URL, cleaned).apply()
+        _state.value = _state.value.copy(
+            trialSourceBaseUrl = cleaned,
+            lastSyncMessage = t("已保存试用源地址并立即生效", "Saved trial source URL")
+        )
+        rescanLibraries()
+    }
+
+    fun resetTrialSourceBaseUrl() {
+        prefs.edit().putString(KEY_TRIAL_BASE_URL, DEFAULT_TRIAL_BASE_URL).apply()
+        _state.value = _state.value.copy(
+            trialSourceBaseUrl = DEFAULT_TRIAL_BASE_URL,
+            lastSyncMessage = t("已恢复默认 gtamusic.fun 试用源", "Restored default gtamusic.fun trial source")
+        )
+        rescanLibraries()
+    }
+
+    fun resolvedTrialStreamUrl(station: RadioStation): String? {
+        val orig = station.defaultStreamUrl ?: station.fallbackStreamUrl ?: return null
+        val base = _state.value.trialSourceBaseUrl.trim().trimEnd('/')
+        if (base.isEmpty() || base == DEFAULT_TRIAL_BASE_URL) return orig
+        val file = orig.substringAfterLast('/')
+        return "$base/$file"
+    }
+
+    fun resolvedTrialPodcastUrl(episode: OnDemandEpisode): String? {
+        val orig = episode.remoteUrl ?: episode.fallbackRemoteUrl ?: return null
+        if (!_state.value.useGTAMusicFunSource) return orig
+        val base = _state.value.trialSourceBaseUrl.trim().trimEnd('/')
+        if (base.isEmpty() || base == DEFAULT_TRIAL_BASE_URL) return orig
+        val file = orig.substringAfterLast('/')
+        return "$base/$file"
     }
 
     fun syncRemoteSource() {
@@ -333,8 +376,10 @@ class RadioLibraryManager(
             } else {
                 val base = snapshot.remoteManifestOrBaseUrl.trim().trimEnd('/')
                 stationsCatalog.forEach { station ->
-                    val rUrl = "$base/${station.id}.m4a"
-                    val cached = existingCachedFile(station.id, "${station.id}.m4a", rUrl)
+                    val slug = station.id.substringAfterLast(':')
+                    val relPath = if (station.gameId == "vi") "${station.id}.m4a" else "games/${station.gameId}/$slug.m4a"
+                    val rUrl = "$base/$relPath"
+                    val cached = existingCachedFile(station.id, relPath, rUrl)
                     val clip = AudioClip(
                         id = "${station.id}-remote",
                         title = station.name,
@@ -343,7 +388,7 @@ class RadioLibraryManager(
                         duration = station.duration,
                         localPath = cached?.absolutePath,
                         remoteUrl = rUrl,
-                        relativePath = "${station.id}.m4a"
+                        relativePath = relPath
                     )
                     resultMap[station.id] = StationAudioLibrary(
                         stationId = station.id,
@@ -356,8 +401,8 @@ class RadioLibraryManager(
             }
         } else if (snapshot.useGTAMusicFunSource) {
             stationsCatalog.forEach { station ->
-                val url = station.defaultStreamUrl ?: return@forEach
-                val rel = "gtamusic-${station.id}.m4a"
+                val url = resolvedTrialStreamUrl(station) ?: return@forEach
+                val rel = "gtamusic-${safeFolderName(station.id)}.m4a"
                 val cached = existingCachedFile(station.id, rel, url)
                 val clip = AudioClip(
                     id = "${station.id}-gtamusic",
@@ -455,7 +500,7 @@ class RadioLibraryManager(
 
     fun clearCache(stationId: String) {
         if (activeAutoCacheStationId == stationId) cancelAutoCache()
-        File(cacheStationsDir, stationId).deleteRecursively()
+        File(cacheStationsDir, safeFolderName(stationId)).deleteRecursively()
         rescanLibraries()
         _state.value = _state.value.copy(
             lastSyncMessage = t("已清除 $stationId 的离线缓存", "Cleared cache for $stationId")
@@ -477,8 +522,10 @@ class RadioLibraryManager(
         return cacheStationsDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
     }
 
+    private fun safeFolderName(stationId: String): String = stationId.replace(":", "__")
+
     private fun cachedTargetFile(stationId: String, relativePath: String, remoteUrl: String): File {
-        val stationDir = File(cacheStationsDir, stationId)
+        val stationDir = File(cacheStationsDir, safeFolderName(stationId))
         val prefix = "$stationId/"
         val rawRel = if (relativePath.startsWith(prefix)) relativePath.removePrefix(prefix) else relativePath
         val rel = rawRel.ifBlank { remoteUrl.substringAfterLast('/', "clip.m4a").ifBlank { "clip.m4a" } }
@@ -529,7 +576,8 @@ class RadioLibraryManager(
 
     private fun enforceCacheLimit(protectedStationId: String) {
         if (totalCachedBytes() <= MAX_AUTO_CACHE_BYTES) return
-        val folders = cacheStationsDir.listFiles()?.filter { it.isDirectory && it.name != protectedStationId }
+        val protected = safeFolderName(protectedStationId)
+        val folders = cacheStationsDir.listFiles()?.filter { it.isDirectory && it.name != protected }
             ?.sortedBy { it.lastModified() } ?: return
         for (dir in folders) {
             if (totalCachedBytes() <= MAX_AUTO_CACHE_BYTES) break
@@ -655,9 +703,11 @@ class RadioLibraryManager(
     )
 
     companion object {
+        const val DEFAULT_TRIAL_BASE_URL = "https://audio.gtamusic.fun/stations"
         private const val KEY_USE_CUSTOM = "gta6.useCustomRemoteSource"
         private const val KEY_REMOTE_URL = "gta6.remoteManifestOrBaseURL"
         private const val KEY_USE_GTAMUSIC = "gta6.useGTAMusicFunSource"
+        private const val KEY_TRIAL_BASE_URL = "gta6.trialSourceBaseURL"
         private const val KEY_AUTO_CACHE = "gta6.autoCacheEnabled"
         private const val KEY_R2_MIRROR_V2 = "gta6.r2OfflineMirrorV2"
         private const val MAX_AUTO_CACHE_BYTES = 1_200_000_000L

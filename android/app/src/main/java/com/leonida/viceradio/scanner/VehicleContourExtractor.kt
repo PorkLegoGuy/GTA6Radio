@@ -288,8 +288,27 @@ object VehicleContourExtractor {
     }
 
     /**
-     * Extracts a clean foreground alpha mask centered at the reticle via 4-edge cluster
-     * contrast + Sobel edges + hole fill + coverage safeguard.
+     * Extracts a clean foreground alpha mask prioritizing bundled/downloaded YOLO11n-seg ONNX
+     * with heuristic 4-edge cluster + Sobel fallback.
+     */
+    fun extractContourWithSegmenter(context: android.content.Context, bitmap: Bitmap): ExtractedVehicleContour {
+        val seg = OnnxVehicleSegmenter.segmentStill(context, bitmap)
+        if (seg != null) {
+            val jpeg = prepareFastUploadJpeg(bitmap, seg.normalizedBox)
+            return ExtractedVehicleContour(
+                maskBitmap = seg.maskBitmap,
+                imageWidth = bitmap.width,
+                imageHeight = bitmap.height,
+                normalizedBox = seg.normalizedBox,
+                uploadJpegBytes = jpeg
+            )
+        }
+        return extractContour(bitmap)
+    }
+
+    /**
+     * Pure-Kotlin heuristic fallback: extracts foreground alpha mask centered at the reticle
+     * via 4-edge cluster contrast + Sobel edges + hole fill + coverage safeguard.
      */
     fun extractContour(bitmap: Bitmap): ExtractedVehicleContour {
         val gridW = 144

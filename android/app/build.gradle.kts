@@ -12,10 +12,12 @@ android {
         applicationId = "com.leonida.viceradio"
         minSdk = 26
         targetSdk = 35
-        versionCode = 21
-        versionName = "1.0.16"
+        versionCode = 22
+        versionName = "1.0.17"
         val scannerHost = (project.findProperty("VICE_SCANNER_HOST") as? String)?.trim().orEmpty()
         buildConfigField("String", "VICE_SCANNER_HOST", "\"$scannerHost\"")
+        val modelManifestUrl = (project.findProperty("VICE_MODEL_MANIFEST_URL") as? String)?.trim().orEmpty()
+        buildConfigField("String", "VICE_MODEL_MANIFEST_URL", "\"$modelManifestUrl\"")
     }
 
     signingConfigs {
@@ -28,10 +30,15 @@ android {
     }
 
     buildTypes {
+        val hasReleaseKeystore = file("../keystore/viceradio-release.jks").exists()
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            signingConfig = signingConfigs.getByName("release")
+            signingConfig = if (hasReleaseKeystore) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -77,6 +84,7 @@ dependencies {
     implementation("androidx.camera:camera-camera2:1.4.0")
     implementation("androidx.camera:camera-lifecycle:1.4.0")
     implementation("androidx.camera:camera-view:1.4.0")
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
 
     testImplementation("junit:junit:4.13.2")

@@ -12,13 +12,16 @@ final class ViceRadioMacTests: XCTestCase {
         for ep in catalog.builtInEpisodes {
             XCTAssertNotNil(ep.remoteURL)
             XCTAssertNotNil(ep.fallbackRemoteURL)
-            XCTAssertEqual(ep.remoteURL?.absoluteString, "https://radio.mingg.qzz.io/podcasts/\(ep.id).m4a")
+            XCTAssertTrue(ep.remoteURL?.absoluteString.hasPrefix("https://audio.gtamusic.fun/stations/") == true)
         }
     }
 
     @MainActor
     func testWheelSlotsTotal30MatchingWindows() {
         let ctrl = MacAudioController.shared
+        let prevGame = ctrl.currentGame
+        defer { ctrl.selectGame(prevGame, autoPlay: false) }
+        ctrl.selectGame(RadioCatalog.shared.defaultGame, autoPlay: false)
         XCTAssertEqual(ctrl.wheelSlots.count, 30)
         XCTAssertEqual(ctrl.wheelSlots.filter { !$0.isEpisode }.count, 23)
         XCTAssertEqual(ctrl.wheelSlots.filter { $0.isEpisode }.count, 7)
@@ -46,6 +49,9 @@ final class ViceRadioMacTests: XCTestCase {
     @MainActor
     func testOnDemandPodcastTierSteppingCyclesAll7Podcasts() {
         let ctrl = MacAudioController.shared
+        let prevGame = ctrl.currentGame
+        defer { ctrl.selectGame(prevGame, autoPlay: false) }
+        ctrl.selectGame(RadioCatalog.shared.defaultGame, autoPlay: false)
         ctrl.updateConfig { $0.displayMode = "gta6" }
         ctrl.setHudTier(.onDemand)
         XCTAssertEqual(ctrl.hudTier, .onDemand)

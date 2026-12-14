@@ -31,7 +31,12 @@ targets:
       - path: ../GTA6Radio/Audio/AudioLevelingTap.swift
       - path: ../GTA6Radio/Resources/gtavi_data.json
         buildPhase: resources
+      - path: ../GTA6Radio/Resources/gta_games_catalog.json
+        buildPhase: resources
       - path: ../GTA6Radio/Resources/StationLogos
+        type: folder
+        buildPhase: resources
+      - path: ../GTA6Radio/Resources/GameAssets
         type: folder
         buildPhase: resources
       - path: Resources/AppIcon.icns

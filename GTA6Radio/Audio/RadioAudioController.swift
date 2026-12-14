@@ -13,8 +13,9 @@ final class RadioAudioController: ObservableObject {
     static let shared = RadioAudioController()
 
     // MARK: - Playback & UI State
-    @Published private(set) var currentStation: RadioStation = RadioCatalog.shared.playableStations.first ?? .radioOff
-    @Published private(set) var lastPlayableStationID: String = RadioCatalog.shared.playableStations.first?.id ?? "flash-fm"
+    @Published private(set) var currentGame: GTAGame = RadioCatalog.shared.defaultGame
+    @Published private(set) var currentStation: RadioStation = RadioCatalog.shared.defaultGame.stations.first ?? .radioOff
+    @Published private(set) var lastPlayableStationID: String = RadioCatalog.shared.defaultGame.stations.first?.id ?? "flash-fm"
     @Published private(set) var isPlaying: Bool = false
     @Published private(set) var isBuffering: Bool = false
 
@@ -244,22 +245,37 @@ final class RadioAudioController: ObservableObject {
 
         if ProcessInfo.processInfo.arguments.contains("--start-muted") {
             turnRadioOff()
-        } else if !ProcessInfo.processInfo.arguments.contains("--no-auto-tune") {
-            Task { @MainActor in
-                try? await Task.sleep(nanoseconds: 500_000_000)
-                if !self.isPlaying && !self.currentStation.isRadioOff {
-                    self.tuneToStation(self.currentStation, playStatic: false)
-                }
-            }
         }
     }
 
     // MARK: - Public Controls
 
+    func enterGame(_ game: GTAGame, autoPlay: Bool = true) {
+        currentGame = game
+        if !game.hasOnDemand && activeTier == .onDemand {
+            activeTier = .liveRadio
+        }
+        let perGameKey = "gta.lastStation.\(game.id)"
+        let savedID = UserDefaults.standard.string(forKey: perGameKey)
+        let target = game.stations.first(where: { $0.id == savedID })
+            ?? game.stations.first
+            ?? .radioOff
+        guard !target.isRadioOff else { return }
+
+        if autoPlay {
+            tuneToStation(target, playStatic: true)
+        } else {
+            currentStation = target
+            lastPlayableStationID = target.id
+            refreshMetadataPreviewOnly()
+            updateNowPlayingInfo()
+        }
+    }
+
     func togglePlayPause() {
         if isRadioMuted {
             let target = currentStation.isRadioOff
-                ? (catalog.station(id: lastPlayableStationID) ?? catalog.playableStations.first ?? .radioOff)
+                ? (currentGame.stations.first(where: { $0.id == lastPlayableStationID }) ?? currentGame.stations.first ?? .radioOff)
                 : currentStation
             if activeTier == .onDemand, let ep = currentEpisode {
                 playEpisode(ep)
@@ -304,8 +320,8 @@ final class RadioAudioController: ObservableObject {
         sleepTimerRemainingSeconds = nil
         stopAllAudio()
         if currentStation.isRadioOff {
-            currentStation = catalog.station(id: lastPlayableStationID)
-                ?? catalog.playableStations.first
+            currentStation = currentGame.stations.first(where: { $0.id == lastPlayableStationID })
+                ?? currentGame.stations.first
                 ?? .radioOff
         } else {
             lastPlayableStationID = currentStation.id
@@ -350,6 +366,7 @@ final class RadioAudioController: ObservableObject {
         currentStation = station
         lastPlayableStationID = station.id
         UserDefaults.standard.set(station.id, forKey: "gta6.lastStationID")
+        UserDefaults.standard.set(station.id, forKey: "gta.lastStation.\(station.gameID)")
 
         if playStatic {
             staticFlashCounter += 1
@@ -418,11 +435,12 @@ final class RadioAudioController: ObservableObject {
     }
 
     func stepStation(delta: Int) {
-        let ids = catalog.playableStations.map(\.id)
+        let pool = currentGame.stations
+        let ids = pool.map(\.id)
         let currentID = currentStation.isRadioOff ? nil : currentStation.id
         let nextIdx = BroadcastTimelineEngine.stepStation(ids: ids, currentID: currentID, delta: delta)
-        guard nextIdx >= 0, nextIdx < catalog.playableStations.count else { return }
-        tuneToStation(catalog.playableStations[nextIdx], playStatic: true)
+        guard nextIdx >= 0, nextIdx < pool.count else { return }
+        tuneToStation(pool[nextIdx], playStatic: true)
     }
 
     func toggleFavorite(_ stationID: String) {
@@ -457,7 +475,10 @@ final class RadioAudioController: ObservableObject {
         }
         HapticManager.shared.heavySwitch()
 
-        if let url = episode.localFileURL ?? episode.remoteURL {
+        let remoteEpisodeURL: URL? = libraryManager.useGTAMusicFunSource
+            ? libraryManager.resolvedTrialPodcastURL(for: episode)
+            : episode.remoteURL
+        if let url = episode.localFileURL ?? remoteEpisodeURL {
             demoSynth.stop()
             stopDualDeckOverlayAndTimers()
             currentSourceStatus = episode.localFileURL != nil ? .localFiles : .remoteStream
@@ -867,7 +888,7 @@ final class RadioAudioController: ObservableObject {
             Task { @MainActor [weak self] in
                 guard let self, self.isPlaying, item === self.player.currentItem else { return }
                 self.consecutivePrimaryFailures += 1
-                if self.activeTier == .liveRadio && !self.currentStation.isRadioOff && self.consecutivePrimaryFailures < 3 {
+                if self.activeTier == .liveRadio && !self.currentStation.isRadioOff && self.consecutivePrimaryFailures < 3 && self.activeSegment?.isContinuousRecording == false {
                     self.advanceFromPrimaryEnd()
                 } else {
                     self.fallbackAfterNetworkFailure(failedURL: expectedURL)

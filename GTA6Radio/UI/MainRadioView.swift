@@ -6,19 +6,81 @@ struct MainRadioView: View {
     @ObservedObject private var l10n = LocalizationManager.shared
     @State private var showFavoritesOnly = false
     @State private var showSettings = false
+    @State private var showCustomSleepAlert = false
+    @State private var customSleepMinutesText = "30"
     @State private var showScanner = ProcessInfo.processInfo.arguments.contains("--open-scanner")
         || ProcessInfo.processInfo.arguments.contains("--open-scanner-demo")
         || ProcessInfo.processInfo.arguments.contains("--open-scanner-loading")
+    @State private var isShowingHome = !(ProcessInfo.processInfo.arguments.contains("--open-scanner")
+        || ProcessInfo.processInfo.arguments.contains("--open-scanner-demo")
+        || ProcessInfo.processInfo.arguments.contains("--open-scanner-loading"))
+
+    private var activeGameStations: [RadioStation] {
+        controller.currentGame.stations
+    }
 
     private var favoriteStations: [RadioStation] {
-        RadioCatalog.shared.playableStations.filter { controller.isFavorite($0.id) }
+        activeGameStations.filter { controller.isFavorite($0.id) }
     }
 
     private var visibleStations: [RadioStation] {
-        showFavoritesOnly ? favoriteStations : RadioCatalog.shared.playableStations
+        showFavoritesOnly ? favoriteStations : activeGameStations
     }
 
     var body: some View {
+        Group {
+            if isShowingHome {
+                GameSelectorHomeView(
+                    controller: controller,
+                    libraryManager: libraryManager,
+                    onEnterGame: { game in
+                        showFavoritesOnly = false
+                        controller.enterGame(game, autoPlay: true)
+                        withAnimation(.snappy(duration: 0.28)) {
+                            isShowingHome = false
+                        }
+                    },
+                    onOpenScanner: { showScanner = true },
+                    onOpenSettings: { showSettings = true }
+                )
+                .transition(.opacity)
+            } else {
+                radioHUDContent
+                    .transition(.opacity)
+            }
+        }
+        .sheet(isPresented: $showSettings) {
+            LibrarySettingsView(controller: controller, libraryManager: libraryManager)
+                .liquidGlassSheetBackground()
+        }
+        .alert(l10n.isChinese ? "自定义定时关闭" : "Custom Sleep Timer", isPresented: $showCustomSleepAlert) {
+            TextField(l10n.isChinese ? "分钟 (1-480)" : "Minutes (1-480)", text: $customSleepMinutesText)
+                .keyboardType(.numberPad)
+            Button(l10n.isChinese ? "确定" : "Set") {
+                let clean = customSleepMinutesText.trimmingCharacters(in: .whitespacesAndNewlines)
+                if let mins = Int(clean), (1...480).contains(mins) {
+                    controller.setSleepTimer(minutes: mins)
+                }
+            }
+            Button(l10n.isChinese ? "取消" : "Cancel", role: .cancel) {}
+        }
+        .fullScreenCover(isPresented: $showScanner) {
+            let mode: BinocularScannerView.InitialLaunchMode = {
+                if ProcessInfo.processInfo.arguments.contains("--open-scanner-loading") {
+                    return .demoLoading
+                }
+                if ProcessInfo.processInfo.arguments.contains("--open-scanner-demo") {
+                    return .demoCompleted
+                }
+                return .live
+            }()
+            BinocularScannerView(initialMode: mode)
+        }
+        .preferredColorScheme(.dark)
+    }
+
+    @ViewBuilder
+    private var radioHUDContent: some View {
         GeometryReader { geo in
             let isLandscape = geo.size.width > geo.size.height
 
@@ -26,7 +88,7 @@ struct MainRadioView: View {
                 topHUDHeader(width: geo.size.width, isLandscape: isLandscape)
 
                 Group {
-                    if controller.activeTier == .liveRadio {
+                    if controller.activeTier == .liveRadio || !controller.currentGame.hasOnDemand {
                         if showFavoritesOnly && favoriteStations.isEmpty {
                             emptyFavoritesView(isLandscape: isLandscape)
                         } else if controller.displayMode == .gta6Carousel {
@@ -48,6 +110,8 @@ struct MainRadioView: View {
         }
         .background {
             SlowMoBackdropView(
+                gameID: controller.currentGame.id,
+                gameBackdropAssets: controller.currentGame.backdropAssets,
                 accentHex: controller.currentStation.accentHex,
                 secondaryHex: controller.currentStation.secondaryHex,
                 isScrubbing: controller.isScrubbingSelector,
@@ -76,22 +140,6 @@ struct MainRadioView: View {
                 controller.tuneToStation(firstFav, playStatic: false)
             }
         }
-        .sheet(isPresented: $showSettings) {
-            LibrarySettingsView(controller: controller, libraryManager: libraryManager)
-        }
-        .fullScreenCover(isPresented: $showScanner) {
-            let mode: BinocularScannerView.InitialLaunchMode = {
-                if ProcessInfo.processInfo.arguments.contains("--open-scanner-loading") {
-                    return .demoLoading
-                }
-                if ProcessInfo.processInfo.arguments.contains("--open-scanner-demo") {
-                    return .demoCompleted
-                }
-                return .live
-            }()
-            BinocularScannerView(initialMode: mode)
-        }
-        .preferredColorScheme(.dark)
     }
 
     @ViewBuilder
@@ -118,8 +166,8 @@ struct MainRadioView: View {
                 showFavoritesOnly = false
             } label: {
                 Text(l10n.isChinese
-                     ? "查看全部 \(RadioCatalog.shared.playableStations.count) 个电台"
-                     : "Browse All \(RadioCatalog.shared.playableStations.count) Stations")
+                     ? "查看全部 \(activeGameStations.count) 个电台"
+                     : "Browse All \(activeGameStations.count) Stations")
                     .font(.system(size: 13, weight: .bold, design: .rounded))
                     .foregroundStyle(LeonidaTheme.warmIvory)
                     .padding(.horizontal, 16)
@@ -135,197 +183,232 @@ struct MainRadioView: View {
 
     @ViewBuilder
     private func topHUDHeader(width: CGFloat, isLandscape: Bool) -> some View {
-        ZStack {
-            HStack {
-                // Vice Radio Brand Pill — left edge
-                HStack(spacing: 4) {
-                    if let badge = StationLogoLoader.gtaVIBadge() {
-                        Image(uiImage: badge)
-                            .resizable()
-                            .scaledToFit()
-                            .frame(height: isLandscape ? 16 : 15)
-                    }
-                    Text("VICE RADIO")
-                        .font(.system(size: isLandscape ? 10 : 9, weight: .black, design: .monospaced))
-                        .foregroundStyle(LeonidaTheme.warmIvory)
-                        .lineLimit(1)
-                }
-                .padding(.horizontal, isLandscape ? 9 : 7.5)
-                .padding(.vertical, 6)
-                .liquidGlassCapsule(interactive: false)
-                .fixedSize()
-
-                Spacer(minLength: 4)
-
-                Button {
-                    HapticManager.shared.softTap()
-                    showScanner = true
-                } label: {
-                    ZStack {
-                        WAiNKGradientBadge(size: isLandscape ? 19 : 21)
-                    }
-                    .frame(width: isLandscape ? 28 : 30, height: isLandscape ? 28 : 30)
-                    .liquidGlassCircle()
-                    .shadow(color: LeonidaTheme.cyanGlow.opacity(0.28), radius: 3)
-                }
-                .buttonStyle(.plain)
-            }
-
-            // Strictly centered dual-tier switch right beneath Dynamic Island
-            HStack(spacing: 2) {
-                ForEach(RadioTier.allCases) { tier in
-                    let active = controller.activeTier == tier
+        LiquidGlassContainer(spacing: 8) {
+            ZStack {
+                HStack {
                     Button {
-                        withAnimation(.snappy(duration: 0.22)) {
-                            controller.activeTier = tier
+                        HapticManager.shared.softTap()
+                        withAnimation(.snappy(duration: 0.25)) {
+                            isShowingHome = true
                         }
                     } label: {
-                        Text(tier.localizedTitle)
-                            .font(.system(size: isLandscape ? 10 : 9.5, weight: .black, design: .monospaced))
-                            .foregroundStyle(active ? LeonidaTheme.warmIvory : LeonidaTheme.mutedIvory)
-                            .padding(.horizontal, isLandscape ? 10 : 7.5)
-                            .padding(.vertical, 6)
-                            .background(
-                                Capsule()
-                                    .fill(active ? AnyShapeStyle(LeonidaTheme.neonGradient) : AnyShapeStyle(Color.clear))
-                            )
+                        HStack(spacing: 5) {
+                            Image(systemName: "chevron.left")
+                                .font(.system(size: 10.5, weight: .black))
+                            if let gameLogo = StationLogoLoader.image(atAssetPath: controller.currentGame.logoAsset, maxPixelSize: 120) {
+                                Image(uiImage: gameLogo)
+                                    .resizable()
+                                    .scaledToFit()
+                                    .frame(height: isLandscape ? 16 : 15)
+                            } else {
+                                Text(controller.currentGame.shortTitle)
+                                    .font(.system(size: isLandscape ? 10 : 9.5, weight: .black, design: .monospaced))
+                            }
+                        }
+                        .foregroundStyle(LeonidaTheme.warmIvory)
+                        .padding(.horizontal, isLandscape ? 10 : 8.5)
+                        .padding(.vertical, 6)
+                        .liquidGlassCapsule()
+                        .fixedSize()
+                    }
+                    .buttonStyle(.plain)
+
+                    Spacer(minLength: 4)
+
+                    Button {
+                        HapticManager.shared.softTap()
+                        showScanner = true
+                    } label: {
+                        ZStack {
+                            WAiNKGradientBadge(size: isLandscape ? 19 : 21)
+                        }
+                        .frame(width: isLandscape ? 28 : 30, height: isLandscape ? 28 : 30)
+                        .liquidGlassCircle()
+                        .shadow(color: LeonidaTheme.cyanGlow.opacity(0.28), radius: 3)
                     }
                     .buttonStyle(.plain)
                 }
+
+                if controller.currentGame.hasOnDemand {
+                    // Strictly centered dual-tier switch right beneath Dynamic Island
+                    HStack(spacing: 2) {
+                        ForEach(RadioTier.allCases) { tier in
+                            let active = controller.activeTier == tier
+                            Button {
+                                withAnimation(.snappy(duration: 0.22)) {
+                                    controller.activeTier = tier
+                                }
+                            } label: {
+                                Text(tier.localizedTitle)
+                                    .font(.system(size: isLandscape ? 10 : 9.5, weight: .black, design: .monospaced))
+                                    .foregroundStyle(active ? LeonidaTheme.warmIvory : LeonidaTheme.mutedIvory)
+                                    .padding(.horizontal, isLandscape ? 10 : 7.5)
+                                    .padding(.vertical, 6)
+                                    .background(
+                                        Capsule()
+                                            .fill(active ? AnyShapeStyle(LeonidaTheme.neonGradient) : AnyShapeStyle(Color.clear))
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(3)
+                    .liquidGlassCapsule()
+                    .fixedSize()
+                } else {
+                    Text(controller.currentGame.shortTitle.uppercased())
+                        .font(.system(size: isLandscape ? 10.5 : 10, weight: .black, design: .monospaced))
+                        .foregroundStyle(LeonidaTheme.warmIvory)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .liquidGlassCapsule(tint: Color(hex: controller.currentGame.accentHex), interactive: false)
+                        .fixedSize()
+                }
             }
-            .padding(3)
-            .liquidGlassCapsule()
-            .fixedSize()
+            .padding(.horizontal, 14)
         }
-        .padding(.horizontal, 14)
     }
 
     @ViewBuilder
     private func bottomQuickBar(isLandscape: Bool) -> some View {
         let isRadioActive = !controller.isRadioMuted
 
-        HStack(spacing: 6) {
-            if controller.activeTier == .liveRadio {
-                Button {
-                    HapticManager.shared.softTap()
-                    withAnimation(.snappy(duration: 0.25)) {
-                        controller.displayMode = controller.displayMode == .gta6Carousel ? .classicWheel : .gta6Carousel
-                    }
-                } label: {
-                    Label(
-                        controller.displayMode == .gta6Carousel
-                            ? (l10n.isChinese ? "轮盘模式" : "Wheel Mode")
-                            : (l10n.isChinese ? "GTA VI 横条" : "GTA VI Bar"),
-                        systemImage: controller.displayMode == .gta6Carousel ? "circle.dotted" : "rectangle.split.3x1"
-                    )
-                    .font(.system(size: 11, weight: .bold, design: .rounded))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
-                    .foregroundStyle(LeonidaTheme.warmIvory)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, isLandscape ? 6 : 7)
-                    .liquidGlassCapsule()
-                }
-                .buttonStyle(.plain)
-
-                Button {
-                    HapticManager.shared.softTap()
-                    showFavoritesOnly.toggle()
-                } label: {
-                    Label(
-                        showFavoritesOnly
-                            ? (l10n.isChinese ? "仅看收藏 (\(favoriteStations.count))" : "Favorites (\(favoriteStations.count))")
-                            : (l10n.isChinese ? "全部 \(RadioCatalog.shared.playableStations.count) 台" : "All \(RadioCatalog.shared.playableStations.count)"),
-                        systemImage: showFavoritesOnly ? "heart.fill" : "antenna.radiowaves.left.and.right"
-                    )
-                    .font(.system(size: 11, weight: .bold, design: .rounded))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
-                    .foregroundStyle(showFavoritesOnly ? LeonidaTheme.coralPink : LeonidaTheme.warmIvory)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, isLandscape ? 6 : 7)
-                    .liquidGlassCapsule(tint: showFavoritesOnly ? LeonidaTheme.coralPink : nil)
-                }
-                .buttonStyle(.plain)
-            }
-
-            Spacer(minLength: 4)
-
+        LiquidGlassContainer(spacing: 6) {
             HStack(spacing: 6) {
-                Menu {
-                    ForEach([15, 30, 45, 60, 90], id: \.self) { mins in
-                        Button {
-                            controller.setSleepTimer(minutes: mins)
-                        } label: {
-                            Text(l10n.isChinese ? "\(mins) 分钟后关闭" : "\(mins) min")
+                if controller.activeTier == .liveRadio {
+                    Button {
+                        HapticManager.shared.softTap()
+                        withAnimation(.snappy(duration: 0.25)) {
+                            controller.displayMode = controller.displayMode == .gta6Carousel ? .classicWheel : .gta6Carousel
                         }
+                    } label: {
+                        Label(
+                            controller.displayMode == .gta6Carousel
+                                ? (l10n.isChinese ? "轮盘模式" : "Wheel Mode")
+                                : (l10n.isChinese ? "横条模式" : "Bar Mode"),
+                            systemImage: controller.displayMode == .gta6Carousel ? "circle.dotted" : "rectangle.split.3x1"
+                        )
+                        .font(.system(size: 11, weight: .bold, design: .rounded))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                        .foregroundStyle(LeonidaTheme.warmIvory)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, isLandscape ? 6 : 7)
+                        .liquidGlassCapsule()
                     }
-                    if controller.isSleepTimerActive {
+                    .buttonStyle(.plain)
+
+                    Button {
+                        HapticManager.shared.softTap()
+                        showFavoritesOnly.toggle()
+                    } label: {
+                        Label(
+                            showFavoritesOnly
+                                ? (l10n.isChinese ? "仅看收藏 (\(favoriteStations.count))" : "Favorites (\(favoriteStations.count))")
+                                : (l10n.isChinese ? "全部 \(activeGameStations.count) 台" : "All \(activeGameStations.count)"),
+                            systemImage: showFavoritesOnly ? "heart.fill" : "antenna.radiowaves.left.and.right"
+                        )
+                        .font(.system(size: 11, weight: .bold, design: .rounded))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                        .foregroundStyle(showFavoritesOnly ? LeonidaTheme.coralPink : LeonidaTheme.warmIvory)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, isLandscape ? 6 : 7)
+                        .liquidGlassCapsule(tint: showFavoritesOnly ? LeonidaTheme.coralPink : nil)
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                Spacer(minLength: 4)
+
+                HStack(spacing: 6) {
+                    Menu {
+                        ForEach([15, 30, 45, 60, 90], id: \.self) { mins in
+                            Button {
+                                controller.setSleepTimer(minutes: mins)
+                            } label: {
+                                Text(l10n.isChinese ? "\(mins) 分钟后关闭" : "\(mins) min")
+                            }
+                        }
                         Divider()
-                        Button(role: .destructive) {
-                            controller.cancelSleepTimer()
+                        Button {
+                            customSleepMinutesText = controller.isSleepTimerActive
+                                ? "\(max(1, Int(ceil(Double(controller.sleepTimerRemainingSeconds ?? 1800) / 60.0))))"
+                                : "30"
+                            showCustomSleepAlert = true
                         } label: {
                             Label(
-                                l10n.isChinese ? "取消定时关闭" : "Turn Off Timer",
-                                systemImage: "xmark.circle"
+                                l10n.isChinese ? "自定义时间…" : "Custom…",
+                                systemImage: "timer"
                             )
                         }
-                    }
-                } label: {
-                    if controller.isSleepTimerActive {
-                        HStack(spacing: 4) {
-                            Image(systemName: "moon.zzz.fill")
-                                .font(.system(size: 11, weight: .bold))
-                            Text(controller.sleepTimerFormattedRemaining)
-                                .font(.system(size: 10.5, weight: .bold, design: .monospaced))
-                                .monospacedDigit()
+                        if controller.isSleepTimerActive {
+                            Divider()
+                            Button(role: .destructive) {
+                                controller.cancelSleepTimer()
+                            } label: {
+                                Label(
+                                    l10n.isChinese ? "取消定时关闭" : "Turn Off Timer",
+                                    systemImage: "xmark.circle"
+                                )
+                            }
                         }
-                        .foregroundStyle(LeonidaTheme.cyanGlow)
-                        .padding(.horizontal, 9)
-                        .frame(height: isLandscape ? 30 : 32)
-                        .liquidGlassCapsule(tint: LeonidaTheme.cyanGlow)
-                    } else {
-                        Image(systemName: "moon.zzz")
-                            .font(.system(size: 12.5, weight: .bold))
+                    } label: {
+                        if controller.isSleepTimerActive {
+                            HStack(spacing: 4) {
+                                Image(systemName: "moon.zzz.fill")
+                                    .font(.system(size: 11, weight: .bold))
+                                Text(controller.sleepTimerFormattedRemaining)
+                                    .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                                    .monospacedDigit()
+                            }
+                            .foregroundStyle(LeonidaTheme.cyanGlow)
+                            .padding(.horizontal, 9)
+                            .frame(height: isLandscape ? 30 : 32)
+                            .liquidGlassCapsule(tint: LeonidaTheme.cyanGlow)
+                        } else {
+                            Image(systemName: "moon.zzz")
+                                .font(.system(size: 12.5, weight: .bold))
+                                .foregroundStyle(LeonidaTheme.warmIvory)
+                                .frame(width: isLandscape ? 30 : 32, height: isLandscape ? 30 : 32)
+                                .liquidGlassCircle()
+                        }
+                    }
+                    .accessibilityLabel(l10n.isChinese ? "定时关闭" : "Sleep Timer")
+
+                    Button {
+                        HapticManager.shared.softTap()
+                        showSettings = true
+                    } label: {
+                        Image(systemName: "slider.horizontal.3")
+                            .font(.system(size: 13, weight: .bold))
                             .foregroundStyle(LeonidaTheme.warmIvory)
                             .frame(width: isLandscape ? 30 : 32, height: isLandscape ? 30 : 32)
                             .liquidGlassCircle()
                     }
-                }
-                .accessibilityLabel(l10n.isChinese ? "定时关闭" : "Sleep Timer")
+                    .buttonStyle(.plain)
 
-                Button {
-                    HapticManager.shared.softTap()
-                    showSettings = true
-                } label: {
-                    Image(systemName: "slider.horizontal.3")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(LeonidaTheme.warmIvory)
-                        .frame(width: isLandscape ? 30 : 32, height: isLandscape ? 30 : 32)
-                        .liquidGlassCircle()
+                    Button {
+                        controller.togglePlayPause()
+                    } label: {
+                        Label(
+                            isRadioActive
+                                ? (l10n.isChinese ? "关闭" : "OFF")
+                                : (l10n.isChinese ? "开启" : "ON"),
+                            systemImage: "power"
+                        )
+                        .font(.system(size: 11.5, weight: .black, design: .monospaced))
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .foregroundStyle(isRadioActive ? LeonidaTheme.warmIvory : LeonidaTheme.coralPink)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, isLandscape ? 6 : 7)
+                        .liquidGlassCapsule(tint: isRadioActive ? nil : LeonidaTheme.coralPink)
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
-
-                Button {
-                    controller.togglePlayPause()
-                } label: {
-                    Label(
-                        isRadioActive
-                            ? (l10n.isChinese ? "关闭" : "OFF")
-                            : (l10n.isChinese ? "开启" : "ON"),
-                        systemImage: "power"
-                    )
-                    .font(.system(size: 11.5, weight: .black, design: .monospaced))
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-                    .foregroundStyle(isRadioActive ? LeonidaTheme.warmIvory : LeonidaTheme.coralPink)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, isLandscape ? 6 : 7)
-                    .liquidGlassCapsule(tint: isRadioActive ? nil : LeonidaTheme.coralPink)
-                }
-                .buttonStyle(.plain)
             }
+            .padding(.horizontal, 12)
         }
-        .padding(.horizontal, 12)
     }
 }

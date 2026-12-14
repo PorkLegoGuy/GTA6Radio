@@ -25,25 +25,61 @@ final class MacLogoCache {
     func preloadAll() {
         guard !didPreload else { return }
         didPreload = true
-        let stems = RadioCatalog.shared.playableStations.compactMap { st in
-            (st.logoFilename as NSString?)?.deletingPathExtension ?? st.id
-        } + RadioCatalog.shared.builtInEpisodes.compactMap { $0.artworkName }
+        let stationKeys = RadioCatalog.shared.allPlayableStations.compactMap { st -> String? in
+            if let asset = st.logoAssetPath, !asset.isEmpty {
+                return asset
+            }
+            return (st.logoFilename as NSString?)?.deletingPathExtension ?? st.id
+        }
+        let episodeKeys = RadioCatalog.shared.builtInEpisodes.compactMap { $0.artworkName }
+        let gameKeys = RadioCatalog.shared.games.compactMap { $0.logoAsset.isEmpty ? nil : $0.logoAsset }
+        let allKeys = stationKeys + episodeKeys + gameKeys
 
         Task.detached(priority: .utility) {
-            for stem in stems {
-                _ = self.image(named: stem)
+            for key in allKeys {
+                if key.contains("/") {
+                    _ = self.image(atAssetPath: key)
+                } else {
+                    _ = self.image(named: key)
+                }
             }
         }
     }
 
     func image(for station: RadioStation) -> NSImage? {
         guard !station.isRadioOff else { return nil }
+        if let assetPath = station.logoAssetPath, !assetPath.isEmpty,
+           let img = image(atAssetPath: assetPath) {
+            return img
+        }
         let stem = (station.logoFilename as NSString?)?.deletingPathExtension ?? station.id
         return image(named: stem) ?? image(named: station.id)
     }
 
+    func image(atAssetPath rawPath: String?, maxPixelSize: Int = 240) -> NSImage? {
+        guard let rawPath, !rawPath.isEmpty else { return nil }
+        let cacheKey = "\(rawPath)@\(maxPixelSize)" as NSString
+        if let hit = thumbCache.object(forKey: cacheKey) {
+            return hit
+        }
+        guard let resourceRoot = Bundle.main.resourceURL else { return nil }
+        let clean = rawPath.hasPrefix("/") ? String(rawPath.dropFirst()) : rawPath
+        let fileURL = resourceRoot.appendingPathComponent(clean)
+        guard FileManager.default.fileExists(atPath: fileURL.path) else {
+            return nil
+        }
+        let img = downsampleImage(at: fileURL, maxPixelSize: CGFloat(maxPixelSize)) ?? NSImage(contentsOf: fileURL)
+        if let img {
+            thumbCache.setObject(img, forKey: cacheKey)
+        }
+        return img
+    }
+
     func image(named rawName: String?) -> NSImage? {
         guard let rawName, !rawName.isEmpty else { return nil }
+        if rawName.contains("/") {
+            return image(atAssetPath: rawName)
+        }
         let stem = (rawName as NSString).deletingPathExtension
         let key = stem as NSString
         if let hit = thumbCache.object(forKey: key) {

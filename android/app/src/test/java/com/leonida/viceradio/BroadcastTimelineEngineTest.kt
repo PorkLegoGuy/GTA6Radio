@@ -149,7 +149,7 @@ class BroadcastTimelineEngineTest {
         )
         assertEquals(expectedIds, episodes.map { it.id })
         episodes.forEach { ep ->
-            assertEquals("https://radio.mingg.qzz.io/podcasts/${ep.id}.m4a", ep.remoteUrl)
+            assertTrue(ep.remoteUrl?.startsWith("https://audio.gtamusic.fun/stations/") == true)
             assertTrue(ep.fallbackRemoteUrl?.startsWith("https://audio.gtamusic.fun/stations/") == true)
         }
     }

@@ -19,6 +19,46 @@ private struct BundledGTAVIData: Decodable {
     }
 }
 
+private struct BundledMultiGameCatalog: Decodable {
+    let defaultGameId: String?
+    let games: [BundledGame]
+
+    struct BundledGame: Decodable {
+        let id: String
+        let title: String
+        let shortTitle: String
+        let chineseTitle: String?
+        let year: Int
+        let accentHex: String?
+        let secondaryHex: String?
+        let logoAsset: String?
+        let backdropAssets: [String]?
+        let hasOnDemand: Bool?
+        let stations: [BundledGameStation]
+    }
+
+    struct BundledGameStation: Decodable {
+        let id: String
+        let slug: String?
+        let name: String
+        let frequency: String?
+        let genre: String?
+        let accentHex: String?
+        let secondaryHex: String?
+        let synthGenre: String?
+        let duration: Double
+        let hosts: String?
+        let isTalk: Bool?
+        let isUnlockable: Bool?
+        let logoFilename: String?
+        let logoAsset: String?
+        let streamURL: String?
+        let fallbackStreamURL: String?
+        let tracks: [TimedTrack]?
+        let songs: [String]?
+    }
+}
+
 private struct StationStyling {
     let frequency: String
     let genre: String
@@ -30,7 +70,10 @@ private struct StationStyling {
 final class RadioCatalog {
     static let shared = RadioCatalog()
 
+    let games: [GTAGame]
+    let defaultGame: GTAGame
     let playableStations: [RadioStation]
+    let allPlayableStations: [RadioStation]
     let allStationsWithOff: [RadioStation]
     let quickCarPlayStationIDs: [String] = [
         "flash-fm",
@@ -109,8 +152,82 @@ final class RadioCatalog {
             loaded = Self.fallbackStations()
         }
 
+        var loadedGames: [GTAGame] = []
+        if let multiURL = Bundle.main.url(forResource: "gta_games_catalog", withExtension: "json"),
+           let multiData = try? Data(contentsOf: multiURL),
+           let multiDecoded = try? JSONDecoder().decode(BundledMultiGameCatalog.self, from: multiData) {
+            for bg in multiDecoded.games {
+                let gameStations: [RadioStation]
+                if bg.id == "vi" {
+                    gameStations = loaded
+                } else {
+                    gameStations = bg.stations.map { item in
+                        let isTalk = item.isTalk ?? false
+                        let synth = item.synthGenre.flatMap(SynthGenre.init(rawValue:)) ?? (isTalk ? .talkAmbient : .synthPop)
+                        return RadioStation(
+                            id: item.id,
+                            gameID: bg.id,
+                            name: item.name,
+                            frequency: item.frequency ?? "99.9 FM",
+                            genre: item.genre ?? (isTalk ? "Talk Radio" : "GTA Radio"),
+                            hosts: item.hosts ?? "",
+                            duration: item.duration,
+                            accentHex: item.accentHex ?? bg.accentHex ?? "#FF4F7A",
+                            secondaryHex: item.secondaryHex ?? bg.secondaryHex ?? "#8B3DFF",
+                            isTalk: isTalk,
+                            isUnlockable: item.isUnlockable ?? false,
+                            isRadioOff: false,
+                            logoFilename: item.logoFilename,
+                            logoAssetPath: item.logoAsset,
+                            timedTracks: item.tracks ?? [],
+                            songList: item.songs ?? [],
+                            synthGenre: synth,
+                            defaultStreamURL: item.streamURL.flatMap(URL.init(string:)),
+                            fallbackStreamURL: item.fallbackStreamURL.flatMap(URL.init(string:))
+                        )
+                    }
+                }
+                loadedGames.append(
+                    GTAGame(
+                        id: bg.id,
+                        title: bg.title,
+                        shortTitle: bg.shortTitle,
+                        chineseTitle: bg.chineseTitle ?? bg.shortTitle,
+                        year: bg.year,
+                        accentHex: bg.accentHex ?? "#FF4F7A",
+                        secondaryHex: bg.secondaryHex ?? "#8B3DFF",
+                        logoAsset: bg.logoAsset ?? "GameAssets/GameLogos/\(bg.id).webp",
+                        backdropAssets: bg.backdropAssets ?? [],
+                        hasOnDemand: bg.hasOnDemand ?? (bg.id == "vi"),
+                        stations: gameStations
+                    )
+                )
+            }
+        }
+
+        if loadedGames.isEmpty {
+            loadedGames = [
+                GTAGame(
+                    id: "vi",
+                    title: "Grand Theft Auto VI",
+                    shortTitle: "GTA VI",
+                    chineseTitle: "侠盗猎车手 VI",
+                    year: 2026,
+                    accentHex: "#FF4F7A",
+                    secondaryHex: "#8B3DFF",
+                    logoAsset: "GameAssets/GameLogos/vi.webp",
+                    backdropAssets: [],
+                    hasOnDemand: true,
+                    stations: loaded
+                )
+            ]
+        }
+
+        self.games = loadedGames
+        self.defaultGame = loadedGames.first(where: { $0.id == "vi" }) ?? loadedGames.last!
         self.playableStations = loaded
-        self.allStationsWithOff = [.radioOff] + loaded
+        self.allPlayableStations = loadedGames.flatMap(\.stations)
+        self.allStationsWithOff = [.radioOff] + self.allPlayableStations
 
         self.builtInEpisodes = [
             OnDemandEpisode(
@@ -122,7 +239,7 @@ final class RadioCatalog {
                 description: "Hip-hop and culture roundtable podcast featuring Denzel Curry, HoodBrat and Krissy.",
                 accentHex: "#FF9F1C",
                 artworkName: "drunk-kings",
-                remoteURL: URL(string: "https://radio.mingg.qzz.io/podcasts/drunk-kings.m4a"),
+                remoteURL: URL(string: "https://audio.gtamusic.fun/stations/7sqUadYuiyM.m4a"),
                 fallbackRemoteURL: URL(string: "https://audio.gtamusic.fun/stations/7sqUadYuiyM.m4a"),
                 synthGenre: .talkAmbient
             ),
@@ -135,7 +252,7 @@ final class RadioCatalog {
                 description: "Investigative true-crime podcast revisiting the murders of Floyd Hebert and Debra McRae, featuring Wade Hebert, J.B. Bradshaw and Dave Norton.",
                 accentHex: "#C77DFF",
                 artworkName: "final-act",
-                remoteURL: URL(string: "https://radio.mingg.qzz.io/podcasts/final-act.m4a"),
+                remoteURL: URL(string: "https://audio.gtamusic.fun/stations/gzDouepDNR4.m4a"),
                 fallbackRemoteURL: URL(string: "https://audio.gtamusic.fun/stations/gzDouepDNR4.m4a"),
                 synthGenre: .talkAmbient
             ),
@@ -148,7 +265,7 @@ final class RadioCatalog {
                 description: "Comedy and true-crime podcast starring Chloe Fineman as Amber and Sarah Sherman as Sienna with Allegra Henderson, Andy Lucien, Armando Riesco and Bill English.",
                 accentHex: "#EF233C",
                 artworkName: "fuck-marry-murder",
-                remoteURL: URL(string: "https://radio.mingg.qzz.io/podcasts/fuck-marry-murder.m4a"),
+                remoteURL: URL(string: "https://audio.gtamusic.fun/stations/yGq7Edtl-ps.m4a"),
                 fallbackRemoteURL: URL(string: "https://audio.gtamusic.fun/stations/yGq7Edtl-ps.m4a"),
                 synthGenre: .talkAmbient
             ),
@@ -161,7 +278,7 @@ final class RadioCatalog {
                 description: "Leonida On Demand podcast starring Freddie Gibbs as Freddie and The Alchemist, with Shaundrea Tijera DeWitt and Poondaga.",
                 accentHex: "#00F5D4",
                 artworkName: "the-safe-trap",
-                remoteURL: URL(string: "https://radio.mingg.qzz.io/podcasts/the-safe-trap.m4a"),
+                remoteURL: URL(string: "https://audio.gtamusic.fun/stations/r49m8lWlv2U.m4a"),
                 fallbackRemoteURL: URL(string: "https://audio.gtamusic.fun/stations/r49m8lWlv2U.m4a"),
                 synthGenre: .talkAmbient
             ),
@@ -174,7 +291,7 @@ final class RadioCatalog {
                 description: "Documentary-style Vice City podcast narrated by Billy Corben and hosted by Bradley Walker with Yul Vazquez, Lucy Lopez and Yancey Arias.",
                 accentHex: "#FF4F7A",
                 artworkName: "vice-city-true-stories",
-                remoteURL: URL(string: "https://radio.mingg.qzz.io/podcasts/vice-city-true-stories.m4a"),
+                remoteURL: URL(string: "https://audio.gtamusic.fun/stations/B1pkLW8on_o.m4a"),
                 fallbackRemoteURL: URL(string: "https://audio.gtamusic.fun/stations/B1pkLW8on_o.m4a"),
                 synthGenre: .talkAmbient
             ),
@@ -187,7 +304,7 @@ final class RadioCatalog {
                 description: "Unlockable Haitian and Caribbean mixtape station hosted by Kodak Black and presented by Michaël Brun featuring 22 tracks.",
                 accentHex: "#FFD166",
                 artworkName: "the-sniper-of-la-perle",
-                remoteURL: URL(string: "https://radio.mingg.qzz.io/podcasts/the-sniper-of-la-perle.m4a"),
+                remoteURL: URL(string: "https://audio.gtamusic.fun/stations/zYTQuZuzSqY.m4a"),
                 fallbackRemoteURL: URL(string: "https://audio.gtamusic.fun/stations/zYTQuZuzSqY.m4a"),
                 synthGenre: .latin
             ),
@@ -200,11 +317,19 @@ final class RadioCatalog {
                 description: "Localized pirate radio station around Kelly County blending thrash metal, nu-metal and southern hip-hop (20 songs).",
                 accentHex: "#F77F00",
                 artworkName: "thrillbilly-mud-club-radio",
-                remoteURL: URL(string: "https://radio.mingg.qzz.io/podcasts/thrillbilly-mud-club-radio.m4a"),
+                remoteURL: URL(string: "https://audio.gtamusic.fun/stations/3aHdUYVFH9g.m4a"),
                 fallbackRemoteURL: URL(string: "https://audio.gtamusic.fun/stations/3aHdUYVFH9g.m4a"),
                 synthGenre: .rockMetal
             )
         ]
+    }
+
+    func game(id: String) -> GTAGame? {
+        games.first { $0.id == id }
+    }
+
+    func stations(forGameID gameID: String) -> [RadioStation] {
+        game(id: gameID)?.stations ?? playableStations
     }
 
     func station(id: String) -> RadioStation? {
@@ -221,8 +346,8 @@ final class RadioCatalog {
 
     private static func fallbackStations() -> [RadioStation] {
         [
-            RadioStation(id: "flash-fm", name: "Flash FM", frequency: "102.5 FM", genre: "Pop & Dance Hits", hosts: "Robyn and Alex Consani", duration: 19645, accentHex: "#FF4F7A", secondaryHex: "#FF9F43", isTalk: false, isUnlockable: false, isRadioOff: false, logoFilename: "flash-fm.png", timedTracks: [TimedTrack(t: 0, title: "Chappell Roan — HOT TO GO!")], songList: [], synthGenre: .synthPop, defaultStreamURL: URL(string: "https://radio.mingg.qzz.io/stations/flash-fm.m4a"), fallbackStreamURL: URL(string: "https://audio.gtamusic.fun/stations/p331__yVXW0.m4a")),
-            RadioStation(id: "vice-city-fm", name: "Vice City FM", frequency: "103.1 FM", genre: "Indie / Synthwave", hosts: "\"Weird Al\" Yankovic & Brigitte Nielsen", duration: 22136, accentHex: "#00F5D4", secondaryHex: "#8B3DFF", isTalk: false, isUnlockable: false, isRadioOff: false, logoFilename: "vice-city-fm.png", timedTracks: [], songList: [], synthGenre: .synthPop, defaultStreamURL: URL(string: "https://radio.mingg.qzz.io/stations/vice-city-fm.m4a"), fallbackStreamURL: URL(string: "https://audio.gtamusic.fun/stations/ZF_ae0Nyb5A.m4a"))
+            RadioStation(id: "flash-fm", name: "Flash FM", frequency: "102.5 FM", genre: "Pop & Dance Hits", hosts: "Robyn and Alex Consani", duration: 19645, accentHex: "#FF4F7A", secondaryHex: "#FF9F43", isTalk: false, isUnlockable: false, isRadioOff: false, logoFilename: "flash-fm.png", timedTracks: [TimedTrack(t: 0, title: "Chappell Roan — HOT TO GO!")], songList: [], synthGenre: .synthPop, defaultStreamURL: URL(string: "https://audio.gtamusic.fun/stations/p331__yVXW0.m4a"), fallbackStreamURL: URL(string: "https://audio.gtamusic.fun/stations/p331__yVXW0.m4a")),
+            RadioStation(id: "vice-city-fm", name: "Vice City FM", frequency: "103.1 FM", genre: "Indie / Synthwave", hosts: "\"Weird Al\" Yankovic & Brigitte Nielsen", duration: 22136, accentHex: "#00F5D4", secondaryHex: "#8B3DFF", isTalk: false, isUnlockable: false, isRadioOff: false, logoFilename: "vice-city-fm.png", timedTracks: [], songList: [], synthGenre: .synthPop, defaultStreamURL: URL(string: "https://audio.gtamusic.fun/stations/ZF_ae0Nyb5A.m4a"), fallbackStreamURL: URL(string: "https://audio.gtamusic.fun/stations/ZF_ae0Nyb5A.m4a"))
         ]
     }
 }

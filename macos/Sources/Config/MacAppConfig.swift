@@ -55,11 +55,14 @@ struct MacAppConfig: Codable, Equatable {
     var djVoiceOverMixEnabled: Bool
     var autoVolumeLevelingEnabled: Bool
     var useGTAMusicFunSource: Bool
+    var trialSourceBaseURL: String
     var useCustomRemoteSource: Bool
     var remoteManifestOrBaseURL: String
     var autoCacheEnabled: Bool
     var volume: Double
+    var lastGameID: String
     var lastStationID: String
+    var lastStationByGame: [String: String]
     var favoriteStationIDs: [String]
     var packFolders: [String]
     var importedFiles: [String]
@@ -95,11 +98,14 @@ struct MacAppConfig: Codable, Equatable {
         djVoiceOverMixEnabled: Bool,
         autoVolumeLevelingEnabled: Bool,
         useGTAMusicFunSource: Bool,
+        trialSourceBaseURL: String = "https://audio.gtamusic.fun/stations",
         useCustomRemoteSource: Bool,
         remoteManifestOrBaseURL: String,
         autoCacheEnabled: Bool,
         volume: Double,
+        lastGameID: String = "vi",
         lastStationID: String,
+        lastStationByGame: [String: String] = ["vi": "flash-fm"],
         favoriteStationIDs: [String],
         packFolders: [String],
         importedFiles: [String],
@@ -128,11 +134,14 @@ struct MacAppConfig: Codable, Equatable {
         self.djVoiceOverMixEnabled = djVoiceOverMixEnabled
         self.autoVolumeLevelingEnabled = autoVolumeLevelingEnabled
         self.useGTAMusicFunSource = useGTAMusicFunSource
+        self.trialSourceBaseURL = trialSourceBaseURL
         self.useCustomRemoteSource = useCustomRemoteSource
         self.remoteManifestOrBaseURL = remoteManifestOrBaseURL
         self.autoCacheEnabled = autoCacheEnabled
         self.volume = volume
+        self.lastGameID = lastGameID
         self.lastStationID = lastStationID
+        self.lastStationByGame = lastStationByGame
         self.favoriteStationIDs = favoriteStationIDs
         self.packFolders = packFolders
         self.importedFiles = importedFiles
@@ -190,6 +199,9 @@ struct MacAppConfig: Codable, Equatable {
         hudPrevKey = try c.decodeIfPresent(String.self, forKey: .hudPrevKey) ?? d.hudPrevKey
         hudNextKey = try c.decodeIfPresent(String.self, forKey: .hudNextKey) ?? d.hudNextKey
         disclaimerAccepted = try c.decodeIfPresent(Bool.self, forKey: .disclaimerAccepted) ?? false
+        trialSourceBaseURL = try c.decodeIfPresent(String.self, forKey: .trialSourceBaseURL) ?? d.trialSourceBaseURL
+        lastGameID = try c.decodeIfPresent(String.self, forKey: .lastGameID) ?? d.lastGameID
+        lastStationByGame = try c.decodeIfPresent([String: String].self, forKey: .lastStationByGame) ?? d.lastStationByGame
     }
 
     static func makeDefault() -> MacAppConfig {
@@ -203,11 +215,14 @@ struct MacAppConfig: Codable, Equatable {
             djVoiceOverMixEnabled: true,
             autoVolumeLevelingEnabled: true,
             useGTAMusicFunSource: true,
+            trialSourceBaseURL: "https://audio.gtamusic.fun/stations",
             useCustomRemoteSource: false,
             remoteManifestOrBaseURL: "",
             autoCacheEnabled: false,
             volume: 0.85,
+            lastGameID: "vi",
             lastStationID: "flash-fm",
+            lastStationByGame: ["vi": "flash-fm"],
             favoriteStationIDs: [],
             packFolders: [],
             importedFiles: [],

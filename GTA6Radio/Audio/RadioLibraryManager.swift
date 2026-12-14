@@ -70,6 +70,12 @@ final class RadioLibraryManager: ObservableObject {
         }
     }
 
+    @Published var trialSourceBaseURL: String {
+        didSet {
+            UserDefaults.standard.set(trialSourceBaseURL, forKey: Self.trialSourceBaseURLKey)
+        }
+    }
+
     @Published var autoCacheEnabled: Bool {
         didSet {
             UserDefaults.standard.set(autoCacheEnabled, forKey: Self.autoCacheEnabledKey)
@@ -88,9 +94,11 @@ final class RadioLibraryManager: ObservableObject {
         "vice-city-true-stories",
         "thrillbilly-mud-club-radio"
     ]
+    static let defaultTrialSourceBaseURL = "https://audio.gtamusic.fun/stations"
     private static let useCustomRemoteKey = "gta6.useCustomRemoteSource"
     private static let remoteURLKey = "gta6.remoteManifestOrBaseURL"
     private static let useGTAMusicFunKey = "gta6.useGTAMusicFunSource"
+    private static let trialSourceBaseURLKey = "gta6.trialSourceBaseURL"
     private static let autoCacheEnabledKey = "gta6.autoCacheEnabled"
     private static let r2OfflineMirrorMigrationKey = "gta6.r2OfflineMirrorV2"
     private static let maxAutoCacheBytes: Int64 = 2_500_000_000
@@ -149,6 +157,9 @@ final class RadioLibraryManager: ObservableObject {
         let initialCustom = resolvedRemote.isEmpty ? false : rawCustom
         let initialBackup = initialCustom ? false : rawBackup
 
+        let savedTrialBase = defaults.string(forKey: Self.trialSourceBaseURLKey)?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        self.trialSourceBaseURL = savedTrialBase.isEmpty ? Self.defaultTrialSourceBaseURL : savedTrialBase
         self.isAdjustingSourceToggles = true
         self.useCustomRemoteSource = initialCustom
         self.remoteManifestOrBaseURL = resolvedRemote
@@ -249,10 +260,10 @@ final class RadioLibraryManager: ObservableObject {
             }
         }
 
-        // 3. Built-in backup trial stream from gtamusic.fun for stations without local/custom audio
+        // 3. Built-in editable trial stream (gtamusic.fun by default) for stations without local/custom audio
         if useGTAMusicFunSource {
-            for station in RadioCatalog.shared.playableStations {
-                guard result[station.id] == nil, let streamURL = station.defaultStreamURL else { continue }
+            for station in RadioCatalog.shared.allPlayableStations {
+                guard result[station.id] == nil, let streamURL = resolvedTrialStreamURL(for: station) else { continue }
                 let cachedURL = existingCachedURL(
                     for: station.id,
                     relativePath: streamURL.lastPathComponent,
@@ -287,7 +298,7 @@ final class RadioLibraryManager: ObservableObject {
             for folder in cacheFolders {
                 let isDir = (try? folder.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
                 guard isDir else { continue }
-                let stationID = folder.lastPathComponent
+                let stationID = Self.stationIDFromCacheFolderName(folder.lastPathComponent)
                 if result[stationID] == nil {
                     var lib = StationAudioLibrary(stationId: stationID, sourceStatus: .cachedOffline)
                     scanStationFolder(folder, into: &lib, status: .cachedOffline)
@@ -423,8 +434,57 @@ final class RadioLibraryManager: ObservableObject {
         }
     }
 
+    func saveTrialSourceBaseURL(_ rawURL: String) {
+        let cleaned = rawURL.trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        if cleaned.isEmpty {
+            resetTrialSourceBaseURL()
+            return
+        }
+        trialSourceBaseURL = cleaned
+        rescanLocalLibrary()
+        lastSyncMessage = LocalizationManager.t("已保存试用源地址并立即生效", "Saved trial source URL")
+    }
+
+    func resetTrialSourceBaseURL() {
+        trialSourceBaseURL = Self.defaultTrialSourceBaseURL
+        rescanLocalLibrary()
+        lastSyncMessage = LocalizationManager.t("已恢复默认 gtamusic.fun 试用源", "Restored default gtamusic.fun trial source")
+    }
+
+    func resolvedTrialStreamURL(for station: RadioStation) -> URL? {
+        guard let original = station.defaultStreamURL ?? station.fallbackStreamURL else { return nil }
+        let base = trialSourceBaseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        if base.isEmpty || base == Self.defaultTrialSourceBaseURL {
+            return original
+        }
+        guard let parsedBase = URL(string: base) else { return original }
+        return parsedBase.appendingPathComponent(original.lastPathComponent)
+    }
+
+    func resolvedTrialPodcastURL(for episode: OnDemandEpisode) -> URL? {
+        guard let original = episode.remoteURL ?? episode.fallbackRemoteURL else { return nil }
+        let base = trialSourceBaseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        if base.isEmpty || base == Self.defaultTrialSourceBaseURL {
+            return original
+        }
+        guard let parsedBase = URL(string: base) else { return original }
+        return parsedBase.appendingPathComponent(original.lastPathComponent)
+    }
+
+    private static func cacheFolderName(for stationID: String) -> String {
+        stationID.replacingOccurrences(of: ":", with: "__")
+    }
+
+    private static func stationIDFromCacheFolderName(_ folderName: String) -> String {
+        folderName.replacingOccurrences(of: "__", with: ":")
+    }
+
     func cachedFileURL(for stationID: String, relativePath: String, remoteURL: URL?) -> URL {
-        let stationCacheDir = cacheStationsURL.appendingPathComponent(stationID, isDirectory: true)
+        let folderName = Self.cacheFolderName(for: stationID)
+        let stationCacheDir = cacheStationsURL.appendingPathComponent(folderName, isDirectory: true)
         let prefix = "\(stationID)/"
         let rawRel = relativePath.hasPrefix(prefix)
             ? String(relativePath.dropFirst(prefix.count))
@@ -519,7 +579,7 @@ final class RadioLibraryManager: ObservableObject {
                     try fm.moveItem(at: tempURL, to: partURL)
                     try fm.moveItem(at: partURL, to: target)
 
-                    let stationFolder = self.cacheStationsURL.appendingPathComponent(stationID, isDirectory: true)
+                    let stationFolder = self.cacheStationsURL.appendingPathComponent(Self.cacheFolderName(for: stationID), isDirectory: true)
                     try? fm.setAttributes([.modificationDate: Date()], ofItemAtPath: stationFolder.path)
 
                     self.attachCachedClipURL(
@@ -582,8 +642,9 @@ final class RadioLibraryManager: ObservableObject {
             options: [.skipsHiddenFiles]
         ) else { return }
 
+        let protectedFolder = Self.cacheFolderName(for: protectedStationID)
         let candidates = folders
-            .filter { $0.lastPathComponent != protectedStationID }
+            .filter { $0.lastPathComponent != protectedFolder }
             .sorted { a, b in
                 let da = (try? a.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
                 let db = (try? b.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
@@ -605,7 +666,7 @@ final class RadioLibraryManager: ObservableObject {
         defer { downloadingStations.remove(stationID) }
 
         let fm = FileManager.default
-        let stationCacheDir = cacheStationsURL.appendingPathComponent(stationID, isDirectory: true)
+        let stationCacheDir = cacheStationsURL.appendingPathComponent(Self.cacheFolderName(for: stationID), isDirectory: true)
         try? fm.createDirectory(at: stationCacheDir, withIntermediateDirectories: true)
 
         var saved = 0
@@ -649,7 +710,7 @@ final class RadioLibraryManager: ObservableObject {
         if activeAutoCacheStationID == stationID {
             cancelAutoCache()
         }
-        let dir = cacheStationsURL.appendingPathComponent(stationID, isDirectory: true)
+        let dir = cacheStationsURL.appendingPathComponent(Self.cacheFolderName(for: stationID), isDirectory: true)
         try? FileManager.default.removeItem(at: dir)
         rescanLocalLibrary()
         lastSyncMessage = LocalizationManager.t("已清除 \(stationID) 的离线缓存", "Cleared cache for \(stationID)")
@@ -664,7 +725,7 @@ final class RadioLibraryManager: ObservableObject {
     }
 
     func cachedByteCount(for stationID: String) -> Int64 {
-        let dir = cacheStationsURL.appendingPathComponent(stationID, isDirectory: true)
+        let dir = cacheStationsURL.appendingPathComponent(Self.cacheFolderName(for: stationID), isDirectory: true)
         return directorySize(at: dir)
     }
 
@@ -883,10 +944,11 @@ final class RadioLibraryManager: ObservableObject {
 
     private func mergeSimpleBaseURL(_ rawBase: String, into result: inout [String: StationAudioLibrary]) {
         guard let baseURL = URL(string: rawBase.hasSuffix("/") ? rawBase : rawBase + "/") else { return }
-        for station in RadioCatalog.shared.playableStations {
+        for station in RadioCatalog.shared.allPlayableStations {
             guard result[station.id] == nil else { continue }
-            let fileURL = baseURL.appendingPathComponent("\(station.id).m4a")
-            let relPath = "\(station.id).m4a"
+            let slug = station.id.split(separator: ":").last.map(String.init) ?? station.id
+            let relPath = station.gameID == "vi" ? "\(station.id).m4a" : "games/\(station.gameID)/\(slug).m4a"
+            let fileURL = baseURL.appendingPathComponent(relPath)
             let cachedURL = existingCachedURL(for: station.id, relativePath: relPath, remoteURL: fileURL)
             let clip = AudioClip(
                 id: "remote-\(station.id)",
@@ -993,8 +1055,8 @@ final class RadioLibraryManager: ObservableObject {
             .replacingOccurrences(of: " ", with: "-")
             .trimmingCharacters(in: .whitespacesAndNewlines)
 
-        for station in RadioCatalog.shared.playableStations {
-            if slug == station.id || slug.contains(station.id) {
+        for station in RadioCatalog.shared.allPlayableStations {
+            if slug == station.id || (station.gameID == "vi" && slug.contains(station.id)) {
                 return station.id
             }
         }

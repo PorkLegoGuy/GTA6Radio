@@ -24,18 +24,18 @@ private enum BackdropImageStore {
     static let portraitURLs: [URL] = urls(inSubdir: "Backdrops/Portrait")
     static let landscapeURLs: [URL] = urls(inSubdir: "Backdrops/Landscape")
 
-    static func cachedPair(forIndex index: Int, isLandscape: Bool) -> BackdropPair? {
-        guard let url = url(forIndex: index, isLandscape: isLandscape) else { return nil }
+    static func cachedPair(forIndex index: Int, isLandscape: Bool, customURLs: [URL] = []) -> BackdropPair? {
+        guard let url = url(forIndex: index, isLandscape: isLandscape, customURLs: customURLs) else { return nil }
         let key = url.path as NSString
         guard let sharp = sharpCache.object(forKey: key) else { return nil }
         return BackdropPair(sharp: sharp, blurred: blurCache.object(forKey: key))
     }
 
-    static func loadPairAsync(forIndex index: Int, isLandscape: Bool) async -> BackdropPair? {
-        if let hit = cachedPair(forIndex: index, isLandscape: isLandscape) {
+    static func loadPairAsync(forIndex index: Int, isLandscape: Bool, customURLs: [URL] = []) async -> BackdropPair? {
+        if let hit = cachedPair(forIndex: index, isLandscape: isLandscape, customURLs: customURLs) {
             return hit
         }
-        guard let targetURL = url(forIndex: index, isLandscape: isLandscape) else { return nil }
+        guard let targetURL = url(forIndex: index, isLandscape: isLandscape, customURLs: customURLs) else { return nil }
         let maxPx: CGFloat = isLandscape ? 1400 : 1180
         return await Task.detached(priority: .utility) {
             let key = targetURL.path as NSString
@@ -64,7 +64,10 @@ private enum BackdropImageStore {
         }.value
     }
 
-    private static func url(forIndex index: Int, isLandscape: Bool) -> URL? {
+    private static func url(forIndex index: Int, isLandscape: Bool, customURLs: [URL] = []) -> URL? {
+        if !customURLs.isEmpty {
+            return customURLs[abs(index) % customURLs.count]
+        }
         let primary = isLandscape ? landscapeURLs : portraitURLs
         let fallback = isLandscape ? portraitURLs : landscapeURLs
         let list = primary.isEmpty ? fallback : primary
@@ -105,6 +108,8 @@ private enum BackdropImageStore {
 }
 
 struct SlowMoBackdropView: View {
+    var gameID: String = "vi"
+    var gameBackdropAssets: [String] = []
     let accentHex: String
     let secondaryHex: String
     let isScrubbing: Bool
@@ -117,6 +122,16 @@ struct SlowMoBackdropView: View {
     @State private var isLandscapeLayout: Bool = false
     @State private var currentPair: BackdropPair?
     @State private var slideLoadTask: Task<Void, Never>?
+
+    private var customBackdropURLs: [URL] {
+        guard gameID != "vi", !gameBackdropAssets.isEmpty, let resURL = Bundle.main.resourceURL else {
+            return []
+        }
+        return gameBackdropAssets.compactMap { rel in
+            let u = resURL.appendingPathComponent(rel)
+            return FileManager.default.fileExists(atPath: u.path) ? u : nil
+        }
+    }
 
     private var shouldBlur: Bool {
         isScrubbing || isBuffering || isMuted
@@ -182,6 +197,10 @@ struct SlowMoBackdropView: View {
                 isLandscapeLayout = newValue
                 loadBackdropNow(index: slideIndex, isLandscape: newValue)
             }
+            .onChange(of: gameID) { _, _ in
+                slideIndex = 0
+                loadBackdropNow(index: 0, isLandscape: isLandscapeLayout)
+            }
         }
         .ignoresSafeArea()
         .onChange(of: switchTrigger) { _, _ in
@@ -198,13 +217,14 @@ struct SlowMoBackdropView: View {
     }
 
     private func loadBackdropNow(index: Int, isLandscape: Bool) {
-        if let hit = BackdropImageStore.cachedPair(forIndex: index, isLandscape: isLandscape) {
+        let custom = customBackdropURLs
+        if let hit = BackdropImageStore.cachedPair(forIndex: index, isLandscape: isLandscape, customURLs: custom) {
             currentPair = hit
             return
         }
         slideLoadTask?.cancel()
         slideLoadTask = Task { @MainActor in
-            if let loaded = await BackdropImageStore.loadPairAsync(forIndex: index, isLandscape: isLandscape),
+            if let loaded = await BackdropImageStore.loadPairAsync(forIndex: index, isLandscape: isLandscape, customURLs: custom),
                !Task.isCancelled {
                 currentPair = loaded
             }
@@ -214,6 +234,7 @@ struct SlowMoBackdropView: View {
     private func scheduleDebouncedSlideAdvance(delayNs: UInt64) {
         slideLoadTask?.cancel()
         let landscape = isLandscapeLayout
+        let custom = customBackdropURLs
         slideLoadTask = Task { @MainActor in
             if delayNs > 0 {
                 try? await Task.sleep(nanoseconds: delayNs)
@@ -221,11 +242,11 @@ struct SlowMoBackdropView: View {
             }
             slideIndex &+= 1
             let targetIndex = slideIndex
-            if let hit = BackdropImageStore.cachedPair(forIndex: targetIndex, isLandscape: landscape) {
+            if let hit = BackdropImageStore.cachedPair(forIndex: targetIndex, isLandscape: landscape, customURLs: custom) {
                 currentPair = hit
                 return
             }
-            if let loaded = await BackdropImageStore.loadPairAsync(forIndex: targetIndex, isLandscape: landscape),
+            if let loaded = await BackdropImageStore.loadPairAsync(forIndex: targetIndex, isLandscape: landscape, customURLs: custom),
                !Task.isCancelled {
                 currentPair = loaded
             }

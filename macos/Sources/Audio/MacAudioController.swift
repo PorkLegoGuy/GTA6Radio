@@ -1,3 +1,4 @@
+import AppKit
 import AVFoundation
 import Combine
 import Foundation
@@ -27,6 +28,7 @@ final class MacAudioController: ObservableObject {
     static let shared = MacAudioController()
 
     @Published var config: MacAppConfig
+    @Published var currentGame: GTAGame
     @Published var hudTier: MacHudTier = .liveRadio
     @Published var currentStation: RadioStation
     @Published var currentEpisode: OnDemandEpisode?
@@ -44,7 +46,8 @@ final class MacAudioController: ObservableObject {
 
     var onRequestStateSync: (() -> Void)?
 
-    let playableStations: [RadioStation] = RadioCatalog.shared.playableStations
+    var games: [GTAGame] { RadioCatalog.shared.games }
+    var playableStations: [RadioStation] { currentGame.stations }
 
     private let player = AVPlayer()
     private let djOverlayPlayer = AVPlayer()
@@ -82,8 +85,13 @@ final class MacAudioController: ObservableObject {
         LocalizationManager.shared.language = loaded.isChinese ? .zhHans : .en
         AudioLevelingSettings.shared.isEnabled = loaded.autoVolumeLevelingEnabled
 
-        let stations = RadioCatalog.shared.playableStations
-        self.currentStation = stations.first(where: { $0.id == loaded.lastStationID })
+        let allGames = RadioCatalog.shared.games
+        let initialGame = allGames.first(where: { $0.id == loaded.lastGameID }) ?? RadioCatalog.shared.defaultGame
+        self.currentGame = initialGame
+
+        let stations = initialGame.stations
+        let preferredID = loaded.lastStationByGame[initialGame.id] ?? loaded.lastStationID
+        self.currentStation = stations.first(where: { $0.id == preferredID })
             ?? stations.first(where: { $0.id == "flash-fm" })
             ?? stations[0]
 
@@ -103,9 +111,21 @@ final class MacAudioController: ObservableObject {
 
     var isRadioMuted: Bool { !isPlaying }
 
+    private func makeStationSlot(_ st: RadioStation) -> MacWheelSlot {
+        let assetName = st.logoAssetPath ?? ((st.logoFilename as NSString?)?.deletingPathExtension ?? st.id)
+        return MacWheelSlot(
+            id: st.id,
+            isEpisode: false,
+            station: st,
+            episode: nil,
+            artworkName: assetName,
+            displayName: MacStationNames.displayName(for: st, isChinese: config.isChinese)
+        )
+    }
+
     var stripItems: [MacWheelSlot] {
         switch hudTier {
-        case .onDemand:
+        case .onDemand where currentGame.hasOnDemand:
             return allEpisodes().map { ep in
                 MacWheelSlot(
                     id: ep.id,
@@ -120,41 +140,17 @@ final class MacAudioController: ObservableObject {
             let favs = Set(config.favoriteStationIDs)
             let filtered = playableStations.filter { favs.contains($0.id) }
             let list = filtered.isEmpty ? playableStations : filtered
-            return list.map { st in
-                MacWheelSlot(
-                    id: st.id,
-                    isEpisode: false,
-                    station: st,
-                    episode: nil,
-                    artworkName: (st.logoFilename as NSString?)?.deletingPathExtension ?? st.id,
-                    displayName: MacStationNames.displayName(for: st, isChinese: config.isChinese)
-                )
-            }
-        case .liveRadio:
-            return playableStations.map { st in
-                MacWheelSlot(
-                    id: st.id,
-                    isEpisode: false,
-                    station: st,
-                    episode: nil,
-                    artworkName: (st.logoFilename as NSString?)?.deletingPathExtension ?? st.id,
-                    displayName: MacStationNames.displayName(for: st, isChinese: config.isChinese)
-                )
-            }
+            return list.map(makeStationSlot)
+        default:
+            return playableStations.map(makeStationSlot)
         }
     }
 
-    /// 30 floating slots matching Windows GTA V wheel (23 live stations + 7 podcasts).
+    /// Floating slots for classic wheel (GTA VI: 23 live stations + 7 podcasts; other eras: live stations).
     var wheelSlots: [MacWheelSlot] {
-        let live = playableStations.map { st in
-            MacWheelSlot(
-                id: st.id,
-                isEpisode: false,
-                station: st,
-                episode: nil,
-                artworkName: (st.logoFilename as NSString?)?.deletingPathExtension ?? st.id,
-                displayName: MacStationNames.displayName(for: st, isChinese: config.isChinese)
-            )
+        let live = playableStations.map(makeStationSlot)
+        guard currentGame.hasOnDemand else {
+            return live
         }
         let eps = allEpisodes()
         let pods = RadioCatalog.shared.builtInEpisodes.map { builtIn in
@@ -210,11 +206,15 @@ final class MacAudioController: ObservableObject {
         if prev.packFolders != config.packFolders || prev.importedFiles != config.importedFiles {
             rescanPacksAndRebuild(shouldAutoSyncRemote: false)
         } else if prev.useGTAMusicFunSource != config.useGTAMusicFunSource
+                    || prev.trialSourceBaseURL != config.trialSourceBaseURL
                     || prev.useCustomRemoteSource != config.useCustomRemoteSource
                     || prev.remoteManifestOrBaseURL != config.remoteManifestOrBaseURL {
             rebuildLibraries()
             if config.useCustomRemoteSource && config.remoteManifestOrBaseURL.lowercased().hasSuffix(".json") {
                 Task { await syncCustomRemoteSource() }
+            }
+            if isPlaying && hudTier != .onDemand {
+                tuneToStation(currentStation, playStatic: false)
             }
         }
         if prev.djCadence != config.djCadence && isPlaying && hudTier != .onDemand {
@@ -239,11 +239,42 @@ final class MacAudioController: ObservableObject {
         staticNoise.triggerDetentClick()
     }
 
+    func selectGame(_ game: GTAGame, autoPlay: Bool = true) {
+        if currentGame.id == game.id {
+            if autoPlay && !isPlaying {
+                tuneToStation(currentStation, playStatic: true)
+            }
+            return
+        }
+        currentGame = game
+        if config.lastGameID != game.id {
+            config.lastGameID = game.id
+        }
+        if hudTier == .onDemand && !game.hasOnDemand {
+            hudTier = .liveRadio
+            currentEpisode = nil
+        }
+        let savedID = config.lastStationByGame[game.id]
+        let nextStation = game.stations.first(where: { $0.id == savedID })
+            ?? game.stations.first
+            ?? currentStation
+        if autoPlay || isPlaying {
+            tuneToStation(nextStation, playStatic: true)
+        } else {
+            currentStation = nextStation
+            config.lastStationID = nextStation.id
+            MacConfigStore.save(config)
+            refreshMetadataPreviewOnly()
+        }
+        onRequestStateSync?()
+    }
+
     func setHudTier(_ tier: MacHudTier) {
+        let resolvedTier: MacHudTier = (tier == .onDemand && !currentGame.hasOnDemand) ? .liveRadio : tier
         let wasOnDemand = hudTier == .onDemand
-        hudTier = tier
+        hudTier = resolvedTier
         triggerDetentClick()
-        if tier == .onDemand {
+        if resolvedTier == .onDemand {
             if let ep = currentEpisode {
                 if !isPlaying || wasOnDemand == false {
                     playEpisode(ep)
@@ -264,8 +295,8 @@ final class MacAudioController: ObservableObject {
     }
 
     func cycleHudTier(delta: Int) {
-        let all = MacHudTier.allCases
-        let cur = all.firstIndex(of: hudTier) ?? 1
+        let all: [MacHudTier] = currentGame.hasOnDemand ? MacHudTier.allCases : [.favorites, .liveRadio]
+        let cur = all.firstIndex(of: hudTier) ?? min(1, all.count - 1)
         let next = max(0, min(all.count - 1, cur + delta))
         if all[next] != hudTier {
             setHudTier(all[next])
@@ -361,8 +392,9 @@ final class MacAudioController: ObservableObject {
         currentEpisode = nil
         stopDualDeckOverlayAndTimers()
         currentStation = station
-        if config.lastStationID != station.id {
+        if config.lastStationID != station.id || config.lastStationByGame[currentGame.id] != station.id {
             config.lastStationID = station.id
+            config.lastStationByGame[currentGame.id] = station.id
             MacConfigStore.save(config)
         }
 
@@ -451,7 +483,8 @@ final class MacAudioController: ObservableObject {
         isPlaying = true
         staticFlashCounter &+= 1
 
-        if let url = episode.localFileURL ?? episode.remoteURL ?? episode.fallbackRemoteURL {
+        let resolvedRemote = resolvedEpisodeStreamURL(episode)
+        if let url = episode.localFileURL ?? resolvedRemote ?? episode.fallbackRemoteURL {
             demoSynth.stop()
             if config.staticSFXEnabled {
                 staticNoise.triggerTuningBurst(duration: 0.16, includeClick: true)
@@ -509,6 +542,32 @@ final class MacAudioController: ObservableObject {
         }
     }
 
+    @MainActor
+    func promptCustomSleepTimer() {
+        let zh = config.isChinese
+        let alert = NSAlert()
+        alert.messageText = zh ? "自定义定时关闭" : "Custom Sleep Timer"
+        alert.informativeText = zh ? "请输入分钟数（1 – 480 分钟）" : "Enter minutes (1–480):"
+        alert.alertStyle = .informational
+        alert.addButton(withTitle: zh ? "确定" : "Set Timer")
+        alert.addButton(withTitle: zh ? "取消" : "Cancel")
+
+        let input = NSTextField(frame: NSRect(x: 0, y: 0, width: 160, height: 24))
+        input.placeholderString = "30"
+        if let rem = sleepTimerRemainingSeconds, rem > 0 {
+            input.stringValue = "\(max(1, Int(ceil(Double(rem) / 60.0))))"
+        }
+        alert.accessoryView = input
+        NSApp.activate(ignoringOtherApps: true)
+        let response = alert.runModal()
+        if response == .alertFirstButtonReturn {
+            let trimmed = input.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let mins = Int(trimmed), (1...480).contains(mins) {
+                setSleepTimer(minutes: mins)
+            }
+        }
+    }
+
     // MARK: - Libraries & R2 / Custom Remote Mirror
 
     func rescanPacksAndRebuild(shouldAutoSyncRemote: Bool = false) {
@@ -527,9 +586,53 @@ final class MacAudioController: ObservableObject {
         }
     }
 
+    func resolvedTrialURL(for url: URL?) -> URL? {
+        guard let url else { return nil }
+        let rawBase = config.trialSourceBaseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !rawBase.isEmpty else { return url }
+        let cleanBase = rawBase.hasSuffix("/") ? String(rawBase.dropLast()) : rawBase
+        let defaultBase = "https://audio.gtamusic.fun/stations"
+        if cleanBase == defaultBase {
+            return url
+        }
+        let filename = url.lastPathComponent
+        guard !filename.isEmpty else { return url }
+        return URL(string: "\(cleanBase)/\(filename)") ?? url
+    }
+
+    func resolvedCustomStreamURL(for station: RadioStation) -> URL? {
+        let raw = config.remoteManifestOrBaseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !raw.isEmpty, !raw.lowercased().hasSuffix(".json") else { return nil }
+        let base = raw.hasSuffix("/") ? String(raw.dropLast()) : raw
+        let gameID = station.gameID.isEmpty ? "vi" : station.gameID
+        if gameID == "vi" {
+            let path = base.hasSuffix("/stations") ? "\(base)/\(station.id).m4a" : "\(base)/stations/\(station.id).m4a"
+            return URL(string: path)
+        }
+        let slug = station.id.split(separator: ":", maxSplits: 1).last.map(String.init) ?? station.id
+        return URL(string: "\(base)/games/\(gameID)/\(slug).m4a")
+    }
+
+    func resolvedEpisodeStreamURL(_ episode: OnDemandEpisode) -> URL? {
+        if config.useCustomRemoteSource {
+            let raw = config.remoteManifestOrBaseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !raw.isEmpty && !raw.lowercased().hasSuffix(".json") {
+                let base = raw.hasSuffix("/") ? String(raw.dropLast()) : raw
+                let path = base.hasSuffix("/podcasts") ? "\(base)/\(episode.id).m4a" : "\(base)/podcasts/\(episode.id).m4a"
+                if let u = URL(string: path) {
+                    return u
+                }
+            }
+        }
+        if config.useGTAMusicFunSource {
+            return resolvedTrialURL(for: episode.remoteURL ?? episode.fallbackRemoteURL)
+        }
+        return episode.remoteURL
+    }
+
     func rebuildLibraries() {
         var nextLibs: [String: StationAudioLibrary] = [:]
-        for st in playableStations {
+        for st in RadioCatalog.shared.allPlayableStations {
             // 1. Local folder pack priority
             if let localLib = scanResult.libraries[st.id], !localLib.isEmpty {
                 nextLibs[st.id] = localLib
@@ -551,15 +654,33 @@ final class MacAudioController: ObservableObject {
                 nextLibs[st.id] = StationAudioLibrary(stationId: st.id, continuous: clip, sourceStatus: .cachedOffline)
                 continue
             }
-            // 3. Custom Remote manifest library
-            if config.useCustomRemoteSource, let remoteLib = remoteLibraries[st.id], !remoteLib.isEmpty {
-                nextLibs[st.id] = remoteLib
-                continue
+            // 3. Custom Remote manifest library or static base URL
+            if config.useCustomRemoteSource {
+                if let remoteLib = remoteLibraries[st.id], !remoteLib.isEmpty {
+                    nextLibs[st.id] = remoteLib
+                    continue
+                }
+                if let customURL = resolvedCustomStreamURL(for: st) {
+                    let clip = AudioClip(
+                        id: "custom-\(st.id)",
+                        title: st.name,
+                        artist: st.hosts,
+                        kind: st.isTalk ? .talk : .music,
+                        duration: st.duration,
+                        localURL: nil,
+                        remoteURL: customURL,
+                        relativePath: "\(st.id).m4a",
+                        byteSize: 0
+                    )
+                    nextLibs[st.id] = StationAudioLibrary(stationId: st.id, continuous: clip, sourceStatus: .remoteStream)
+                    continue
+                }
             }
-            // 4. Shared R2 Mirror (primary) with gtamusic.fun failover
-            if config.useGTAMusicFunSource, let url = st.defaultStreamURL ?? st.fallbackStreamURL {
+            // 4. Built-in editable gtamusic.fun trial source
+            if config.useGTAMusicFunSource, let rawURL = st.defaultStreamURL ?? st.fallbackStreamURL,
+               let url = resolvedTrialURL(for: rawURL) {
                 let clip = AudioClip(
-                    id: "r2-\(st.id)",
+                    id: "trial-\(st.id)",
                     title: st.name,
                     artist: st.hosts,
                     kind: st.isTalk ? .talk : .music,
@@ -594,8 +715,11 @@ final class MacAudioController: ObservableObject {
     func cacheStationOffline(_ station: RadioStation) {
         guard !downloadingStations.contains(station.id) else { return }
         downloadingStations.insert(station.id)
+        let preferred: URL? = config.useCustomRemoteSource
+            ? resolvedCustomStreamURL(for: station)
+            : resolvedTrialURL(for: station.defaultStreamURL ?? station.fallbackStreamURL)
         Task {
-            _ = await MacLocalPackScanner.downloadStationOffline(station: station)
+            _ = await MacLocalPackScanner.downloadStationOffline(station: station, preferredURL: preferred)
             downloadingStations.remove(station.id)
             rescanPacksAndRebuild(shouldAutoSyncRemote: false)
         }
