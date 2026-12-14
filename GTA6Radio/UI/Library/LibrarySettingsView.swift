@@ -63,10 +63,29 @@ struct LibrarySettingsView: View {
                 }
 
                 Section {
-                    Toggle(
-                        l10n.isChinese ? "默认在线音源" : "Built-in Online Source",
-                        isOn: $libraryManager.useGTAMusicFunSource
-                    )
+                    HStack(alignment: .center, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(l10n.isChinese ? "启用 gtamusic.fun 在线试用播放源" : "Enable gtamusic.fun Trial Stream Source")
+
+                            Group {
+                                if l10n.isChinese {
+                                    Text("第三方公共试用源，受网络环境或站点状态影响可能随时失效；如需稳定播放，请参照 [配置文档](https://github.com/PorkLegoGuy/GTA6Radio/blob/main/docs/CUSTOM_SOURCE_GUIDE.md) 接入自建源。")
+                                } else {
+                                    Text("Public third-party trial source; availability depends on network and upstream status. For reliable playback, follow the [setup guide](https://github.com/PorkLegoGuy/GTA6Radio/blob/main/docs/CUSTOM_SOURCE_GUIDE.md) to configure your own source.")
+                                }
+                            }
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .tint(Color(red: 0.25, green: 0.62, blue: 1.0))
+                            .fixedSize(horizontal: false, vertical: true)
+                        }
+
+                        Spacer(minLength: 8)
+
+                        Toggle("", isOn: $libraryManager.useGTAMusicFunSource)
+                            .labelsHidden()
+                            .accessibilityLabel(l10n.isChinese ? "启用 gtamusic.fun 在线试用播放源" : "Enable gtamusic.fun Trial Stream Source")
+                    }
 
                     Toggle(
                         l10n.isChinese ? "自定义远端源" : "Custom Remote Source",

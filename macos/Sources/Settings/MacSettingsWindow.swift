@@ -440,15 +440,38 @@ private struct MacSettingsView: View {
 
             GroupBox {
                 VStack(alignment: .leading, spacing: 10) {
-                    Toggle(zh ? "默认在线音源" : "Built-in Online Source", isOn: Binding(
-                        get: { cfg.useGTAMusicFunSource },
-                        set: { on in
-                            controller.updateConfig {
-                                $0.useGTAMusicFunSource = on
-                                if on { $0.useCustomRemoteSource = false }
+                    HStack(alignment: .center, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(zh ? "启用 gtamusic.fun 在线试用播放源" : "Enable gtamusic.fun Trial Stream Source")
+
+                            Group {
+                                if zh {
+                                    Text("第三方公共试用源，受网络环境或站点状态影响可能随时失效；如需稳定播放，请参照 [配置文档](https://github.com/PorkLegoGuy/GTA6Radio/blob/main/docs/CUSTOM_SOURCE_GUIDE.md) 接入自建源。")
+                                } else {
+                                    Text("Public third-party trial source; availability depends on network and upstream status. For reliable playback, follow the [setup guide](https://github.com/PorkLegoGuy/GTA6Radio/blob/main/docs/CUSTOM_SOURCE_GUIDE.md) to configure your own source.")
+                                }
                             }
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .tint(.blue)
+                            .fixedSize(horizontal: false, vertical: true)
                         }
-                    ))
+
+                        Spacer(minLength: 8)
+
+                        Toggle("", isOn: Binding(
+                            get: { cfg.useGTAMusicFunSource },
+                            set: { on in
+                                controller.updateConfig {
+                                    $0.useGTAMusicFunSource = on
+                                    if on { $0.useCustomRemoteSource = false }
+                                }
+                            }
+                        ))
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .accessibilityLabel(zh ? "启用 gtamusic.fun 在线试用播放源" : "Enable gtamusic.fun Trial Stream Source")
+                    }
 
                     Divider().padding(.vertical, 2)
 

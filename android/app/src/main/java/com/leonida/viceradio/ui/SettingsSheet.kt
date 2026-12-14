@@ -35,8 +35,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.leonida.viceradio.audio.RadioController
@@ -95,11 +101,55 @@ fun SettingsSheet(
 
             // Remote sources
             SectionBox(title = if (isZh) "音频源" else "AUDIO SOURCES") {
-                ToggleRow(
-                    title = if (isZh) "默认在线音源" else "Built-in Online Source",
-                    checked = libState.useGTAMusicFunSource,
-                    onCheckedChange = { controller.libraryManager.setUseGTAMusicFunSource(it) }
-                )
+                val guideUrl = "https://github.com/PorkLegoGuy/GTA6Radio/blob/main/docs/CUSTOM_SOURCE_GUIDE.md"
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f).padding(end = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = if (isZh) "启用 gtamusic.fun 在线试用播放源" else "Enable gtamusic.fun Trial Stream Source",
+                            color = LeonidaTheme.warmIvory,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            text = buildAnnotatedString {
+                                val linkAnnotation = LinkAnnotation.Url(
+                                    url = guideUrl,
+                                    styles = TextLinkStyles(
+                                        style = SpanStyle(
+                                            color = Color(0xFF4EA1FF),
+                                            textDecoration = TextDecoration.Underline
+                                        )
+                                    ),
+                                    linkInteractionListener = { openExternalUrl(guideUrl) }
+                                )
+                                if (isZh) {
+                                    append("第三方公共试用源，受网络环境或站点状态影响可能随时失效；如需稳定播放，请参照 ")
+                                    withLink(linkAnnotation) { append("配置文档") }
+                                    append(" 接入自建源。")
+                                } else {
+                                    append("Public third-party trial source; availability depends on network and upstream status. For reliable playback, follow the ")
+                                    withLink(linkAnnotation) { append("setup guide") }
+                                    append(" to configure your own source.")
+                                }
+                            },
+                            color = LeonidaTheme.mutedIvory,
+                            fontSize = 11.sp,
+                            lineHeight = 15.sp
+                        )
+                    }
+                    Switch(
+                        checked = libState.useGTAMusicFunSource,
+                        onCheckedChange = { controller.libraryManager.setUseGTAMusicFunSource(it) },
+                        colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = LeonidaTheme.coralPink)
+                    )
+                }
                 HorizontalDivider(color = Color.White.copy(alpha = 0.1f))
                 ToggleRow(
                     title = if (isZh) "自定义远端源" else "Custom Remote Source",
