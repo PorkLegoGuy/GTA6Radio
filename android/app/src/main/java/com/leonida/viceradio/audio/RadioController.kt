@@ -2,8 +2,12 @@ package com.leonida.viceradio.audio
 
 import android.content.ComponentName
 import android.content.Context
-import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.util.LruCache
 import androidx.core.content.ContextCompat
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
@@ -11,6 +15,8 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import com.google.common.util.concurrent.ListenableFuture
+import java.io.ByteArrayOutputStream
 import com.leonida.viceradio.model.BroadcastSegmentKind
 import com.leonida.viceradio.model.DJCadence
 import com.leonida.viceradio.model.GTAGame
@@ -85,8 +91,27 @@ class RadioController private constructor(private val appContext: Context) {
     private val staticNoise = StaticNoiseEngine()
     private val demoSynth = ProceduralDemoSynth()
 
-    val primaryPlayer: ExoPlayer = ExoPlayer.Builder(appContext).build()
-    private val djOverlayPlayer: ExoPlayer = ExoPlayer.Builder(appContext).build()
+    val primaryPlayer: ExoPlayer = ExoPlayer.Builder(appContext)
+        .setAudioAttributes(
+            AudioAttributes.Builder()
+                .setUsage(C.USAGE_MEDIA)
+                .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                .build(),
+            true
+        )
+        .setHandleAudioBecomingNoisy(true)
+        .setWakeMode(C.WAKE_MODE_NETWORK)
+        .build()
+
+    private val djOverlayPlayer: ExoPlayer = ExoPlayer.Builder(appContext)
+        .setAudioAttributes(
+            AudioAttributes.Builder()
+                .setUsage(C.USAGE_MEDIA)
+                .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH)
+                .build(),
+            false
+        )
+        .build()
 
     private val _state = MutableStateFlow(RadioUiState())
     val state: StateFlow<RadioUiState> = _state.asStateFlow()
@@ -105,7 +130,9 @@ class RadioController private constructor(private val appContext: Context) {
     private var tickerJob: Job? = null
     private var primaryRampJob: Job? = null
     private var overlayRampJob: Job? = null
-    private var mediaControllerStarted = false
+    private var mediaControllerFuture: ListenableFuture<MediaController>? = null
+    private var boundMediaController: MediaController? = null
+    private val artworkBytesCache = LruCache<String, ByteArray>(8)
     private var sleepFadeTriggered = false
     private var sleepTickSubCounter = 0
     @Volatile
@@ -142,7 +169,6 @@ class RadioController private constructor(private val appContext: Context) {
         attachPlayerListeners()
         refreshMetadataPreviewOnly()
         startTicker()
-        ensurePlaybackServiceBound()
     }
 
     fun enterGame(game: GTAGame, autoPlay: Boolean = true) {
@@ -187,6 +213,22 @@ class RadioController private constructor(private val appContext: Context) {
                 }
             }
 
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (!playWhenReady && _state.value.isPlaying &&
+                    (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS ||
+                        reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY)
+                ) {
+                    stopDualDeckOverlayAndTimers()
+                    demoSynth.stop()
+                    staticNoise.stop()
+                    _state.value = _state.value.copy(isPlaying = false, isBuffering = false)
+                } else if (playWhenReady && !_state.value.isPlaying &&
+                    reason == Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST
+                ) {
+                    _state.value = _state.value.copy(isPlaying = true)
+                }
+            }
+
             override fun onPlayerError(error: PlaybackException) {
                 fallbackAfterNetworkFailure()
             }
@@ -212,23 +254,45 @@ class RadioController private constructor(private val appContext: Context) {
     }
 
     private fun ensurePlaybackServiceBound() {
-        if (mediaControllerStarted) return
-        mediaControllerStarted = true
-        runCatching {
-            val intent = Intent(appContext, RadioPlaybackService::class.java)
-            ContextCompat.startForegroundService(appContext, intent)
-        }
-        runCatching {
-            val token = SessionToken(appContext, ComponentName(appContext, RadioPlaybackService::class.java))
-            MediaController.Builder(appContext, token).buildAsync()
-        }
+        if (boundMediaController?.isConnected == true) return
+        val existingFuture = mediaControllerFuture
+        if (existingFuture != null && !existingFuture.isDone) return
+
+        val token = SessionToken(appContext, ComponentName(appContext, RadioPlaybackService::class.java))
+        var builtFuture: ListenableFuture<MediaController>? = null
+        val future = MediaController.Builder(appContext, token)
+            .setListener(object : MediaController.Listener {
+                override fun onDisconnected(controller: MediaController) {
+                    if (boundMediaController === controller) {
+                        boundMediaController = null
+                    }
+                    if (mediaControllerFuture === builtFuture) {
+                        mediaControllerFuture = null
+                    }
+                }
+            })
+            .buildAsync()
+        builtFuture = future
+        mediaControllerFuture = future
+        future.addListener(
+            {
+                runCatching {
+                    boundMediaController = future.get()
+                }.onFailure {
+                    if (mediaControllerFuture === future) {
+                        mediaControllerFuture = null
+                    }
+                }
+            },
+            ContextCompat.getMainExecutor(appContext)
+        )
     }
 
     fun togglePlayPause() {
         val s = _state.value
         if (s.isRadioMuted) {
             if (s.activeTier == RadioTier.ON_DEMAND && s.currentEpisode != null) {
-                playEpisode(s.currentEpisode)
+                playEpisode(s.currentEpisode, startSeconds = s.episodeElapsed)
             } else if (s.currentStation != null) {
                 tuneToStation(s.currentStation, playStatic = true)
             }
@@ -285,7 +349,7 @@ class RadioController private constructor(private val appContext: Context) {
     fun turnRadioOff() {
         sleepFadeTriggered = false
         sleepTickSubCounter = 0
-        stopAllAudio()
+        pausePrimaryKeepingMediaSession()
         val s = _state.value
         _state.value = s.copy(
             isPlaying = false,
@@ -296,6 +360,19 @@ class RadioController private constructor(private val appContext: Context) {
             currentSegmentKind = BroadcastSegmentKind.OFF,
             currentSourceStatus = StationSourceStatus.BUILT_IN_DEMO
         )
+    }
+
+    private fun pausePrimaryKeepingMediaSession() {
+        stopDualDeckOverlayAndTimers()
+        demoSynth.stop()
+        staticNoise.stop()
+        if (primaryPlayer.playbackState == Player.STATE_BUFFERING) {
+            primaryPlayer.playWhenReady = false
+            primaryPlayer.stop()
+        } else {
+            primaryPlayer.pause()
+        }
+        primaryPlayer.volume = 1.0f
     }
 
     fun tuneToStation(station: RadioStation, playStatic: Boolean = true) {
@@ -350,7 +427,9 @@ class RadioController private constructor(private val appContext: Context) {
                 playStatic = playStatic,
                 initialVolume = initialVolume,
                 metadataTitle = segment.title,
-                metadataArtist = "${station.name} (${station.frequency}) \u2022 ${segment.artist}"
+                metadataArtist = "${station.name} (${station.frequency}) \u2022 ${segment.artist}",
+                metadataAlbum = "${station.name} (${station.frequency})",
+                artworkBytes = loadArtworkBytes(station = station, episode = null)
             )
             if (libraryManager.state.value.autoCacheEnabled) {
                 val upcoming = BroadcastTimelineEngine.upcomingSegments(
@@ -385,8 +464,11 @@ class RadioController private constructor(private val appContext: Context) {
         playStatic: Boolean,
         initialVolume: Float,
         metadataTitle: String,
-        metadataArtist: String
+        metadataArtist: String,
+        metadataAlbum: String? = null,
+        artworkBytes: ByteArray? = null
     ) {
+        ensurePlaybackServiceBound()
         demoSynth.stop()
         tuningTimeoutJob?.cancel()
         primaryRampJob?.cancel()
@@ -411,10 +493,12 @@ class RadioController private constructor(private val appContext: Context) {
         val item = MediaItem.Builder()
             .setUri(uri)
             .setMediaMetadata(
-                MediaMetadata.Builder()
-                    .setTitle(metadataTitle)
-                    .setArtist(metadataArtist)
-                    .build()
+                buildMediaMetadata(
+                    title = metadataTitle,
+                    artist = metadataArtist,
+                    albumTitle = metadataAlbum,
+                    artworkBytes = artworkBytes
+                )
             )
             .build()
 
@@ -485,7 +569,9 @@ class RadioController private constructor(private val appContext: Context) {
                     playStatic = false,
                     initialVolume = if (sleepFadeTriggered) primaryPlayer.volume else 1.0f,
                     metadataTitle = ep.title,
-                    metadataArtist = "${ep.showName} \u2022 ${ep.host}"
+                    metadataArtist = "${ep.showName} \u2022 ${ep.host}",
+                    metadataAlbum = ep.showName,
+                    artworkBytes = loadArtworkBytes(station = null, episode = ep)
                 )
                 return
             }
@@ -520,7 +606,9 @@ class RadioController private constructor(private val appContext: Context) {
                     playStatic = s.staticSfxEnabled,
                     initialVolume = if (sleepFadeTriggered) primaryPlayer.volume else 1.0f,
                     metadataTitle = s.currentTrackTitle,
-                    metadataArtist = "${station.name} (${station.frequency}) • ${s.currentArtist}"
+                    metadataArtist = "${station.name} (${station.frequency}) • ${s.currentArtist}",
+                    metadataAlbum = "${station.name} (${station.frequency})",
+                    artworkBytes = loadArtworkBytes(station = station, episode = null)
                 )
                 return
             }
@@ -627,6 +715,19 @@ class RadioController private constructor(private val appContext: Context) {
         if (nextIdx in pool.indices) tuneToStation(pool[nextIdx], playStatic = true)
     }
 
+    fun stepMediaFromSystem(delta: Int) {
+        val s = _state.value
+        if (s.activeTier == RadioTier.ON_DEMAND) {
+            val eps = allEpisodes()
+            if (eps.isEmpty()) return
+            val curIdx = eps.indexOfFirst { it.id == s.currentEpisode?.id }
+            val nextIdx = if (curIdx < 0) 0 else ((curIdx + delta) % eps.size + eps.size) % eps.size
+            playEpisode(eps[nextIdx])
+        } else {
+            stepStation(delta)
+        }
+    }
+
     fun toggleFavorite(stationId: String) {
         val cur = _state.value.favoriteStationIds.toMutableSet()
         if (!cur.add(stationId)) cur.remove(stationId)
@@ -645,13 +746,14 @@ class RadioController private constructor(private val appContext: Context) {
         return merged
     }
 
-    fun playEpisode(episode: OnDemandEpisode) {
+    fun playEpisode(episode: OnDemandEpisode, startSeconds: Double = 0.0) {
         ensurePlaybackServiceBound()
         stopDualDeckOverlayAndTimers()
+        val resumeOffset = startSeconds.coerceIn(0.0, maxOf(0.0, episode.duration - 1.0))
         _state.value = _state.value.copy(
             activeTier = RadioTier.ON_DEMAND,
             currentEpisode = episode,
-            episodeElapsed = 0.0,
+            episodeElapsed = resumeOffset,
             isPlaying = true,
             currentTrackTitle = episode.title,
             currentArtist = "${episode.showName} \u2022 ${episode.host}",
@@ -664,13 +766,15 @@ class RadioController private constructor(private val appContext: Context) {
             )
             playUri(
                 uri = uri,
-                startSeconds = 0.0,
+                startSeconds = resumeOffset,
                 segmentDuration = episode.duration,
                 loopContinuous = false,
                 playStatic = false,
                 initialVolume = if (sleepFadeTriggered) primaryPlayer.volume else 1.0f,
                 metadataTitle = episode.title,
-                metadataArtist = "${episode.showName} \u2022 ${episode.host}"
+                metadataArtist = "${episode.showName} \u2022 ${episode.host}",
+                metadataAlbum = episode.showName,
+                artworkBytes = loadArtworkBytes(station = null, episode = episode)
             )
         } else {
             primaryPlayer.stop()
@@ -806,6 +910,7 @@ class RadioController private constructor(private val appContext: Context) {
                             currentArtist = latest.artist,
                             currentSegmentKind = latest.kind
                         )
+                        updateActiveMediaMetadata(station, latest.title, latest.artist)
                     }
                 }
             }
@@ -834,6 +939,81 @@ class RadioController private constructor(private val appContext: Context) {
         primaryPlayer.volume = 1.0f
         demoSynth.stop()
         staticNoise.stop()
+    }
+
+    private fun updateActiveMediaMetadata(station: RadioStation, title: String, artist: String) {
+        if (primaryPlayer.mediaItemCount <= 0) return
+        val curItem = primaryPlayer.currentMediaItem ?: return
+        val curUri = curItem.localConfiguration?.uri?.toString()
+        if (activePlayingUri == null || curUri != activePlayingUri) return
+        val updated = curItem.buildUpon()
+            .setMediaMetadata(
+                buildMediaMetadata(
+                    title = title,
+                    artist = "${station.name} (${station.frequency}) \u2022 $artist",
+                    albumTitle = "${station.name} (${station.frequency})",
+                    artworkBytes = loadArtworkBytes(station = station, episode = null)
+                )
+            )
+            .build()
+        primaryPlayer.replaceMediaItem(0, updated)
+    }
+
+    private fun buildMediaMetadata(
+        title: String,
+        artist: String,
+        albumTitle: String?,
+        artworkBytes: ByteArray?
+    ): MediaMetadata {
+        val builder = MediaMetadata.Builder()
+            .setTitle(title)
+            .setDisplayTitle(title)
+            .setArtist(artist)
+            .setSubtitle(artist)
+        if (!albumTitle.isNullOrBlank()) {
+            builder.setAlbumTitle(albumTitle)
+        }
+        if (artworkBytes != null && artworkBytes.isNotEmpty()) {
+            builder.setArtworkData(artworkBytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
+        }
+        return builder.build()
+    }
+
+    private fun loadArtworkBytes(station: RadioStation?, episode: OnDemandEpisode?): ByteArray? {
+        val assetPath = when {
+            episode != null && episode.artworkName.isNotBlank() -> "StationLogos/${episode.artworkName}.png"
+            station != null -> station.logoAssetPath?.takeIf { it.isNotBlank() }
+                ?: station.logoFilename?.takeIf { it.isNotBlank() }?.let { "StationLogos/$it" }
+            else -> null
+        } ?: return null
+
+        artworkBytesCache.get(assetPath)?.let { return it }
+
+        val bytes = runCatching {
+            val rawBitmap = appContext.assets.open(assetPath).use { BitmapFactory.decodeStream(it) } ?: return null
+            val maxSide = 512
+            val w = rawBitmap.width
+            val h = rawBitmap.height
+            val scaled = if (w > maxSide || h > maxSide) {
+                val scale = maxSide.toFloat() / maxOf(w, h)
+                Bitmap.createScaledBitmap(
+                    rawBitmap,
+                    maxOf(1, (w * scale).toInt()),
+                    maxOf(1, (h * scale).toInt()),
+                    true
+                )
+            } else {
+                rawBitmap
+            }
+            val out = ByteArrayOutputStream()
+            scaled.compress(Bitmap.CompressFormat.PNG, 90, out)
+            if (scaled !== rawBitmap) scaled.recycle()
+            rawBitmap.recycle()
+            out.toByteArray()
+        }.getOrNull() ?: return null
+
+        artworkBytesCache.put(assetPath, bytes)
+        return bytes
     }
 
     private fun t(zh: String, en: String): String = if (_state.value.isChinese) zh else en
