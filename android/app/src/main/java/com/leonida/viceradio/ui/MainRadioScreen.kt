@@ -20,10 +20,15 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.border
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -37,6 +42,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.leonida.viceradio.audio.RadioController
@@ -50,7 +56,9 @@ fun MainRadioScreen(controller: RadioController) {
     var showFavoritesOnly by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var showScanner by remember { mutableStateOf(false) }
+    var isShowingHome by remember { mutableStateOf(true) }
 
+    val activeGame = state.currentGame ?: state.games.firstOrNull()
     val favoriteStations = remember(state.stations, state.favoriteStationIds) {
         state.stations.filter { it.id in state.favoriteStationIds }
     }
@@ -60,72 +68,89 @@ fun MainRadioScreen(controller: RadioController) {
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isLandscape = maxWidth > maxHeight
 
-        SlowMoBackdropView(
-            accentHex = activeStation?.accentHex ?: "#FF4F7A",
-            secondaryHex = activeStation?.secondaryHex ?: "#8B3DFF",
-            isScrubbing = state.isScrubbingSelector,
-            isBuffering = state.isBuffering,
-            isMuted = state.isRadioMuted,
-            showSlideshow = state.showBackdropSlideshow,
-            switchTrigger = state.staticFlashCounter,
-            isLandscape = isLandscape
-        )
-
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.safeDrawing)
-        ) {
-            TopHUDHeader(
-                activeTier = state.activeTier,
-                isChinese = state.isChinese,
-                isLandscape = isLandscape,
-                onSelectTier = { controller.setActiveTier(it) },
-                onOpenScanner = { showScanner = true }
-            )
-
-            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                if (state.activeTier == RadioTier.LIVE_RADIO) {
-                    if (showFavoritesOnly && visibleStations.isEmpty()) {
-                        EmptyFavoritesState(
-                            totalCount = state.stations.size,
-                            isChinese = state.isChinese,
-                            onShowAll = { showFavoritesOnly = false }
-                        )
-                    } else if (state.displayMode == RadioDisplayMode.GTA6_CAROUSEL) {
-                        GTA6RadioCarouselView(controller, state, visibleStations)
-                    } else {
-                        ClassicRadioWheelView(controller, state, visibleStations)
-                    }
-                } else {
-                    OnDemandScreen(controller, state)
-                }
-            }
-
-            BottomQuickBar(
-                controller = controller,
-                isRadioActive = !state.isRadioMuted,
-                isLiveTier = state.activeTier == RadioTier.LIVE_RADIO,
-                displayMode = state.displayMode,
-                showFavoritesOnly = showFavoritesOnly,
-                favCount = favoriteStations.size,
-                totalCount = state.stations.size,
-                isChinese = state.isChinese,
-                isLandscape = isLandscape,
-                sleepRemainingSec = state.sleepTimerRemainingSeconds,
-                sleepFormatted = state.sleepTimerFormattedRemaining,
-                onToggleMode = {
-                    val next = if (state.displayMode == RadioDisplayMode.GTA6_CAROUSEL) {
-                        RadioDisplayMode.CLASSIC_WHEEL
-                    } else {
-                        RadioDisplayMode.GTA6_CAROUSEL
-                    }
-                    controller.setDisplayMode(next)
+        if (isShowingHome && state.games.isNotEmpty()) {
+            GameSelectorHomeScreen(
+                state = state,
+                onEnterGame = { game ->
+                    showFavoritesOnly = false
+                    controller.enterGame(game, autoPlay = true)
+                    isShowingHome = false
                 },
-                onToggleFavFilter = { showFavoritesOnly = !showFavoritesOnly },
+                onOpenScanner = { showScanner = true },
                 onOpenSettings = { showSettings = true }
             )
-            Spacer(Modifier.height(if (isLandscape) 4.dp else 8.dp))
+        } else {
+            SlowMoBackdropView(
+                gameId = activeGame?.id ?: "vi",
+                gameBackdropAssets = activeGame?.backdropAssets.orEmpty(),
+                accentHex = activeStation?.accentHex ?: "#FF4F7A",
+                secondaryHex = activeStation?.secondaryHex ?: "#8B3DFF",
+                isScrubbing = state.isScrubbingSelector,
+                isBuffering = state.isBuffering,
+                isMuted = state.isRadioMuted,
+                showSlideshow = state.showBackdropSlideshow,
+                switchTrigger = state.staticFlashCounter,
+                isLandscape = isLandscape
+            )
+
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+            ) {
+                TopHUDHeader(
+                    game = activeGame,
+                    activeTier = state.activeTier,
+                    isChinese = state.isChinese,
+                    isLandscape = isLandscape,
+                    onBackHome = { isShowingHome = true },
+                    onSelectTier = { controller.setActiveTier(it) },
+                    onOpenScanner = { showScanner = true }
+                )
+
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    if (state.activeTier == RadioTier.LIVE_RADIO || activeGame?.hasOnDemand != true) {
+                        if (showFavoritesOnly && visibleStations.isEmpty()) {
+                            EmptyFavoritesState(
+                                totalCount = state.stations.size,
+                                isChinese = state.isChinese,
+                                onShowAll = { showFavoritesOnly = false }
+                            )
+                        } else if (state.displayMode == RadioDisplayMode.GTA6_CAROUSEL) {
+                            GTA6RadioCarouselView(controller, state, visibleStations)
+                        } else {
+                            ClassicRadioWheelView(controller, state, visibleStations)
+                        }
+                    } else {
+                        OnDemandScreen(controller, state)
+                    }
+                }
+
+                BottomQuickBar(
+                    controller = controller,
+                    isRadioActive = !state.isRadioMuted,
+                    isLiveTier = state.activeTier == RadioTier.LIVE_RADIO || activeGame?.hasOnDemand != true,
+                    displayMode = state.displayMode,
+                    showFavoritesOnly = showFavoritesOnly,
+                    favCount = favoriteStations.size,
+                    totalCount = state.stations.size,
+                    isChinese = state.isChinese,
+                    isLandscape = isLandscape,
+                    sleepRemainingSec = state.sleepTimerRemainingSeconds,
+                    sleepFormatted = state.sleepTimerFormattedRemaining,
+                    onToggleMode = {
+                        val next = if (state.displayMode == RadioDisplayMode.GTA6_CAROUSEL) {
+                            RadioDisplayMode.CLASSIC_WHEEL
+                        } else {
+                            RadioDisplayMode.GTA6_CAROUSEL
+                        }
+                        controller.setDisplayMode(next)
+                    },
+                    onToggleFavFilter = { showFavoritesOnly = !showFavoritesOnly },
+                    onOpenSettings = { showSettings = true }
+                )
+                Spacer(Modifier.height(if (isLandscape) 4.dp else 8.dp))
+            }
         }
 
         if (showSettings) {
@@ -143,14 +168,18 @@ fun MainRadioScreen(controller: RadioController) {
 
 @Composable
 private fun TopHUDHeader(
+    game: com.leonida.viceradio.model.GTAGame?,
     activeTier: RadioTier,
     isChinese: Boolean,
     isLandscape: Boolean,
+    onBackHome: () -> Unit,
     onSelectTier: (RadioTier) -> Unit,
     onOpenScanner: () -> Unit
 ) {
     val context = LocalContext.current
-    val badge = remember { AssetImageCache.gtaVIBadge(context) }
+    val gameLogo = remember(game?.logoAsset) {
+        AssetImageCache.imageAsset(context, game?.logoAsset, sampleSize = 1)
+    }
 
     Box(
         modifier = Modifier
@@ -162,22 +191,24 @@ private fun TopHUDHeader(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            LiquidGlassPill(modifier = Modifier.padding(0.dp)) {
+            LiquidGlassPill(modifier = Modifier.clickable(onClick = onBackHome)) {
                 Row(
                     modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    if (badge != null) {
-                        Image(bitmap = badge, contentDescription = null, modifier = Modifier.height(14.dp))
+                    ChevronIcon(pointingRight = false, color = LeonidaTheme.warmIvory, modifier = Modifier.size(11.dp))
+                    if (gameLogo != null) {
+                        Image(bitmap = gameLogo, contentDescription = null, modifier = Modifier.height(15.dp))
+                    } else {
+                        Text(
+                            text = game?.shortTitle ?: "VICE RADIO",
+                            color = LeonidaTheme.warmIvory,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Black,
+                            fontFamily = FontFamily.Monospace
+                        )
                     }
-                    Text(
-                        text = "VICE RADIO",
-                        color = LeonidaTheme.warmIvory,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Black,
-                        fontFamily = FontFamily.Monospace
-                    )
                 }
             }
             Spacer(Modifier.weight(1f))
@@ -195,40 +226,53 @@ private fun TopHUDHeader(
             }
         }
 
-        // Centered Live / On-Demand segmented switcher (no Settings icon top-right in v1.0.2!)
-        LiquidGlassPill {
-            Row(modifier = Modifier.padding(3.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                val liveSelected = activeTier == RadioTier.LIVE_RADIO
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(if (liveSelected) Color(0xFF9C27B0) else Color.Transparent)
-                        .clickable { onSelectTier(RadioTier.LIVE_RADIO) }
-                        .padding(horizontal = 11.dp, vertical = 5.dp)
-                ) {
-                    Text(
-                        text = if (isChinese) "直播电台" else "Live Radio",
-                        color = if (liveSelected) Color.White else LeonidaTheme.mutedIvory,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1
-                    )
+        if (game?.hasOnDemand != false) {
+            // Centered Live / On-Demand segmented switcher
+            LiquidGlassPill {
+                Row(modifier = Modifier.padding(3.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    val liveSelected = activeTier == RadioTier.LIVE_RADIO
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(if (liveSelected) Color(0xFF9C27B0) else Color.Transparent)
+                            .clickable { onSelectTier(RadioTier.LIVE_RADIO) }
+                            .padding(horizontal = 11.dp, vertical = 5.dp)
+                    ) {
+                        Text(
+                            text = if (isChinese) "直播电台" else "Live Radio",
+                            color = if (liveSelected) Color.White else LeonidaTheme.mutedIvory,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(if (!liveSelected) Color(0xFF9C27B0) else Color.Transparent)
+                            .clickable { onSelectTier(RadioTier.ON_DEMAND) }
+                            .padding(horizontal = 11.dp, vertical = 5.dp)
+                    ) {
+                        Text(
+                            text = if (isChinese) "播客点播" else "On Demand",
+                            color = if (!liveSelected) Color.White else LeonidaTheme.mutedIvory,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    }
                 }
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(if (!liveSelected) Color(0xFF9C27B0) else Color.Transparent)
-                        .clickable { onSelectTier(RadioTier.ON_DEMAND) }
-                        .padding(horizontal = 11.dp, vertical = 5.dp)
-                ) {
-                    Text(
-                        text = if (isChinese) "播客点播" else "On Demand",
-                        color = if (!liveSelected) Color.White else LeonidaTheme.mutedIvory,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1
-                    )
-                }
+            }
+        } else {
+            LiquidGlassPill(tint = LeonidaTheme.colorFromHex(game.accentHex)) {
+                Text(
+                    text = game.shortTitle.uppercase(),
+                    color = LeonidaTheme.warmIvory,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Black,
+                    fontFamily = FontFamily.Monospace,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                )
             }
         }
     }
@@ -252,6 +296,8 @@ private fun BottomQuickBar(
     onOpenSettings: () -> Unit
 ) {
     var showSleepMenu by remember { mutableStateOf(false) }
+    var showCustomSleepDialog by remember { mutableStateOf(false) }
+    var customSleepMinutesText by remember { mutableStateOf("30") }
 
     Row(
         modifier = Modifier
@@ -356,6 +402,26 @@ private fun BottomQuickBar(
                             }
                         )
                     }
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = if (isChinese) "自定义时间…" else "Custom…",
+                                color = LeonidaTheme.aquaTeal,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        },
+                        onClick = {
+                            customSleepMinutesText = if (sleepRemainingSec != null && sleepRemainingSec > 0) {
+                                "${kotlin.math.max(1, kotlin.math.ceil(sleepRemainingSec / 60.0).toInt())}"
+                            } else {
+                                "30"
+                            }
+                            showSleepMenu = false
+                            showCustomSleepDialog = true
+                        }
+                    )
                     if (sleepRemainingSec != null) {
                         HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
                         DropdownMenuItem(
@@ -410,6 +476,62 @@ private fun BottomQuickBar(
                 }
             }
         }
+    }
+
+    if (showCustomSleepDialog) {
+        AlertDialog(
+            onDismissRequest = { showCustomSleepDialog = false },
+            containerColor = Color(0xFF171124),
+            title = {
+                Text(
+                    text = if (isChinese) "自定义定时关闭" else "Custom Sleep Timer",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                OutlinedTextField(
+                    value = customSleepMinutesText,
+                    onValueChange = { next ->
+                        if (next.length <= 3 && next.all { it.isDigit() }) {
+                            customSleepMinutesText = next
+                        }
+                    },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    label = {
+                        Text(
+                            text = if (isChinese) "分钟 (1-480)" else "Minutes (1-480)",
+                            color = LeonidaTheme.mutedIvory
+                        )
+                    },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White,
+                        focusedBorderColor = LeonidaTheme.aquaTeal,
+                        unfocusedBorderColor = Color.White.copy(alpha = 0.25f)
+                    )
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val mins = customSleepMinutesText.trim().toIntOrNull()
+                        if (mins != null && mins in 1..480) {
+                            controller.setSleepTimer(mins)
+                            showCustomSleepDialog = false
+                        }
+                    }
+                ) {
+                    Text(if (isChinese) "确定" else "Set", color = LeonidaTheme.aquaTeal, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCustomSleepDialog = false }) {
+                    Text(if (isChinese) "取消" else "Cancel", color = LeonidaTheme.mutedIvory)
+                }
+            }
+        )
     }
 }
 

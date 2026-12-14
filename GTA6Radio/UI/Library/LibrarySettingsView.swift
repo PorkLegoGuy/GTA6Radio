@@ -20,30 +20,30 @@ struct LibrarySettingsView: View {
                         }
                     }
 
-                    Picker(l10n.isChinese ? "电台界面风格" : "Radio Interface", selection: $controller.displayMode) {
+                    Picker(l10n.isChinese ? "界面风格" : "HUD Style", selection: $controller.displayMode) {
                         ForEach(RadioDisplayMode.allCases) { mode in
                             Text(mode.localizedTitle).tag(mode)
                         }
                     }
 
-                    Picker(l10n.isChinese ? "DJ 串词与广告频率" : "DJ & Commercial Cadence", selection: $controller.djCadence) {
+                    Picker(l10n.isChinese ? "DJ 与广告频率" : "DJ & Ad Cadence", selection: $controller.djCadence) {
                         ForEach(DJCadence.allCases) { cadence in
                             Text(cadence.localizedTitle).tag(cadence)
                         }
                     }
 
-                    Picker(l10n.isChinese ? "锁屏 / 耳机切歌按键" : "Lock Screen / Remote Next Button", selection: $controller.steeringWheelMode) {
+                    Picker(l10n.isChinese ? "锁屏 / 耳机按键" : "Lock Screen / Remote", selection: $controller.steeringWheelMode) {
                         ForEach(SteeringWheelMode.allCases) { mode in
                             Text(mode.localizedTitle).tag(mode)
                         }
                     }
 
-                    Toggle(l10n.isChinese ? "自动音量均衡（拉平歌曲大小声）" : "Auto Volume Leveling (AGC)", isOn: $controller.autoVolumeLevelingEnabled)
-                    Toggle(l10n.isChinese ? "FM 调频电流声与旋钮音效" : "FM Static & Dial Click SFX", isOn: $controller.staticSFXEnabled)
-                    Toggle(l10n.isChinese ? "真实电台 DJ 叠播混音" : "Authentic DJ Voice-Over Mix", isOn: $controller.djVoiceOverMixEnabled)
-                    Toggle(l10n.isChinese ? "Leonida 动态过场背景" : "Leonida Backdrop Slideshow", isOn: $controller.showBackdropSlideshow)
+                    Toggle(l10n.isChinese ? "自动音量均衡" : "Auto Volume Leveling", isOn: $controller.autoVolumeLevelingEnabled)
+                    Toggle(l10n.isChinese ? "调频电流声与音效" : "FM Static & Dial SFX", isOn: $controller.staticSFXEnabled)
+                    Toggle(l10n.isChinese ? "DJ 叠播混音" : "DJ Voice-Over Mix", isOn: $controller.djVoiceOverMixEnabled)
+                    Toggle(l10n.isChinese ? "动态背景" : "Dynamic Backdrop", isOn: $controller.showBackdropSlideshow)
                 } header: {
-                    Text(l10n.isChinese ? "交互与收听体验" : "Radio Behavior & Realism")
+                    Text(l10n.isChinese ? "播放设置" : "Playback")
                 }
 
                 Section {
@@ -54,23 +54,28 @@ struct LibrarySettingsView: View {
                         )
                     } label: {
                         Label(
-                            l10n.isChinese ? "望尻相机识车引擎与视觉 API 设置" : "WAiNK Scanner & Vision AI Settings",
+                            l10n.isChinese ? "望尻相机设置" : "WAiNK Scanner",
                             systemImage: "viewfinder.circle.fill"
                         )
                     }
                 } header: {
-                    Text(l10n.isChinese ? "望尻相机车辆扫描" : "WAiNK Vehicle Scanner")
+                    Text(l10n.isChinese ? "望尻相机" : "WAiNK Scanner")
                 }
 
                 Section {
                     Toggle(
-                        l10n.isChinese ? "启用自定义远端源" : "Enable Custom Remote Source",
+                        l10n.isChinese ? "默认在线音源" : "Built-in Online Source",
+                        isOn: $libraryManager.useGTAMusicFunSource
+                    )
+
+                    Toggle(
+                        l10n.isChinese ? "自定义远端源" : "Custom Remote Source",
                         isOn: $libraryManager.useCustomRemoteSource
                     )
 
                     HStack(spacing: 8) {
                         TextField(
-                            l10n.isChinese ? "输入 manifest.json 或音频目录链接（默认空白）" : "Enter manifest.json or audio base URL",
+                            "https://.../manifest.json",
                             text: $draftCustomURL
                         )
                         .keyboardType(.URL)
@@ -86,20 +91,6 @@ struct LibrarySettingsView: View {
                         .controlSize(.small)
                     }
 
-                    if libraryManager.remoteManifestOrBaseURL.isEmpty {
-                        Text(l10n.isChinese
-                             ? "默认不预填任何远端源；输入地址后点击「保存」才会写入存储"
-                             : "Blank by default; enter a URL above and tap Save to store it")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    } else if !libraryManager.useCustomRemoteSource {
-                        Text(l10n.isChinese
-                             ? "已关闭自定义远端源（已保存的链接保留不删除，重新打开开关即可恢复使用）"
-                             : "Custom remote disabled (saved URL stays preserved and can be re-enabled anytime)")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-
                     HStack {
                         Button {
                             libraryManager.saveCustomRemoteURL(draftCustomURL)
@@ -111,7 +102,7 @@ struct LibrarySettingsView: View {
                                 ProgressView()
                             } else {
                                 Label(
-                                    l10n.isChinese ? "同步并立即生效" : "Sync & Apply Now",
+                                    l10n.isChinese ? "同步远端清单" : "Sync Remote",
                                     systemImage: "icloud.and.arrow.down"
                                 )
                             }
@@ -125,27 +116,16 @@ struct LibrarySettingsView: View {
                     }
 
                     Toggle(
-                        l10n.isChinese ? "启用内置 R2 离线镜像源（含 gtamusic.fun 备用）" : "Built-in R2 Offline Mirror (gtamusic.fun Fallback)",
-                        isOn: $libraryManager.useGTAMusicFunSource
-                    )
-
-                    Toggle(
-                        l10n.isChinese ? "自动离线缓存听过的电台" : "Auto-Cache Listened Stations",
+                        l10n.isChinese ? "自动离线缓存" : "Auto Offline Cache",
                         isOn: $libraryManager.autoCacheEnabled
                     )
-
-                    Text(l10n.isChinese
-                         ? "默认关闭本地自动缓存，直接高速直连 R2 离线镜像源播放；如需要完全离线播放，可手动开启或点击下方单台「缓存」。"
-                         : "Auto-caching is off by default so streaming plays directly from the shared R2 offline mirror; enable or tap per-station Cache for offline use.")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
 
                     if libraryManager.totalCachedByteCount() > 0 {
                         Button(role: .destructive) {
                             libraryManager.clearAllCache()
                         } label: {
                             Label(
-                                l10n.isChinese ? "清空全部离线缓存" : "Clear All Offline Cache",
+                                l10n.isChinese ? "清空缓存" : "Clear Cache",
                                 systemImage: "trash"
                             )
                         }
@@ -157,11 +137,7 @@ struct LibrarySettingsView: View {
                             .foregroundStyle(LeonidaTheme.coralPink)
                     }
                 } header: {
-                    Text(l10n.isChinese ? "远端流媒体与 R2 镜像音源（二选一互斥，切换立即生效）" : "Remote Streaming & R2 Mirror Source (Mutually Exclusive)")
-                } footer: {
-                    Text(l10n.isChinese
-                         ? "两个在线音源每次只能启用一个：开启内置 R2 镜像源会自动关闭自定义远端源，反之亦然；自定义链接会保留不被删除。本地 / 离线缓存优先级高于在线音源。"
-                         : "Only one online source may be active at a time: enabling Built-in R2 Mirror automatically turns OFF Custom Remote (and vice versa) without erasing your saved URL.")
+                    Text(l10n.isChinese ? "音源" : "Audio Sources")
                 }
 
                 Section {
@@ -169,7 +145,7 @@ struct LibrarySettingsView: View {
                         showPicker = true
                     } label: {
                         Label(
-                            l10n.isChinese ? "导入已转码的 .m4a 文件或电台文件夹" : "Import Converted .m4a Files or Station Folder",
+                            l10n.isChinese ? "导入 .m4a 或电台目录" : "Import .m4a or Folder",
                             systemImage: "folder.badge.plus"
                         )
                     }
@@ -178,27 +154,16 @@ struct LibrarySettingsView: View {
                         libraryManager.rescanLocalLibrary()
                     } label: {
                         Label(
-                            l10n.isChinese ? "重新扫描手机本地目录 (Documents/Stations)" : "Rescan iPhone Files (Documents/Stations)",
+                            l10n.isChinese ? "扫描本地目录 (Documents/Stations)" : "Rescan Documents/Stations",
                             systemImage: "arrow.clockwise"
                         )
                     }
-
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(l10n.isChinese ? "大体积 .ogg 本地电台导入说明" : "Tip for Large .ogg Libraries")
-                            .font(.subheadline.weight(.semibold))
-                        Text(l10n.isChinese
-                             ? "iOS 原生不支持直接解码 .ogg，可使用项目里的 scripts/prepare_radio_pack.py 转码为轻量 .m4a，然后拖入「文件」App 的 Stations 目录，或上传至 Cloudflare R2 / NAS 通过上方自定义远端源播放。"
-                             : "iOS AVFoundation cannot decode .ogg directly. Use scripts/prepare_radio_pack.py on Mac to convert .ogg → .m4a, then import into Stations or host on Cloudflare R2 / NAS.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    .padding(.vertical, 4)
                 } header: {
-                    Text(l10n.isChinese ? "本地离线音频包" : "Local Audio Pack")
+                    Text(l10n.isChinese ? "本地音频" : "Local Audio")
                 }
 
                 Section {
-                    ForEach(RadioCatalog.shared.playableStations) { station in
+                    ForEach(controller.currentGame.stations) { station in
                         let status = libraryManager.sourceStatus(for: station.id)
                         let lib = libraryManager.library(for: station.id)
                         let cachedCount = libraryManager.cachedClipsCountByStation[station.id] ?? 0
@@ -251,8 +216,8 @@ struct LibrarySettingsView: View {
                     }
                 } header: {
                     Text(l10n.isChinese
-                         ? "电台音源状态 (\(RadioCatalog.shared.playableStations.count) 台)"
-                         : "Station Library Status (\(RadioCatalog.shared.playableStations.count))")
+                         ? "\(controller.currentGame.shortTitle) 电台音源状态 (\(controller.currentGame.stations.count) 台)"
+                         : "\(controller.currentGame.shortTitle) Station Status (\(controller.currentGame.stations.count))")
                 }
 
                 Section {
@@ -319,7 +284,7 @@ struct LibrarySettingsView: View {
                          : "Open-sourced under the MIT License. All GTA VI station names and logos remain trademarks of Rockstar Games and their respective rights holders; this app bundles no copyrighted game audio.")
                 }
             }
-            .navigationTitle(l10n.isChinese ? "电台与音源设置" : "Stations & Sources")
+            .navigationTitle(l10n.isChinese ? "设置" : "Settings")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(l10n.isChinese ? "完成" : "Done") { dismiss() }

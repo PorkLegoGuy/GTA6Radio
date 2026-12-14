@@ -12,6 +12,8 @@ final class ViceRadioMacAppDelegate: NSObject, NSApplicationDelegate {
     private var menuNextItem: NSMenuItem?
     private var menuStyleGta6Item: NSMenuItem?
     private var menuStyleGta5Item: NSMenuItem?
+    private var menuSleepTimerItem: NSMenuItem?
+    private var menuSleepCancelItem: NSMenuItem?
     private var menuStartupItem: NSMenuItem?
     private var menuQuitItem: NSMenuItem?
     private var cancellables: Set<AnyCancellable> = []
@@ -24,7 +26,8 @@ final class ViceRadioMacAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        if let myId = Bundle.main.bundleIdentifier {
+        let isRunningTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+        if !isRunningTests, let myId = Bundle.main.bundleIdentifier {
             let others = NSRunningApplication.runningApplications(withBundleIdentifier: myId).filter { $0 != .current }
             if !others.isEmpty {
                 NSApp.terminate(nil)
@@ -36,19 +39,23 @@ final class ViceRadioMacAppDelegate: NSObject, NSApplicationDelegate {
 
         let audio = MacAudioController.shared
         _ = OverlayPanelController.shared
-        MacHotkeyManager.shared.refreshAll()
+        if !isRunningTests {
+            MacHotkeyManager.shared.refreshAll()
+        }
 
         setupMenuBar()
         bindStateUpdates(audio: audio)
 
-        if !audio.config.disclaimerAccepted {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-                OverlayPanelController.shared.showDisclaimer()
-            }
-        } else if audio.config.autoPlayOnLaunch {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                if !audio.isPlaying {
-                    audio.tuneToStation(audio.currentStation, playStatic: false)
+        if !isRunningTests {
+            if !audio.config.disclaimerAccepted {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                    OverlayPanelController.shared.showDisclaimer()
+                }
+            } else if audio.config.autoPlayOnLaunch {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                    if !audio.isPlaying {
+                        audio.tuneToStation(audio.currentStation, playStatic: false)
+                    }
                 }
             }
         }
@@ -100,6 +107,25 @@ final class ViceRadioMacAppDelegate: NSObject, NSApplicationDelegate {
         miGta5.target = self
         menuStyleGta5Item = miGta5
 
+        let miSleep = NSMenuItem(title: "Sleep Timer", action: nil, keyEquivalent: "")
+        let sleepMenu = NSMenu()
+        for mins in [15, 30, 45, 60, 90] {
+            let preset = NSMenuItem(title: "\(mins) min", action: #selector(selectSleepPreset(_:)), keyEquivalent: "")
+            preset.tag = mins
+            preset.target = self
+            sleepMenu.addItem(preset)
+        }
+        sleepMenu.addItem(.separator())
+        let customSleep = NSMenuItem(title: "Custom…", action: #selector(promptCustomSleepTimer), keyEquivalent: "")
+        customSleep.target = self
+        sleepMenu.addItem(customSleep)
+        let cancelSleep = NSMenuItem(title: "Cancel", action: #selector(cancelSleepTimer), keyEquivalent: "")
+        cancelSleep.target = self
+        sleepMenu.addItem(cancelSleep)
+        miSleep.submenu = sleepMenu
+        menuSleepTimerItem = miSleep
+        menuSleepCancelItem = cancelSleep
+
         let miStartup = NSMenuItem(title: "", action: #selector(toggleStartup), keyEquivalent: "")
         miStartup.target = self
         menuStartupItem = miStartup
@@ -117,6 +143,7 @@ final class ViceRadioMacAppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(.separator())
         menu.addItem(miGta6)
         menu.addItem(miGta5)
+        menu.addItem(miSleep)
         menu.addItem(.separator())
         menu.addItem(miStartup)
         menu.addItem(.separator())
@@ -136,6 +163,10 @@ final class ViceRadioMacAppDelegate: NSObject, NSApplicationDelegate {
             .sink { [weak self] _ in self?.syncMenuLabels() }
             .store(in: &cancellables)
         audio.$currentStation
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.syncMenuLabels() }
+            .store(in: &cancellables)
+        audio.$sleepTimerRemainingSeconds
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.syncMenuLabels() }
             .store(in: &cancellables)
@@ -160,6 +191,26 @@ final class ViceRadioMacAppDelegate: NSObject, NSApplicationDelegate {
         menuStyleGta5Item?.title = zh ? "GTA V 全屏轮盘" : "GTA V Fullscreen Wheel"
         menuStyleGta5Item?.state = cfg.displayMode == "gta5" ? .on : .off
 
+        if let rem = audio.sleepTimerRemainingSeconds {
+            let mmss = String(format: "%d:%02d", rem / 60, rem % 60)
+            menuSleepTimerItem?.title = zh ? "定时关闭（\(mmss)）" : "Sleep Timer (\(mmss))"
+            menuSleepCancelItem?.isHidden = false
+        } else {
+            menuSleepTimerItem?.title = zh ? "定时关闭" : "Sleep Timer"
+            menuSleepCancelItem?.isHidden = true
+        }
+        if let sleepSub = menuSleepTimerItem?.submenu {
+            for item in sleepSub.items {
+                if item.tag > 0 {
+                    item.title = zh ? "\(item.tag) 分钟后关闭" : "\(item.tag) min"
+                } else if item.action == #selector(promptCustomSleepTimer) {
+                    item.title = zh ? "自定义时间…" : "Custom…"
+                } else if item.action == #selector(cancelSleepTimer) {
+                    item.title = zh ? "取消定时" : "Cancel"
+                }
+            }
+        }
+
         menuStartupItem?.title = zh ? "开机自启动" : "Launch at Login"
         menuStartupItem?.state = cfg.launchAtStartup ? .on : .off
         menuQuitItem?.title = zh ? "退出 Vice Radio" : "Quit Vice Radio"
@@ -182,6 +233,15 @@ final class ViceRadioMacAppDelegate: NSObject, NSApplicationDelegate {
     @objc private func switchToGta5() {
         MacAudioController.shared.updateConfig { $0.displayMode = "gta5" }
         MacHotkeyManager.shared.syncTopEdgeTimer()
+    }
+    @objc private func selectSleepPreset(_ sender: NSMenuItem) {
+        MacAudioController.shared.setSleepTimer(minutes: sender.tag)
+    }
+    @objc private func promptCustomSleepTimer() {
+        MacAudioController.shared.promptCustomSleepTimer()
+    }
+    @objc private func cancelSleepTimer() {
+        MacAudioController.shared.cancelSleepTimer()
     }
     @objc private func toggleStartup() {
         MacAudioController.shared.updateConfig { $0.launchAtStartup.toggle() }

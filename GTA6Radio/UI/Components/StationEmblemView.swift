@@ -5,10 +5,16 @@ import UIKit
 enum StationLogoLoader {
     private static let cache: NSCache<NSString, UIImage> = {
         let c = NSCache<NSString, UIImage>()
-        c.countLimit = 48
+        c.countLimit = 220
+        return c
+    }()
+    private static let backdropCache: NSCache<NSString, UIImage> = {
+        let c = NSCache<NSString, UIImage>()
+        c.countLimit = 16
         return c
     }()
     private static var hasPreloadedStations = false
+    private static var hasPreloadedHomeAssets = false
 
     private static let fullResCache: NSCache<NSString, UIImage> = {
         let c = NSCache<NSString, UIImage>()
@@ -18,11 +24,32 @@ enum StationLogoLoader {
 
     static func image(for station: RadioStation) -> UIImage? {
         guard !station.isRadioOff else { return nil }
+        if let assetPath = station.logoAssetPath,
+           let img = image(atAssetPath: assetPath) {
+            return img
+        }
         let stem = (station.logoFilename as NSString?)?.deletingPathExtension ?? station.id
         if let cached = image(named: stem) {
             return cached
         }
         return image(named: station.id)
+    }
+
+    static func image(atAssetPath assetPath: String, maxPixelSize: CGFloat = 420) -> UIImage? {
+        guard !assetPath.isEmpty else { return nil }
+        let cacheKey = "asset:\(assetPath):\(Int(maxPixelSize))" as NSString
+        if let cached = cache.object(forKey: cacheKey) {
+            return cached
+        }
+        guard let resURL = Bundle.main.resourceURL?.appendingPathComponent(assetPath),
+              FileManager.default.fileExists(atPath: resURL.path) else {
+            return nil
+        }
+        let decoded = downsampledImage(at: resURL, maxPixelSize: maxPixelSize) ?? UIImage(contentsOfFile: resURL.path)
+        if let decoded {
+            cache.setObject(decoded, forKey: cacheKey)
+        }
+        return decoded
     }
 
     static func image(named rawName: String?) -> UIImage? {
@@ -61,16 +88,56 @@ enum StationLogoLoader {
         image(named: "gta-vi-badge")
     }
 
+    static func appBrandMark() -> UIImage? {
+        image(named: "app-brand-mark")
+    }
+
+    static func backdropImage(atAssetPath assetPath: String, maxPixelSize: CGFloat = 1080) -> UIImage? {
+        guard !assetPath.isEmpty else { return nil }
+        let cacheKey = "bd:\(assetPath):\(Int(maxPixelSize))" as NSString
+        if let cached = backdropCache.object(forKey: cacheKey) {
+            return cached
+        }
+        guard let resURL = Bundle.main.resourceURL?.appendingPathComponent(assetPath),
+              FileManager.default.fileExists(atPath: resURL.path) else {
+            return nil
+        }
+        let decoded = downsampledImage(at: resURL, maxPixelSize: maxPixelSize) ?? UIImage(contentsOfFile: resURL.path)
+        if let decoded {
+            backdropCache.setObject(decoded, forKey: cacheKey)
+        }
+        return decoded
+    }
+
+    static func preloadHomeAssets(games: [GTAGame]) {
+        guard !hasPreloadedHomeAssets else { return }
+        hasPreloadedHomeAssets = true
+        let items: [(logo: String, backdrop: String?)] = games.map { ($0.logoAsset, $0.backdropAssets.first) }
+        Task.detached(priority: .userInitiated) {
+            for item in items {
+                _ = image(atAssetPath: item.logo, maxPixelSize: 480)
+                if let bd = item.backdrop {
+                    _ = backdropImage(atAssetPath: bd, maxPixelSize: 1080)
+                }
+            }
+        }
+    }
+
     static func preloadAll(stations: [RadioStation]) {
         guard !hasPreloadedStations else { return }
         hasPreloadedStations = true
-        let stems: [String] = stations.compactMap { st in
+        let items: [(assetPath: String?, stem: String)] = stations.compactMap { st in
             guard !st.isRadioOff else { return nil }
-            return (st.logoFilename as NSString?)?.deletingPathExtension ?? st.id
+            let stem = (st.logoFilename as NSString?)?.deletingPathExtension ?? st.id
+            return (st.logoAssetPath, stem)
         }
         Task.detached(priority: .utility) {
-            for stem in stems {
-                _ = image(named: stem)
+            for item in items {
+                if let p = item.assetPath {
+                    _ = image(atAssetPath: p)
+                } else {
+                    _ = image(named: item.stem)
+                }
             }
         }
     }
@@ -97,9 +164,13 @@ struct StationEmblemView: View, Equatable {
     let station: RadioStation
     var size: CGFloat = 76
     var isSelected: Bool = false
+    var isCircular: Bool = false
 
     static func == (lhs: StationEmblemView, rhs: StationEmblemView) -> Bool {
-        lhs.station.id == rhs.station.id && lhs.size == rhs.size && lhs.isSelected == rhs.isSelected
+        lhs.station.id == rhs.station.id
+            && lhs.size == rhs.size
+            && lhs.isSelected == rhs.isSelected
+            && lhs.isCircular == rhs.isCircular
     }
 
     var body: some View {
@@ -145,13 +216,22 @@ struct StationEmblemView: View, Equatable {
             }
         }
         .frame(width: size, height: size)
-        .overlay(
-            Rectangle()
-                .strokeBorder(
-                    isSelected ? Color.white : Color.white.opacity(0.14),
-                    lineWidth: isSelected ? max(2.5, size * 0.042) : 1
-                )
-        )
+        .clipShape(isCircular ? AnyShape(Circle()) : AnyShape(Rectangle()))
+        .overlay {
+            if isCircular {
+                Circle()
+                    .strokeBorder(
+                        isSelected ? Color.white : Color.white.opacity(0.22),
+                        lineWidth: isSelected ? max(2.2, size * 0.045) : 1
+                    )
+            } else {
+                Rectangle()
+                    .strokeBorder(
+                        isSelected ? Color.white : Color.white.opacity(0.14),
+                        lineWidth: isSelected ? max(2.5, size * 0.042) : 1
+                    )
+            }
+        }
         .shadow(
             color: isSelected ? Color.white.opacity(0.28) : .clear,
             radius: isSelected ? 8 : 0,

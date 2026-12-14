@@ -22,6 +22,8 @@ import kotlinx.coroutines.delay
 
 @Composable
 fun SlowMoBackdropView(
+    gameId: String = "vi",
+    gameBackdropAssets: List<String> = emptyList(),
     accentHex: String,
     secondaryHex: String,
     isScrubbing: Boolean,
@@ -33,13 +35,13 @@ fun SlowMoBackdropView(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val slideCount = remember(isLandscape) {
-        AssetImageCache.backdropSlideCount(context, isLandscape).coerceAtLeast(1)
+    val slideCount = remember(isLandscape, gameId, gameBackdropAssets) {
+        AssetImageCache.backdropSlideCount(context, isLandscape, gameId, gameBackdropAssets).coerceAtLeast(1)
     }
-    var slideIndex by remember { mutableIntStateOf(0) }
+    var slideIndex by remember(gameId) { mutableIntStateOf(0) }
     var isTransitionBlurring by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(gameId, slideCount) {
         while (true) {
             delay(16_000L)
             slideIndex = (slideIndex + 1) % slideCount
@@ -67,8 +69,8 @@ fun SlowMoBackdropView(
         label = "blurAlpha"
     )
 
-    val pair = remember(slideIndex, isLandscape, showSlideshow) {
-        if (showSlideshow) AssetImageCache.backdropPair(context, slideIndex, isLandscape) else null
+    val pair = remember(slideIndex, isLandscape, showSlideshow, gameId, gameBackdropAssets) {
+        if (showSlideshow) AssetImageCache.backdropPair(context, slideIndex, isLandscape, gameId, gameBackdropAssets) else null
     }
     val accent = LeonidaTheme.colorFromHex(accentHex)
     val secondary = LeonidaTheme.colorFromHex(secondaryHex)

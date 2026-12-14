@@ -12,9 +12,9 @@ struct MacGTA5WheelView: View {
     var body: some View {
         let slots = controller.wheelSlots
         GeometryReader { geo in
-            let side = min(geo.size.height * 0.82, geo.size.width * 0.82, 740)
+            let side = min(geo.size.height * 0.66, geo.size.width * 0.74, 640)
             let ringRadius = side * 0.432
-            let itemDiameter = max(42, side * 0.082)
+            let itemDiameter = max(38, side * 0.082)
             let activeIdx = max(0, slots.firstIndex(where: { controller.isSlotActive($0) }) ?? 0)
             let hoveredIdx = hoveredSlot.flatMap { h in slots.firstIndex(where: { $0.id == h.id }) }
             let focusSlot = hoveredIdx.map { slots[$0] } ?? (slots.indices.contains(activeIdx) ? slots[activeIdx] : nil)
@@ -102,7 +102,7 @@ struct MacGTA5WheelView: View {
                     onPointerHoverChanged(false)
                 }
             }
-            .position(x: geo.size.width * 0.5, y: geo.size.height * 0.5)
+            .position(x: geo.size.width * 0.5, y: geo.size.height * 0.41)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }

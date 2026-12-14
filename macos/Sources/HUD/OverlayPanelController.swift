@@ -333,6 +333,36 @@ private struct MacHudRootView: View {
                 )
             }
 
+            let dockClearance: CGFloat = {
+                guard let screen = NSScreen.main else { return 92 }
+                let dockHeight = max(0, screen.visibleFrame.minY - screen.frame.minY)
+                return max(88, dockHeight + 18)
+            }()
+
+            if !overlayState.isShowingDisclaimer {
+                VStack(spacing: 0) {
+                    Spacer(minLength: 0)
+                    ZStack(alignment: .bottom) {
+                        LinearGradient(
+                            colors: [.clear, Color.black.opacity(0.24)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                        .frame(height: dockClearance + 110)
+                        .allowsHitTesting(false)
+
+                        MacGameSelectorBar(
+                            controller: controller,
+                            onPointerHoverChanged: { overlayState.setPointerOnControls($0) }
+                        )
+                        .padding(.top, 14)
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, dockClearance)
+                    }
+                }
+                .ignoresSafeArea(edges: .bottom)
+            }
+
             if let toast = overlayState.volumeToastText {
                 VStack {
                     Spacer()
@@ -342,7 +372,7 @@ private struct MacHudRootView: View {
                         .padding(.horizontal, 16)
                         .padding(.vertical, 7)
                         .macLiquidGlassCapsule(interactive: false)
-                        .padding(.bottom, 42)
+                        .padding(.bottom, dockClearance + 96)
                 }
                 .allowsHitTesting(false)
             }

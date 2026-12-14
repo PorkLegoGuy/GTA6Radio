@@ -150,10 +150,20 @@ final class CoreMLVehicleModelManager: ObservableObject {
         return CGPoint(x: nx, y: ny)
     }
 
+    nonisolated static var bundledModelManifestURL: String {
+        let raw = Bundle.main.object(forInfoDictionaryKey: "ViceModelManifestURL") as? String ?? ""
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed != "$(VICE_MODEL_MANIFEST_URL)" else { return "" }
+        return trimmed
+    }
+
     var effectiveManifestURL: String {
         let trimmed = manifestURL.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty { return trimmed }
-        return Self.deriveDefaultModelManifestURL(fromRadioSourceURL: RadioLibraryManager.shared.remoteManifestOrBaseURL) ?? ""
+        if let derived = Self.deriveDefaultModelManifestURL(fromRadioSourceURL: RadioLibraryManager.shared.remoteManifestOrBaseURL) {
+            return derived
+        }
+        return Self.bundledModelManifestURL
     }
 
     func applyDerivedRadioSourceURLIfNeeded() {

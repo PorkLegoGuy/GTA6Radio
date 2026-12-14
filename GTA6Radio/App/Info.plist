@@ -22,11 +22,13 @@
 	<key>CFBundlePackageType</key>
 	<string>$(PRODUCT_BUNDLE_PACKAGE_TYPE)</string>
         <key>CFBundleShortVersionString</key>
-        <string>1.0.16</string>
+        <string>1.0.17</string>
         <key>CFBundleVersion</key>
-        <string>21</string>
+        <string>22</string>
         <key>ViceScannerHost</key>
         <string>$(VICE_SCANNER_HOST)</string>
+        <key>ViceModelManifestURL</key>
+        <string>$(VICE_MODEL_MANIFEST_URL)</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Vice Radio 使用相机开启游戏风“望尻相机”扫描现实车辆轮廓并识别车型。</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
@@ -74,6 +76,8 @@
 	</array>
 	<key>UIStatusBarStyle</key>
 	<string>UIStatusBarStyleLightContent</string>
+	<key>UIRequiresFullScreen</key>
+	<false/>
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>

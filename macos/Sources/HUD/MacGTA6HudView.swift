@@ -34,8 +34,11 @@ struct MacGTA6HudView: View {
                     }
                     .zIndex(20)
 
-                    powerToggleButton
-                        .zIndex(20)
+                    HStack(spacing: 8) {
+                        powerToggleButton
+                        sleepTimerButton
+                    }
+                    .zIndex(20)
                 }
 
                 scrubberRow(items: items, activeIdx: activeIdx)
@@ -61,11 +64,13 @@ struct MacGTA6HudView: View {
     // MARK: - Left Vertical 3-Dot Tier Rail
 
     private var tierRail: some View {
-        let rows: [(MacHudTier, String)] = [
+        var rows: [(MacHudTier, String)] = [
             (.favorites, zh ? "收藏" : "FAVORITES"),
-            (.liveRadio, zh ? "电台" : "RADIO"),
-            (.onDemand, zh ? "随选收听" : "ON DEMAND")
+            (.liveRadio, zh ? "电台" : "RADIO")
         ]
+        if controller.currentGame.hasOnDemand {
+            rows.append((.onDemand, zh ? "随选收听" : "ON DEMAND"))
+        }
 
         return ZStack(alignment: .trailing) {
             Rectangle()
@@ -229,7 +234,43 @@ struct MacGTA6HudView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .frame(minWidth: 102, alignment: .leading)
+        .frame(minWidth: 74, alignment: .leading)
+    }
+
+    private var sleepTimerButton: some View {
+        Menu {
+            ForEach([15, 30, 45, 60, 90], id: \.self) { mins in
+                Button(zh ? "\(mins) 分钟后关闭" : "\(mins) min") {
+                    controller.setSleepTimer(minutes: mins)
+                }
+            }
+            Divider()
+            Button(zh ? "自定义时间…" : "Custom…") {
+                controller.promptCustomSleepTimer()
+            }
+            if controller.sleepTimerRemainingSeconds != nil {
+                Divider()
+                Button(zh ? "取消定时" : "Cancel", role: .destructive) {
+                    controller.cancelSleepTimer()
+                }
+            }
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: controller.sleepTimerRemainingSeconds != nil ? "moon.zzz.fill" : "moon.zzz")
+                    .font(.system(size: 13, weight: .semibold))
+                if let rem = controller.sleepTimerRemainingSeconds {
+                    Text(String(format: "%d:%02d", rem / 60, rem % 60))
+                        .font(.system(size: 11.5, weight: .bold, design: .monospaced))
+                        .monospacedDigit()
+                }
+            }
+            .foregroundStyle(controller.sleepTimerRemainingSeconds != nil ? Color.cyan : Color.white.opacity(0.88))
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .macLiquidGlassCapsule(interactive: true)
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
     }
 
     // MARK: - [←] ━━━━━▮━━ [→] Scrubber

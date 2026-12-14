@@ -89,8 +89,11 @@ final class BroadcastTimelineEngineTests: XCTestCase {
     }
 
     func testCatalogLoads23PlayableGTA6Stations() {
+        XCTAssertEqual(RadioCatalog.shared.games.count, 12)
+        XCTAssertEqual(RadioCatalog.shared.defaultGame.id, "vi")
         XCTAssertEqual(RadioCatalog.shared.playableStations.count, 23)
-        XCTAssertEqual(RadioCatalog.shared.allStationsWithOff.count, 24)
+        XCTAssertEqual(RadioCatalog.shared.allPlayableStations.count, 159)
+        XCTAssertEqual(RadioCatalog.shared.allStationsWithOff.count, 160)
         XCTAssertNotNil(RadioCatalog.shared.station(id: "flash-fm"))
         XCTAssertNotNil(RadioCatalog.shared.station(id: "the-wipe"))
         XCTAssertNil(RadioCatalog.shared.station(id: "the-sniper-of-la-perle"))
@@ -806,12 +809,12 @@ final class BroadcastTimelineEngineTests: XCTestCase {
         for station in stations {
             XCTAssertEqual(
                 station.defaultStreamURL?.absoluteString,
-                "https://radio.mingg.qzz.io/stations/\(station.id).m4a",
-                "Expected R2 offline mirror primary URL for \(station.id)"
+                station.fallbackStreamURL?.absoluteString,
+                "Expected gtamusic.fun built-in trial URL for \(station.id)"
             )
             XCTAssertTrue(
-                station.fallbackStreamURL?.absoluteString.hasPrefix("https://audio.gtamusic.fun/stations/") == true,
-                "Expected gtamusic.fun fallback URL for \(station.id)"
+                station.defaultStreamURL?.absoluteString.hasPrefix("https://audio.gtamusic.fun/stations/") == true,
+                "Expected gtamusic.fun trial URL for \(station.id)"
             )
         }
     }
@@ -830,7 +833,7 @@ final class BroadcastTimelineEngineTests: XCTestCase {
         ]
         XCTAssertEqual(episodes.map(\.id), expectedIDs)
         for ep in episodes {
-            XCTAssertEqual(ep.remoteURL?.absoluteString, "https://radio.mingg.qzz.io/podcasts/\(ep.id).m4a")
+            XCTAssertTrue(ep.remoteURL?.absoluteString.hasPrefix("https://audio.gtamusic.fun/stations/") == true)
             XCTAssertTrue(ep.fallbackRemoteURL?.absoluteString.hasPrefix("https://audio.gtamusic.fun/stations/") == true)
             XCTAssertNotNil(StationLogoLoader.image(named: ep.artworkName), "Missing artwork for \(ep.id)")
         }

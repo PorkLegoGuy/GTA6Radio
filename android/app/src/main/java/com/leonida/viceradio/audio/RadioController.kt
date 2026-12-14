@@ -13,6 +13,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.leonida.viceradio.model.BroadcastSegmentKind
 import com.leonida.viceradio.model.DJCadence
+import com.leonida.viceradio.model.GTAGame
 import com.leonida.viceradio.model.OnDemandEpisode
 import com.leonida.viceradio.model.RadioCatalog
 import com.leonida.viceradio.model.RadioDisplayMode
@@ -31,6 +32,8 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 data class RadioUiState(
+    val games: List<GTAGame> = emptyList(),
+    val currentGame: GTAGame? = null,
     val stations: List<RadioStation> = emptyList(),
     val currentStation: RadioStation? = null,
     val isPlaying: Boolean = false,
@@ -111,15 +114,20 @@ class RadioController private constructor(private val appContext: Context) {
     init {
         val isZh = prefs.getString("gta6.language", null)?.let { it == "zh" }
             ?: appContext.resources.configuration.locales[0].language.startsWith("zh")
-        val stations = RadioCatalog.loadStations(appContext)
-        libraryManager.initialize(stations)
+        val games = RadioCatalog.loadGames(appContext)
+        val defaultGame = games.firstOrNull { it.id == "vi" } ?: games.last()
+        val allStations = games.flatMap { it.stations }
+        libraryManager.initialize(allStations)
 
         val savedFavs = prefs.getStringSet("gta6.favorites", emptySet())?.toSet() ?: emptySet()
-        val lastStationId = prefs.getString("gta6.lastStationID", null)
-        val initialStation = stations.firstOrNull { it.id == lastStationId } ?: stations.firstOrNull()
+        val lastStationId = prefs.getString("gta.lastStation.${defaultGame.id}", null)
+            ?: prefs.getString("gta6.lastStationID", null)
+        val initialStation = defaultGame.stations.firstOrNull { it.id == lastStationId } ?: defaultGame.stations.firstOrNull()
 
         _state.value = RadioUiState(
-            stations = stations,
+            games = games,
+            currentGame = defaultGame,
+            stations = defaultGame.stations,
             currentStation = initialStation,
             displayMode = RadioDisplayMode.fromKey(prefs.getString("gta6.displayMode", null)),
             djCadence = DJCadence.fromKey(prefs.getString("gta6.djCadence", null)),
@@ -135,12 +143,27 @@ class RadioController private constructor(private val appContext: Context) {
         refreshMetadataPreviewOnly()
         startTicker()
         ensurePlaybackServiceBound()
+    }
 
-        mainScope.launch {
-            delay(450L)
-            val s = _state.value
-            if (!s.isPlaying && s.currentStation != null) {
-                tuneToStation(s.currentStation, playStatic = false)
+    fun enterGame(game: GTAGame, autoPlay: Boolean = true) {
+        val lastId = prefs.getString("gta.lastStation.${game.id}", null)
+        val target = game.stations.firstOrNull { it.id == lastId } ?: game.stations.firstOrNull()
+        val nextTier = if (!game.hasOnDemand && _state.value.activeTier == RadioTier.ON_DEMAND) {
+            RadioTier.LIVE_RADIO
+        } else {
+            _state.value.activeTier
+        }
+        _state.value = _state.value.copy(
+            currentGame = game,
+            stations = game.stations,
+            currentStation = target,
+            activeTier = nextTier
+        )
+        if (target != null) {
+            if (autoPlay) {
+                tuneToStation(target, playStatic = true)
+            } else {
+                refreshMetadataPreviewOnly()
             }
         }
     }
@@ -278,7 +301,10 @@ class RadioController private constructor(private val appContext: Context) {
     fun tuneToStation(station: RadioStation, playStatic: Boolean = true) {
         ensurePlaybackServiceBound()
         stopDualDeckOverlayAndTimers()
-        prefs.edit().putString("gta6.lastStationID", station.id).apply()
+        prefs.edit()
+            .putString("gta6.lastStationID", station.id)
+            .putString("gta.lastStation.${station.gameId}", station.id)
+            .apply()
 
         val lib = libraryManager.libraryFor(station.id)
         var seg = BroadcastTimelineEngine.currentSegment(station, lib, _state.value.djCadence)
@@ -631,7 +657,7 @@ class RadioController private constructor(private val appContext: Context) {
             currentArtist = "${episode.showName} \u2022 ${episode.host}",
             currentSegmentKind = BroadcastSegmentKind.TALK
         )
-        val uri = episode.playbackUri
+        val uri = episode.localPath?.let { "file://$it" } ?: libraryManager.resolvedTrialPodcastUrl(episode)
         if (uri != null) {
             _state.value = _state.value.copy(
                 currentSourceStatus = if (episode.localPath != null) StationSourceStatus.CACHED_OFFLINE else StationSourceStatus.REMOTE_STREAM

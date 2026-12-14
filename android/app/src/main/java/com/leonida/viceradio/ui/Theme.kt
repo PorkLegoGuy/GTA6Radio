@@ -187,18 +187,19 @@ fun StationEmblemView(
     size: Dp,
     isSelected: Boolean,
     isMuted: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isCircular: Boolean = false
 ) {
     val context = LocalContext.current
-    val pair = remember(station.logoFilename) {
-        AssetImageCache.stationLogo(context, station.logoFilename)
+    val pair = remember(station.id, station.logoFilename, station.logoAssetPath) {
+        AssetImageCache.stationLogo(context, station)
     }
     val accent = LeonidaTheme.colorFromHex(station.accentHex)
     val secondary = LeonidaTheme.colorFromHex(station.secondaryHex)
     val halfSatFilter = remember {
         ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0.35f) })
     }
-    val shape = RoundedCornerShape(12.dp)
+    val shape = if (isCircular) CircleShape else RoundedCornerShape(12.dp)
 
     Box(
         modifier = modifier

@@ -50,7 +50,7 @@ object RadioCatalog {
             accentHex = "#FF9F1C",
             artworkName = "drunk-kings",
             synthGenre = SynthGenre.TALK_AMBIENT,
-            remoteUrl = "https://radio.mingg.qzz.io/podcasts/drunk-kings.m4a",
+            remoteUrl = "https://audio.gtamusic.fun/stations/7sqUadYuiyM.m4a",
             fallbackRemoteUrl = "https://audio.gtamusic.fun/stations/7sqUadYuiyM.m4a"
         ),
         OnDemandEpisode(
@@ -63,7 +63,7 @@ object RadioCatalog {
             accentHex = "#C77DFF",
             artworkName = "final-act",
             synthGenre = SynthGenre.TALK_AMBIENT,
-            remoteUrl = "https://radio.mingg.qzz.io/podcasts/final-act.m4a",
+            remoteUrl = "https://audio.gtamusic.fun/stations/gzDouepDNR4.m4a",
             fallbackRemoteUrl = "https://audio.gtamusic.fun/stations/gzDouepDNR4.m4a"
         ),
         OnDemandEpisode(
@@ -76,7 +76,7 @@ object RadioCatalog {
             accentHex = "#EF233C",
             artworkName = "fuck-marry-murder",
             synthGenre = SynthGenre.TALK_AMBIENT,
-            remoteUrl = "https://radio.mingg.qzz.io/podcasts/fuck-marry-murder.m4a",
+            remoteUrl = "https://audio.gtamusic.fun/stations/yGq7Edtl-ps.m4a",
             fallbackRemoteUrl = "https://audio.gtamusic.fun/stations/yGq7Edtl-ps.m4a"
         ),
         OnDemandEpisode(
@@ -89,7 +89,7 @@ object RadioCatalog {
             accentHex = "#00F5D4",
             artworkName = "the-safe-trap",
             synthGenre = SynthGenre.TALK_AMBIENT,
-            remoteUrl = "https://radio.mingg.qzz.io/podcasts/the-safe-trap.m4a",
+            remoteUrl = "https://audio.gtamusic.fun/stations/r49m8lWlv2U.m4a",
             fallbackRemoteUrl = "https://audio.gtamusic.fun/stations/r49m8lWlv2U.m4a"
         ),
         OnDemandEpisode(
@@ -102,7 +102,7 @@ object RadioCatalog {
             accentHex = "#FF4F7A",
             artworkName = "vice-city-true-stories",
             synthGenre = SynthGenre.TALK_AMBIENT,
-            remoteUrl = "https://radio.mingg.qzz.io/podcasts/vice-city-true-stories.m4a",
+            remoteUrl = "https://audio.gtamusic.fun/stations/B1pkLW8on_o.m4a",
             fallbackRemoteUrl = "https://audio.gtamusic.fun/stations/B1pkLW8on_o.m4a"
         ),
         OnDemandEpisode(
@@ -115,7 +115,7 @@ object RadioCatalog {
             accentHex = "#FFD166",
             artworkName = "the-sniper-of-la-perle",
             synthGenre = SynthGenre.LATIN,
-            remoteUrl = "https://radio.mingg.qzz.io/podcasts/the-sniper-of-la-perle.m4a",
+            remoteUrl = "https://audio.gtamusic.fun/stations/zYTQuZuzSqY.m4a",
             fallbackRemoteUrl = "https://audio.gtamusic.fun/stations/zYTQuZuzSqY.m4a"
         ),
         OnDemandEpisode(
@@ -128,10 +128,131 @@ object RadioCatalog {
             accentHex = "#F77F00",
             artworkName = "thrillbilly-mud-club-radio",
             synthGenre = SynthGenre.ROCK_METAL,
-            remoteUrl = "https://radio.mingg.qzz.io/podcasts/thrillbilly-mud-club-radio.m4a",
+            remoteUrl = "https://audio.gtamusic.fun/stations/3aHdUYVFH9g.m4a",
             fallbackRemoteUrl = "https://audio.gtamusic.fun/stations/3aHdUYVFH9g.m4a"
         )
     )
+
+    fun loadGames(context: Context): List<GTAGame> {
+        val viStations = loadStations(context)
+        val parsed = runCatching {
+            val raw = context.assets.open("gta_games_catalog.json").bufferedReader().use { it.readText() }
+            parseGamesJson(raw, viStations)
+        }.getOrElse { emptyList() }
+
+        return parsed.ifEmpty {
+            listOf(
+                GTAGame(
+                    id = "vi",
+                    title = "Grand Theft Auto VI",
+                    shortTitle = "GTA VI",
+                    chineseTitle = "侠盗猎车手 VI",
+                    year = 2026,
+                    accentHex = "#FF4F7A",
+                    secondaryHex = "#8B3DFF",
+                    logoAsset = "GameAssets/GameLogos/vi.webp",
+                    backdropAssets = emptyList(),
+                    hasOnDemand = true,
+                    stations = viStations
+                )
+            )
+        }
+    }
+
+    private fun parseGamesJson(rawJson: String, viStations: List<RadioStation>): List<GTAGame> {
+        val root = JSONObject(rawJson)
+        val arr = root.optJSONArray("games") ?: return emptyList()
+        val games = ArrayList<GTAGame>(arr.length())
+        for (i in 0 until arr.length()) {
+            val g = arr.optJSONObject(i) ?: continue
+            val gid = g.optString("id")
+            if (gid.isBlank()) continue
+            val bdArr = g.optJSONArray("backdropAssets")
+            val backdrops = buildList {
+                if (bdArr != null) {
+                    for (b in 0 until bdArr.length()) {
+                        val p = bdArr.optString(b)
+                        if (p.isNotBlank()) add(p)
+                    }
+                }
+            }
+            val gameStations = if (gid == "vi") {
+                viStations
+            } else {
+                parseGameStations(gid, g)
+            }
+            games += GTAGame(
+                id = gid,
+                title = g.optString("title", gid),
+                shortTitle = g.optString("shortTitle", gid.uppercase()),
+                chineseTitle = g.optString("chineseTitle", g.optString("shortTitle", gid)),
+                year = g.optInt("year", 2026),
+                accentHex = g.optString("accentHex", "#FF4F7A"),
+                secondaryHex = g.optString("secondaryHex", "#8B3DFF"),
+                logoAsset = g.optString("logoAsset", "GameAssets/GameLogos/$gid.webp"),
+                backdropAssets = backdrops,
+                hasOnDemand = g.optBoolean("hasOnDemand", gid == "vi"),
+                stations = gameStations
+            )
+        }
+        return games
+    }
+
+    private fun parseGameStations(gameId: String, gameObj: JSONObject): List<RadioStation> {
+        val arr = gameObj.optJSONArray("stations") ?: return emptyList()
+        val list = ArrayList<RadioStation>(arr.length())
+        val defAccent = gameObj.optString("accentHex", "#FF4F7A")
+        val defSecondary = gameObj.optString("secondaryHex", "#8B3DFF")
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            val id = obj.optString("id")
+            if (id.isBlank()) continue
+            val isTalk = obj.optBoolean("isTalk", false)
+            val synth = when (obj.optString("synthGenre")) {
+                "rockMetal" -> SynthGenre.ROCK_METAL
+                "hipHop" -> SynthGenre.HIP_HOP
+                "latin" -> SynthGenre.LATIN
+                "country" -> SynthGenre.COUNTRY
+                "houseTechno" -> SynthGenre.HOUSE_TECHNO
+                "jazzBlues" -> SynthGenre.JAZZ_BLUES
+                "classical" -> SynthGenre.CLASSICAL
+                "talkAmbient" -> SynthGenre.TALK_AMBIENT
+                else -> if (isTalk) SynthGenre.TALK_AMBIENT else SynthGenre.SYNTH_POP
+            }
+            val tracksArr = obj.optJSONArray("tracks")
+            val timedTracks = buildList {
+                if (tracksArr != null) {
+                    for (j in 0 until tracksArr.length()) {
+                        val tObj = tracksArr.optJSONObject(j) ?: continue
+                        add(TimedTrack(t = tObj.optDouble("t", 0.0), title = tObj.optString("title", "")))
+                    }
+                }
+            }
+            val streamRaw = obj.optString("streamURL", "").takeIf { it.isNotBlank() }
+            val fallbackRaw = obj.optString("fallbackStreamURL", "").takeIf { it.isNotBlank() }
+            list += RadioStation(
+                id = id,
+                name = obj.optString("name", id),
+                frequency = obj.optString("frequency", if (isTalk) "AM 820" else "99.9 FM"),
+                genre = obj.optString("genre", if (isTalk) "Talk Radio" else "GTA Radio"),
+                hosts = obj.optString("hosts", ""),
+                duration = obj.optDouble("duration", 3600.0),
+                accentHex = obj.optString("accentHex", defAccent),
+                secondaryHex = obj.optString("secondaryHex", defSecondary),
+                isTalk = isTalk,
+                isUnlockable = obj.optBoolean("isUnlockable", false),
+                logoFilename = obj.optString("logoFilename", "").takeIf { it.isNotBlank() },
+                timedTracks = timedTracks,
+                songList = emptyList(),
+                synthGenre = synth,
+                defaultStreamUrl = streamRaw,
+                fallbackStreamUrl = fallbackRaw,
+                gameId = gameId,
+                logoAssetPath = obj.optString("logoAsset", "").takeIf { it.isNotBlank() }
+            )
+        }
+        return list
+    }
 
     fun loadStations(context: Context): List<RadioStation> {
         return runCatching {
@@ -217,7 +338,7 @@ object RadioCatalog {
             timedTracks = listOf(TimedTrack(0.0, "Chappell Roan \u2014 HOT TO GO!")),
             songList = emptyList(),
             synthGenre = SynthGenre.SYNTH_POP,
-            defaultStreamUrl = "https://radio.mingg.qzz.io/stations/flash-fm.m4a",
+            defaultStreamUrl = "https://audio.gtamusic.fun/stations/p331__yVXW0.m4a",
             fallbackStreamUrl = "https://audio.gtamusic.fun/stations/p331__yVXW0.m4a"
         )
     )

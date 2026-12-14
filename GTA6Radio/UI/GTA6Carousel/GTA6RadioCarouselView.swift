@@ -3,6 +3,7 @@ import SwiftUI
 struct GTA6RadioCarouselView: View {
     @ObservedObject var controller: RadioAudioController
     @ObservedObject private var l10n = LocalizationManager.shared
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     let stations: [RadioStation]
 
     @State private var scrolledID: String?
@@ -93,22 +94,29 @@ struct GTA6RadioCarouselView: View {
 
     @ViewBuilder
     private func portraitLayout(width: CGFloat) -> some View {
-        VStack(spacing: 14) {
+        let isDuoWide = horizontalSizeClass == .regular || width >= 580
+        let tileSize: CGFloat = isDuoWide ? 94 : (width < 375 ? 68 : 78)
+
+        VStack(spacing: isDuoWide ? 16 : 14) {
             Spacer(minLength: 2)
 
-            squareCarouselRow(width: width, itemSize: 78)
+            squareCarouselRow(width: width, itemSize: tileSize)
 
             bumperScrubberBar
-                .padding(.horizontal, 28)
+                .frame(maxWidth: 520)
+                .padding(.horizontal, isDuoWide ? 44 : 28)
 
-            centeredMetadataStack(isLandscape: false)
+            centeredMetadataStack(isLandscape: isDuoWide)
+                .frame(maxWidth: 560)
                 .padding(.horizontal, 20)
 
-            secondaryControlCard(isLandscape: false)
+            secondaryControlCard(isLandscape: isDuoWide)
+                .frame(maxWidth: 560)
                 .padding(.horizontal, 16)
 
             Spacer(minLength: 4)
         }
+        .frame(maxWidth: .infinity)
     }
 
     // MARK: - Landscape Car-Dashboard Layout (1.5x–2.2x Larger Icons + Compact Full Info Bar)

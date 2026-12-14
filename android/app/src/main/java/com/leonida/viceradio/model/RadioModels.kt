@@ -99,6 +99,22 @@ data class TimedTrack(
         }
 }
 
+data class GTAGame(
+    val id: String,
+    val title: String,
+    val shortTitle: String,
+    val chineseTitle: String,
+    val year: Int,
+    val accentHex: String,
+    val secondaryHex: String,
+    val logoAsset: String,
+    val backdropAssets: List<String>,
+    val hasOnDemand: Boolean,
+    val stations: List<RadioStation>
+) {
+    fun localizedTitle(isChinese: Boolean): String = if (isChinese) chineseTitle else title
+}
+
 data class RadioStation(
     val id: String,
     val name: String,
@@ -115,7 +131,9 @@ data class RadioStation(
     val songList: List<String>,
     val synthGenre: SynthGenre,
     val defaultStreamUrl: String?,
-    val fallbackStreamUrl: String? = null
+    val fallbackStreamUrl: String? = null,
+    val gameId: String = "vi",
+    val logoAssetPath: String? = null
 )
 
 data class AudioClip(

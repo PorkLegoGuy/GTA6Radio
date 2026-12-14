@@ -76,6 +76,10 @@ class ScannerSettingsStore(context: Context) {
         get() = prefs.getString("scanner.customEndpoint", "") ?: ""
         set(v) = prefs.edit().putString("scanner.customEndpoint", v).apply()
 
+    var modelManifestUrl: String
+        get() = prefs.getString("scanner.modelManifestUrl", "") ?: ""
+        set(v) = prefs.edit().putString("scanner.modelManifestUrl", v).apply()
+
     var soundEffectsEnabled: Boolean
         get() = prefs.getBoolean("scanner.sfxEnabled", true)
         set(v) = prefs.edit().putBoolean("scanner.sfxEnabled", v).apply()
@@ -90,6 +94,12 @@ class ScannerSettingsStore(context: Context) {
 
     val bundledSharedEndpoint: String
         get() = normalizeIdentifyUrl(BuildConfig.VICE_SCANNER_HOST)
+
+    val bundledModelManifestUrl: String
+        get() = BuildConfig.VICE_MODEL_MANIFEST_URL.trim()
+
+    val effectiveModelManifestUrl: String
+        get() = modelManifestUrl.trim().ifEmpty { bundledModelManifestUrl }
 
     val effectiveEndpoint: String
         get() {

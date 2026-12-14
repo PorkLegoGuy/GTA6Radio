@@ -79,7 +79,7 @@ fun SettingsSheet(
         ) {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = if (isZh) "Vice Radio 设置与音频源" else "Vice Radio Settings & Audio",
+                    text = if (isZh) "设置" else "Settings",
                     color = Color.White,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Black
@@ -94,15 +94,15 @@ fun SettingsSheet(
             }
 
             // Remote sources
-            SectionBox(title = if (isZh) "在线电台音频源" else "ONLINE AUDIO SOURCE") {
+            SectionBox(title = if (isZh) "音频源" else "AUDIO SOURCES") {
                 ToggleRow(
-                    title = if (isZh) "内置 R2 离线镜像源（含 gtamusic.fun 备用）" else "Built-in R2 Offline Mirror (gtamusic.fun Fallback)",
+                    title = if (isZh) "默认在线音源" else "Built-in Online Source",
                     checked = libState.useGTAMusicFunSource,
                     onCheckedChange = { controller.libraryManager.setUseGTAMusicFunSource(it) }
                 )
                 HorizontalDivider(color = Color.White.copy(alpha = 0.1f))
                 ToggleRow(
-                    title = if (isZh) "自定义清单 / NAS / Cloudflare R2" else "Custom Manifest / NAS / R2",
+                    title = if (isZh) "自定义远端源" else "Custom Remote Source",
                     checked = libState.useCustomRemoteSource,
                     onCheckedChange = { controller.libraryManager.setUseCustomRemoteSource(it) }
                 )
@@ -120,10 +120,10 @@ fun SettingsSheet(
                     modifier = Modifier.fillMaxWidth()
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ActionPill(if (isZh) "保存链接" else "Save URL", LeonidaTheme.aquaTeal) {
+                    ActionPill(if (isZh) "保存" else "Save", LeonidaTheme.aquaTeal) {
                         controller.libraryManager.saveCustomRemoteUrl(urlInput)
                     }
-                    ActionPill(if (isZh) "立即同步" else "Sync Now", LeonidaTheme.coralPink) {
+                    ActionPill(if (isZh) "同步" else "Sync", LeonidaTheme.coralPink) {
                         controller.libraryManager.syncRemoteSource()
                     }
                 }
@@ -133,9 +133,9 @@ fun SettingsSheet(
             }
 
             // Offline Cache
-            SectionBox(title = if (isZh) "离线缓存（弱网 / 户外秒播）" else "OFFLINE CACHE") {
+            SectionBox(title = if (isZh) "离线缓存" else "OFFLINE CACHE") {
                 ToggleRow(
-                    title = if (isZh) "自动缓存收听过的电台" else "Auto-Cache Listened Stations",
+                    title = if (isZh) "自动离线缓存" else "Auto Offline Cache",
                     checked = libState.autoCacheEnabled,
                     onCheckedChange = { controller.libraryManager.setAutoCacheEnabled(it) }
                 )
@@ -147,11 +147,11 @@ fun SettingsSheet(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = if (isZh) "已占用本地空间：$cacheMb" else "Cached storage: $cacheMb",
+                        text = if (isZh) "缓存空间：$cacheMb" else "Cache: $cacheMb",
                         color = LeonidaTheme.mutedIvory,
                         fontSize = 12.sp
                     )
-                    ActionPill(if (isZh) "清空全部缓存" else "Clear Cache", Color(0xFFFF595E)) {
+                    ActionPill(if (isZh) "清空缓存" else "Clear Cache", Color(0xFFFF595E)) {
                         controller.libraryManager.clearAllCache()
                     }
                 }
@@ -181,17 +181,17 @@ fun SettingsSheet(
             }
 
             // Audio & Visual Preferences
-            SectionBox(title = if (isZh) "广播引擎与视觉" else "BROADCAST & VISUAL") {
+            SectionBox(title = if (isZh) "播放设置" else "PLAYBACK") {
                 Text(
-                    text = if (isZh) "DJ 串场频率" else "DJ VOICE-OVER CADENCE",
+                    text = if (isZh) "DJ 与广告频率" else "DJ & AD CADENCE",
                     color = LeonidaTheme.mutedIvory,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(
-                        DJCadence.FREQUENT to (if (isZh) "高还原" else "Frequent"),
-                        DJCadence.BALANCED to (if (isZh) "均衡" else "Balanced"),
+                        DJCadence.FREQUENT to (if (isZh) "高频" else "Frequent"),
+                        DJCadence.BALANCED to (if (isZh) "标准" else "Balanced"),
                         DJCadence.MUSIC_ONLY to (if (isZh) "纯音乐" else "Music Only")
                     ).forEach { (cad, label) ->
                         val active = state.djCadence == cad
@@ -201,29 +201,29 @@ fun SettingsSheet(
                     }
                 }
                 ToggleRow(
-                    title = if (isZh) "1:1 双轨 DJ 叠播压低背景音乐" else "Dual-Deck DJ Voice-Over Mix",
+                    title = if (isZh) "DJ 叠播混音" else "DJ Voice-Over Mix",
                     checked = state.djVoiceOverMixEnabled,
                     onCheckedChange = { controller.setDjVoiceOverMixEnabled(it) }
                 )
                 ToggleRow(
-                    title = if (isZh) "切换 / 缓冲时播放收音机搜台杂音" else "FM Static Search Noise",
+                    title = if (isZh) "调频电流声" else "FM Static SFX",
                     checked = state.staticSfxEnabled,
                     onCheckedChange = { controller.setStaticSfxEnabled(it) }
                 )
                 ToggleRow(
-                    title = if (isZh) "动态高清角色背景轮播" else "Leonida Backdrop Slideshow",
+                    title = if (isZh) "动态背景" else "Dynamic Backdrop",
                     checked = state.showBackdropSlideshow,
                     onCheckedChange = { controller.setShowBackdropSlideshow(it) }
                 )
                 ToggleRow(
-                    title = if (isZh) "中文界面 / Chinese UI" else "中文界面 / Chinese UI",
+                    title = "中文 / Chinese",
                     checked = state.isChinese,
                     onCheckedChange = { controller.setChineseLanguage(it) }
                 )
             }
 
-            // About & Open Source attribution (matches iOS LibrarySettingsView)
-            SectionBox(title = if (isZh) "关于与开源声明" else "ABOUT & OPEN SOURCE") {
+            // About & Open Source attribution
+            SectionBox(title = if (isZh) "关于" else "ABOUT") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -232,7 +232,7 @@ fun SettingsSheet(
                     Column {
                         Text("Vice Radio", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Black)
                         Text(
-                            text = if (isZh) "版本 v1.0.15 (Android Adaptive)" else "Version v1.0.15 (Android Adaptive)",
+                            text = if (isZh) "版本 v1.0.17" else "Version v1.0.17",
                             color = LeonidaTheme.mutedIvory,
                             fontSize = 11.sp
                         )

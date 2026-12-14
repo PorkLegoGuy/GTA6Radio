@@ -71,6 +71,7 @@ private struct MacSettingsView: View {
     @State private var selectedTab: SettingsTab = .general
     @State private var pasteFolderText: String = ""
     @State private var remoteURLDraft: String = ""
+    @State private var customSleepMinutes: String = ""
 
     private var zh: Bool { controller.config.isChinese }
 
@@ -135,17 +136,17 @@ private struct MacSettingsView: View {
 
                     Divider()
 
-                    Picker(zh ? "快捷键呼出方式" : "Hotkey Trigger Mode", selection: Binding(
+                    Picker(zh ? "快捷键呼出" : "Hotkey Behavior", selection: Binding(
                         get: { cfg.holdToShowHotkey },
                         set: { val in controller.updateConfig { $0.holdToShowHotkey = val } }
                     )) {
-                        Text(zh ? "长按呼出，松开隐藏（轮盘自动切台）" : "Hold to Show / Release to Hide").tag(true)
-                        Text(zh ? "短按切换显示 / 隐藏" : "Tap to Toggle").tag(false)
+                        Text(zh ? "按住显示，松开隐藏" : "Hold to Show").tag(true)
+                        Text(zh ? "按一下切换显示" : "Toggle").tag(false)
                     }
 
                     Divider()
 
-                    Toggle(zh ? "鼠标靠近屏幕顶部呼出（仅横排风格）" : "Top-Edge Hover Trigger (Top Bar only)", isOn: Binding(
+                    Toggle(zh ? "顶部边缘触发（横排）" : "Top-Edge Trigger", isOn: Binding(
                         get: { cfg.topEdgeTriggerEnabled },
                         set: { val in
                             controller.updateConfig { $0.topEdgeTriggerEnabled = val }
@@ -153,7 +154,7 @@ private struct MacSettingsView: View {
                         }
                     ))
 
-                    Toggle(zh ? "离开控制区域后自动隐藏" : "Auto-Hide After Pointer Leaves", isOn: Binding(
+                    Toggle(zh ? "鼠标离开自动隐藏" : "Auto-Hide HUD", isOn: Binding(
                         get: { cfg.autoHideEnabled },
                         set: { val in controller.updateConfig { $0.autoHideEnabled = val } }
                     ))
@@ -172,7 +173,7 @@ private struct MacSettingsView: View {
                     }
 
                     HStack {
-                        Text(zh ? "液态玻璃背景暗度" : "Liquid Glass Tint Dimming")
+                        Text(zh ? "背景暗度" : "Backdrop Dim")
                         Spacer()
                         Slider(value: Binding(
                             get: { cfg.backdropDim },
@@ -193,7 +194,7 @@ private struct MacSettingsView: View {
             GroupBox {
                 VStack(spacing: 12) {
                     HStack {
-                        Text(zh ? "主音量" : "Master Volume")
+                        Text(zh ? "音量" : "Volume")
                         Spacer()
                         Slider(value: Binding(
                             get: { cfg.volume },
@@ -207,9 +208,20 @@ private struct MacSettingsView: View {
 
                     Divider()
 
-                    HStack {
+                    HStack(spacing: 8) {
                         Text(zh ? "定时关闭" : "Sleep Timer")
                         Spacer()
+                        TextField(zh ? "分钟" : "Min", text: $customSleepMinutes)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 64)
+                        Button(zh ? "设定" : "Set") {
+                            let clean = customSleepMinutes.trimmingCharacters(in: .whitespacesAndNewlines)
+                            if let mins = Int(clean), (1...480).contains(mins) {
+                                controller.setSleepTimer(minutes: mins)
+                                customSleepMinutes = ""
+                            }
+                        }
+                        .buttonStyle(.bordered)
                         Menu {
                             ForEach([0, 15, 30, 45, 60, 90], id: \.self) { m in
                                 Button(m == 0 ? (zh ? "关闭" : "Off") : (zh ? "\(m) 分钟后关闭" : "\(m) min")) {
@@ -221,10 +233,10 @@ private struct MacSettingsView: View {
                                 Text("\(rem / 60):\(String(format: "%02d", rem % 60))")
                                     .monospacedDigit()
                             } else {
-                                Text(zh ? "未开启" : "Off")
+                                Text(zh ? "预设" : "Preset")
                             }
                         }
-                        .frame(width: 140)
+                        .frame(width: 96)
                     }
 
                     Divider()
@@ -234,7 +246,7 @@ private struct MacSettingsView: View {
                         set: { val in controller.updateConfig { $0.launchAtStartup = val } }
                     ))
 
-                    Toggle(zh ? "启动时自动播放上次电台" : "Auto-Play Last Station on Launch", isOn: Binding(
+                    Toggle(zh ? "启动时自动播放" : "Auto-Play on Launch", isOn: Binding(
                         get: { cfg.autoPlayOnLaunch },
                         set: { val in controller.updateConfig { $0.autoPlayOnLaunch = val } }
                     ))
@@ -274,7 +286,7 @@ private struct MacSettingsView: View {
                     }
 
                     HStack {
-                        TextField(zh ? "或粘贴本地目录路径，例如 ~/Music/GTA6Radio" : "Paste folder path…", text: $pasteFolderText)
+                        TextField(zh ? "粘贴本地文件夹路径" : "Paste folder path…", text: $pasteFolderText)
                             .textFieldStyle(.roundedBorder)
                         Button(zh ? "添加" : "Add") {
                             let expanded = NSString(string: pasteFolderText.trimmingCharacters(in: .whitespacesAndNewlines)).expandingTildeInPath
@@ -285,9 +297,7 @@ private struct MacSettingsView: View {
                         }
                     }
 
-                    Text(zh
-                         ? "支持 .m4a / .mp3 / .flac / .wav / .aac / .ogg（含 ffmpeg 时自动转码）。结构：<根目录>/<电台名>/<音频>，含 DJ & Idents 子目录自动识别播报与广告。"
-                         : "Supports .m4a / .mp3 / .flac / .wav / .aac / .ogg (auto-converts .ogg via ffmpeg if installed). Layout: <root>/<station>/<audio>.")
+                    Text(zh ? "支持 .m4a / .mp3 / .flac / .wav / .aac / .ogg" : "Supports .m4a / .mp3 / .flac / .wav / .aac / .ogg")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -335,7 +345,7 @@ private struct MacSettingsView: View {
             Text(zh ? "快捷键" : "Keyboard Shortcuts")
                 .font(.title2.bold())
 
-            Text(zh ? "全局快捷键（无需辅助功能权限，任意桌面或全屏下生效）" : "Global Hotkeys (Zero Accessibility Permissions Needed)")
+            Text(zh ? "全局快捷键" : "Global Hotkeys")
                 .font(.headline)
 
             GroupBox {
@@ -368,7 +378,7 @@ private struct MacSettingsView: View {
                 .padding(8)
             }
 
-            Text(zh ? "HUD 内切换键（呼出界面时使用）" : "In-HUD Switch Keys")
+            Text(zh ? "HUD 切台键" : "HUD Switch Keys")
                 .font(.headline)
 
             GroupBox {
@@ -404,23 +414,23 @@ private struct MacSettingsView: View {
 
             GroupBox {
                 VStack(spacing: 12) {
-                    Picker(zh ? "DJ 串词与广告频率" : "DJ & Ad Cadence", selection: Binding(
+                    Picker(zh ? "DJ 与广告频率" : "DJ & Ad Cadence", selection: Binding(
                         get: { cfg.djCadence },
                         set: { val in controller.updateConfig { $0.djCadence = val } }
                     )) {
-                        Text(zh ? "标准（歌曲 + DJ + 广告）" : "Authentic").tag(DJCadence.authentic.rawValue)
-                        Text(zh ? "高频 DJ 与广告" : "Frequent").tag(DJCadence.frequent.rawValue)
-                        Text(zh ? "仅音乐" : "Music Only").tag(DJCadence.musicOnly.rawValue)
+                        Text(zh ? "标准" : "Authentic").tag(DJCadence.authentic.rawValue)
+                        Text(zh ? "高频" : "Frequent").tag(DJCadence.frequent.rawValue)
+                        Text(zh ? "纯音乐" : "Music Only").tag(DJCadence.musicOnly.rawValue)
                     }
-                    Toggle(zh ? "自动音量均衡 (AGC)" : "Auto Volume Leveling (AGC)", isOn: Binding(
+                    Toggle(zh ? "自动音量均衡" : "Auto Volume Leveling", isOn: Binding(
                         get: { cfg.autoVolumeLevelingEnabled },
                         set: { val in controller.updateConfig { $0.autoVolumeLevelingEnabled = val } }
                     ))
-                    Toggle(zh ? "FM 调频电流声与按键音" : "FM Static & Click SFX", isOn: Binding(
+                    Toggle(zh ? "调频电流声" : "FM Static SFX", isOn: Binding(
                         get: { cfg.staticSFXEnabled },
                         set: { val in controller.updateConfig { $0.staticSFXEnabled = val } }
                     ))
-                    Toggle(zh ? "双轨 DJ 叠播混音" : "Dual-Deck DJ Voice-Over Mix", isOn: Binding(
+                    Toggle(zh ? "DJ 叠播混音" : "DJ Voice-Over Mix", isOn: Binding(
                         get: { cfg.djVoiceOverMixEnabled },
                         set: { val in controller.updateConfig { $0.djVoiceOverMixEnabled = val } }
                     ))
@@ -430,7 +440,7 @@ private struct MacSettingsView: View {
 
             GroupBox {
                 VStack(alignment: .leading, spacing: 10) {
-                    Toggle(zh ? "内置 R2 镜像源（含 gtamusic.fun 备用）" : "Built-in R2 Mirror (gtamusic.fun Fallback)", isOn: Binding(
+                    Toggle(zh ? "默认在线音源" : "Built-in Online Source", isOn: Binding(
                         get: { cfg.useGTAMusicFunSource },
                         set: { on in
                             controller.updateConfig {
@@ -439,7 +449,10 @@ private struct MacSettingsView: View {
                             }
                         }
                     ))
-                    Toggle(zh ? "自定义远端源 (manifest.json)" : "Custom Remote Source", isOn: Binding(
+
+                    Divider().padding(.vertical, 2)
+
+                    Toggle(zh ? "自定义远端源" : "Custom Remote Source", isOn: Binding(
                         get: { cfg.useCustomRemoteSource },
                         set: { on in
                             controller.updateConfig {
@@ -458,17 +471,19 @@ private struct MacSettingsView: View {
                                 $0.useCustomRemoteSource = !clean.isEmpty
                                 if !clean.isEmpty { $0.useGTAMusicFunSource = false }
                             }
-                            Task { await controller.syncCustomRemoteSource() }
+                            if clean.lowercased().hasSuffix(".json") {
+                                Task { await controller.syncCustomRemoteSource() }
+                            }
                         }
                         .buttonStyle(.borderedProminent)
                     }
                     HStack {
-                        Text(zh ? "离线缓存占用：\(ByteCountFormatter.string(fromByteCount: controller.scanResult.totalCacheBytes, countStyle: .file))" : "Offline Cache: \(ByteCountFormatter.string(fromByteCount: controller.scanResult.totalCacheBytes, countStyle: .file))")
+                        Text(zh ? "离线缓存：\(ByteCountFormatter.string(fromByteCount: controller.scanResult.totalCacheBytes, countStyle: .file))" : "Offline Cache: \(ByteCountFormatter.string(fromByteCount: controller.scanResult.totalCacheBytes, countStyle: .file))")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                         Spacer()
                         if controller.scanResult.totalCacheBytes > 0 {
-                            Button(zh ? "清空全部缓存" : "Clear All", role: .destructive) {
+                            Button(zh ? "清空缓存" : "Clear All", role: .destructive) {
                                 controller.clearOfflineCache(stationID: nil)
                             }
                         }
@@ -477,7 +492,7 @@ private struct MacSettingsView: View {
                 .padding(8)
             }
 
-            Text(zh ? "23 个电台状态" : "23 Stations")
+            Text(zh ? "\(controller.currentGame.shortTitle) 电台状态（\(controller.playableStations.count) 台）" : "\(controller.currentGame.shortTitle) Stations (\(controller.playableStations.count))")
                 .font(.headline)
 
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 260), spacing: 10)], spacing: 10) {
@@ -527,9 +542,9 @@ private struct MacSettingsView: View {
 
             GroupBox {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("Vice Radio for macOS — v1.0.16 (Build 21)")
+                    Text("Vice Radio for macOS — v1.0.17 (Build 22)")
                         .font(.headline)
-                    Text(zh ? "作者 PorkLegoGuy · 使用 Native macOS Liquid Glass 构建 · MIT 开源协议" : "by PorkLegoGuy · Built with Native macOS Liquid Glass · MIT License")
+                    Text(zh ? "PorkLegoGuy · MIT 协议" : "PorkLegoGuy · MIT License")
                         .foregroundStyle(.secondary)
                     Divider()
                     HStack(spacing: 12) {

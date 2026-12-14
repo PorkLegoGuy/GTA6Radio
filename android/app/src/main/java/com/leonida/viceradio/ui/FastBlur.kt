@@ -88,9 +88,11 @@ data class AssetBitmapPair(
 )
 
 object AssetImageCache {
-    private val logoCache = LruCache<String, AssetBitmapPair>(32)
-    private val backdropCache = LruCache<String, AssetBitmapPair>(10)
+    private val logoCache = LruCache<String, AssetBitmapPair>(64)
+    private val rawAssetCache = LruCache<String, ImageBitmap>(48)
+    private val backdropCache = LruCache<String, AssetBitmapPair>(12)
     private var badgeBitmap: ImageBitmap? = null
+    private var brandMarkBitmap: ImageBitmap? = null
     private var landscapeNames: List<String>? = null
     private var portraitNames: List<String>? = null
 
@@ -102,6 +104,45 @@ object AssetImageCache {
         }.getOrNull()
         badgeBitmap = bmp
         return bmp
+    }
+
+    fun appBrandMark(context: Context): ImageBitmap? {
+        brandMarkBitmap?.let { return it }
+        val bmp = runCatching {
+            context.assets.open("StationLogos/app-brand-mark.png").use(BitmapFactory::decodeStream)
+                ?.asImageBitmap()
+        }.getOrNull()
+        brandMarkBitmap = bmp
+        return bmp
+    }
+
+    fun imageAsset(context: Context, assetPath: String?, sampleSize: Int = 1): ImageBitmap? {
+        if (assetPath.isNullOrBlank()) return null
+        val key = "$assetPath:$sampleSize"
+        rawAssetCache.get(key)?.let { return it }
+        val bmp = runCatching {
+            val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+            context.assets.open(assetPath).use { BitmapFactory.decodeStream(it, null, opts) }?.asImageBitmap()
+        }.getOrNull() ?: return null
+        rawAssetCache.put(key, bmp)
+        return bmp
+    }
+
+    fun stationLogo(context: Context, station: com.leonida.viceradio.model.RadioStation): AssetBitmapPair? {
+        val path = station.logoAssetPath
+        if (!path.isNullOrBlank()) {
+            logoCache.get(path)?.let { return it }
+            val bmp = runCatching {
+                context.assets.open(path).use(BitmapFactory::decodeStream)
+            }.getOrNull()
+            if (bmp != null) {
+                val blurred = FastBlur.blurBitmap(bmp, radius = 8, scaleDown = 0.45f)
+                val pair = AssetBitmapPair(bmp.asImageBitmap(), blurred.asImageBitmap())
+                logoCache.put(path, pair)
+                return pair
+            }
+        }
+        return stationLogo(context, station.logoFilename)
     }
 
     fun stationLogo(context: Context, filename: String?): AssetBitmapPair? {
@@ -116,10 +157,33 @@ object AssetImageCache {
         return pair
     }
 
-    fun backdropSlideCount(context: Context, isLandscape: Boolean): Int =
-        backdropList(context, isLandscape).size
+    fun backdropSlideCount(context: Context, isLandscape: Boolean, gameId: String = "vi", customAssets: List<String> = emptyList()): Int {
+        if (gameId != "vi" && customAssets.isNotEmpty()) return customAssets.size
+        return backdropList(context, isLandscape).size
+    }
 
-    fun backdropPair(context: Context, index: Int, isLandscape: Boolean): AssetBitmapPair? {
+    fun backdropPair(
+        context: Context,
+        index: Int,
+        isLandscape: Boolean,
+        gameId: String = "vi",
+        customAssets: List<String> = emptyList()
+    ): AssetBitmapPair? {
+        if (gameId != "vi" && customAssets.isNotEmpty()) {
+            val safeIdx = ((index % customAssets.size) + customAssets.size) % customAssets.size
+            val assetPath = customAssets[safeIdx]
+            backdropCache.get(assetPath)?.let { return it }
+            val bmp = runCatching {
+                val opts = BitmapFactory.Options().apply { inSampleSize = 1 }
+                context.assets.open(assetPath).use { BitmapFactory.decodeStream(it, null, opts) }
+            }.getOrNull()
+            if (bmp != null) {
+                val blurred = FastBlur.blurBitmap(bmp, radius = 14, scaleDown = 0.25f)
+                val pair = AssetBitmapPair(bmp.asImageBitmap(), blurred.asImageBitmap())
+                backdropCache.put(assetPath, pair)
+                return pair
+            }
+        }
         val list = backdropList(context, isLandscape)
         if (list.isEmpty()) return null
         val safeIdx = ((index % list.size) + list.size) % list.size

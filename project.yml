@@ -25,7 +25,9 @@ targets:
           - "Entitlements/GTA6Radio.entitlements"
           - "Resources/StationLogos"
           - "Resources/Backdrops"
+          - "Resources/GameAssets"
           - "Resources/gtavi_data.json"
+          - "Resources/gta_games_catalog.json"
           - "Resources/scanner_scan_loop.wav"
           - "Resources/Assets.xcassets"
           - "CarPlay/CarPlaySceneDelegate.swift"
@@ -34,10 +36,15 @@ targets:
         buildPhase: resources
       - path: GTA6Radio/Resources/gtavi_data.json
         buildPhase: resources
+      - path: GTA6Radio/Resources/gta_games_catalog.json
+        buildPhase: resources
       - path: GTA6Radio/Resources/StationLogos
         type: folder
         buildPhase: resources
       - path: GTA6Radio/Resources/Backdrops
+        type: folder
+        buildPhase: resources
+      - path: GTA6Radio/Resources/GameAssets
         type: folder
         buildPhase: resources
     settings:
@@ -50,6 +57,7 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         DEVELOPMENT_TEAM: ""
         VICE_SCANNER_HOST: ""
+        VICE_MODEL_MANIFEST_URL: ""
     dependencies:
       - sdk: Accelerate.framework
       - sdk: AVFoundation.framework

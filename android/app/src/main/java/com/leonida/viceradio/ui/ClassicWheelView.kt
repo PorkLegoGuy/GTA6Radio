@@ -103,11 +103,10 @@ fun ClassicRadioWheelView(
                 }
             }
         } else {
-            val wheelSide = min(maxWidth - 24.dp, min(maxHeight - 44.dp, if (isTablet) 500.dp else 365.dp))
-            Column(
+            val wheelSide = min(maxWidth - 24.dp, min(maxHeight - 28.dp, if (isTablet) 500.dp else 410.dp))
+            Box(
                 modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally
+                contentAlignment = Alignment.Center
             ) {
                 WheelDial(
                     side = wheelSide,
@@ -122,12 +121,6 @@ fun ClassicRadioWheelView(
                         hoveredIndex = idx
                         isDragging = dragging
                     }
-                )
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    text = if (state.isChinese) "按住轮盘拖动预览 • 松手即可调频切换" else "Hold & drag around wheel to preview • Release to tune",
-                    color = LeonidaTheme.mutedIvory,
-                    fontSize = 11.sp
                 )
             }
         }
@@ -223,6 +216,7 @@ private fun WheelDial(
                 size = emblemSize,
                 isSelected = isSelected,
                 isMuted = state.isRadioMuted,
+                isCircular = true,
                 modifier = Modifier
                     .offset { IntOffset(cx, cy) }
                     .graphicsLayer { scaleX = scale; scaleY = scale }

@@ -187,8 +187,7 @@ struct BinocularScannerView: View {
                             .multilineTextAlignment(.center)
                             .padding(.horizontal, 16)
                             .padding(.vertical, 9)
-                            .background(Color.black.opacity(0.76), in: Capsule())
-                            .overlay(Capsule().stroke(Color(hex: "#F25C78").opacity(0.85), lineWidth: 1))
+                            .liquidGlassCapsule(tint: Color(hex: "#F25C78"))
                             .shadow(color: .black.opacity(0.5), radius: 6)
                             .padding(.horizontal, 24)
                             .padding(.bottom, isLandscape ? 24 : 146)
@@ -273,9 +272,11 @@ struct BinocularScannerView: View {
             ScannerHistorySheet(history: history) { item in
                 openHistoryItem(item)
             }
+            .liquidGlassSheetBackground()
         }
         .sheet(isPresented: $showSettingsSheet) {
             ScannerSettingsSheet(settings: settings, coreMLManager: coreMLManager)
+                .liquidGlassSheetBackground()
         }
         .preferredColorScheme(.dark)
     }
@@ -283,68 +284,79 @@ struct BinocularScannerView: View {
     // MARK: - Top Minimal HUD Toolbar
 
     private func topToolbar(isLandscape: Bool) -> some View {
-        HStack(spacing: 10) {
-            if !camera.isCameraUnavailable && camera.isAuthorized && (phase == .aiming || phase == .acquired) {
-                Button {
-                    camera.toggleTorch()
-                } label: {
-                    Image(systemName: camera.isTorchOn ? "bolt.fill" : "bolt.slash")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(camera.isTorchOn ? Color(hex: "#FFE592") : Color.white)
-                        .frame(width: 34, height: 34)
+        LiquidGlassContainer(spacing: 8) {
+            HStack(spacing: 10) {
+                if !camera.isCameraUnavailable && camera.isAuthorized && (phase == .aiming || phase == .acquired) {
+                    Button {
+                        camera.toggleTorch()
+                    } label: {
+                        Image(systemName: camera.isTorchOn ? "bolt.fill" : "bolt.slash")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(camera.isTorchOn ? Color(hex: "#FFE592") : Color.white)
+                            .frame(width: 34, height: 34)
+                            .liquidGlassCircle(tint: camera.isTorchOn ? Color(hex: "#FFE592") : nil)
+                    }
+                    .buttonStyle(.plain)
                 }
-            }
 
-            Button {
-                HapticManager.shared.softTap()
-                dismiss()
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Color.white)
-                    .frame(width: 34, height: 34)
-                    .background(Color.black.opacity(0.32), in: Circle())
-            }
+                Button {
+                    HapticManager.shared.softTap()
+                    dismiss()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Color.white)
+                        .frame(width: 34, height: 34)
+                        .liquidGlassCircle()
+                }
+                .buttonStyle(.plain)
 
-            PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
-                Image(systemName: "photo.on.rectangle")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Color.white)
-                    .frame(width: 34, height: 34)
-                    .background(Color.black.opacity(0.32), in: Circle())
-            }
+                PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
+                    Image(systemName: "photo.on.rectangle")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Color.white)
+                        .frame(width: 34, height: 34)
+                        .liquidGlassCircle()
+                }
 
-            Spacer()
+                Spacer()
 
-            Button {
-                showHistorySheet = true
-            } label: {
-                Image(systemName: "clock.arrow.circlepath")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Color.white)
-                    .frame(width: 34, height: 34)
-            }
+                Button {
+                    showHistorySheet = true
+                } label: {
+                    Image(systemName: "clock.arrow.circlepath")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Color.white)
+                        .frame(width: 34, height: 34)
+                        .liquidGlassCircle()
+                }
+                .buttonStyle(.plain)
 
-            Button {
-                showSettingsSheet = true
-            } label: {
-                Image(systemName: "slider.horizontal.3")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle((settings.isBackendReady || coreMLManager.isModelInstalled) ? LeonidaTheme.cyanGlow : Color.white)
-                    .frame(width: 34, height: 34)
-            }
+                Button {
+                    showSettingsSheet = true
+                } label: {
+                    Image(systemName: "slider.horizontal.3")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle((settings.isBackendReady || coreMLManager.isModelInstalled) ? LeonidaTheme.cyanGlow : Color.white)
+                        .frame(width: 34, height: 34)
+                        .liquidGlassCircle(tint: (settings.isBackendReady || coreMLManager.isModelInstalled) ? LeonidaTheme.cyanGlow : nil)
+                }
+                .buttonStyle(.plain)
 
-            Button {
-                settings.soundEffectsEnabled.toggle()
-            } label: {
-                Image(systemName: settings.soundEffectsEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Color.white)
-                    .frame(width: 34, height: 34)
+                Button {
+                    settings.soundEffectsEnabled.toggle()
+                } label: {
+                    Image(systemName: settings.soundEffectsEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Color.white)
+                        .frame(width: 34, height: 34)
+                        .liquidGlassCircle()
+                }
+                .buttonStyle(.plain)
             }
+            .padding(.horizontal, isLandscape ? 24 : 14)
+            .shadow(color: .black.opacity(0.75), radius: 3)
         }
-        .padding(.horizontal, isLandscape ? 24 : 14)
-        .shadow(color: .black.opacity(0.75), radius: 3)
     }
 
     // MARK: - 1:1 3-Stage Compact Focus Bracket & Inner 菊花 (Matches Images 1, 2, 3)
@@ -549,9 +561,9 @@ struct BinocularScannerView: View {
                                     .font(.system(size: 17, weight: .semibold))
                                     .foregroundStyle(Color.white)
                                     .frame(width: 44, height: 44)
-                                    .background(Color.black.opacity(0.45), in: Circle())
-                                    .overlay(Circle().stroke(Color.white.opacity(0.65), lineWidth: 1.4))
+                                    .liquidGlassCircle()
                             }
+                            .buttonStyle(.plain)
 
                             Text(l10n.isChinese ? "点击空白位置继续" : "Tap blank area to continue")
                                 .font(.system(size: 12.5, weight: .bold, design: .rounded))
@@ -588,9 +600,9 @@ struct BinocularScannerView: View {
                                 .font(.system(size: 18, weight: .semibold))
                                 .foregroundStyle(Color.white)
                                 .frame(width: 48, height: 48)
-                                .background(Color.black.opacity(0.45), in: Circle())
-                                .overlay(Circle().stroke(Color.white.opacity(0.65), lineWidth: 1.5))
+                                .liquidGlassCircle()
                         }
+                        .buttonStyle(.plain)
 
                         Text(l10n.isChinese ? "点击空白位置继续" : "Tap an empty area to continue")
                             .font(.system(size: 13, weight: .bold, design: .rounded))
@@ -660,12 +672,8 @@ struct BinocularScannerView: View {
             dossierRow(label: l10n.isChinese ? "特征" : "Highlights", value: result.distinctiveFeature, isLast: true, compact: compact)
         }
         .frame(maxWidth: compact ? 264 : 282)
-        .background(Color(red: 0.08, green: 0.10, blue: 0.14).opacity(0.78))
-        .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 4, style: .continuous)
-                .stroke(Color.white.opacity(0.22), lineWidth: 1)
-        )
+        .liquidGlassRoundedRect(cornerRadius: 12, tint: Color(red: 0.08, green: 0.10, blue: 0.14).opacity(0.55), interactive: false)
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .shadow(color: .black.opacity(0.45), radius: 12)
     }
 
@@ -1600,11 +1608,11 @@ struct ScannerSettingsSheet: View {
                         }
                     }
                 } header: {
-                    Text(l10n.isChinese ? "云端识车后端（国内直连 · 免填 Key）" : "Cloud Vehicle Recognition")
+                    Text(l10n.isChinese ? "云端识车" : "Cloud Recognition")
                 } footer: {
                     Text(l10n.isChinese
-                         ? "默认直连共享 Cloudflare Workers AI 识车服务（内含每分钟 5 次 / 每日 40 次防刷限流），图片最长边 ≤ 1024px、JPEG ≤ 1MB 且失败不自动重试。"
-                         : "Connects to the shared Cloudflare Workers AI scanner by default (rate-limited at 5/min & 40/day). Images capped at 1024px / 1 MB, zero auto-retries.")
+                         ? "默认使用共享识车后端；留空即用默认。"
+                         : "Uses the shared scanner backend when left blank.")
                 }
 
                 Section {
@@ -1681,11 +1689,11 @@ struct ScannerSettingsSheet: View {
                             .foregroundStyle(LeonidaTheme.coralPink)
                     }
                 } header: {
-                    Text(l10n.isChinese ? "可选 R2 车体遮罩分割包（~34 MB）" : "Optional Silhouette Pack (~34 MB)")
+                    Text(l10n.isChinese ? "高清车体分割模型" : "High-Res Segmentation Model")
                 } footer: {
                     Text(l10n.isChinese
-                         ? "仅用于对焦框选与车体青紫填充抠图；未下载时默认使用系统内置 Vision 分割。"
-                         : "Used only for silhouette masking; built-in Apple Vision works without downloading.")
+                         ? "未安装时自动使用系统内置 Vision 分割。"
+                         : "Falls back to built-in Apple Vision when not installed.")
                 }
 
                 Section {

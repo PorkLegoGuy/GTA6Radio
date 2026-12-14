@@ -22,24 +22,22 @@ struct ClassicRadioWheelView: View {
 
     var body: some View {
         GeometryReader { geo in
-            let isLandscape = geo.size.width > geo.size.height
+            let isWideOrDuo = geo.size.width > geo.size.height || geo.size.width >= 620
 
-            if isLandscape {
-                let wheelSide = min(geo.size.height - 16, geo.size.width * 0.44, 300)
+            if isWideOrDuo {
+                let wheelSide = min(geo.size.height - 16, geo.size.width * 0.44, 340)
                 HStack(spacing: 20) {
                     wheelDial(side: wheelSide)
                     landscapeInfoPanel
+                        .frame(maxWidth: 420)
                 }
                 .padding(.horizontal, 18)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                let wheelSide = min(geo.size.width - 28, geo.size.height - 44, 370)
-                VStack(spacing: 12) {
+                let wheelSide = min(geo.size.width - 24, geo.size.height - 28, 440)
+                VStack(spacing: 0) {
                     Spacer(minLength: 0)
                     wheelDial(side: wheelSide)
-                    Text(l10n.isChinese ? "按住轮盘拖动预览 • 松手即可调频切换" : "Hold & drag around the wheel to preview • Release to tune")
-                        .font(.caption2)
-                        .foregroundStyle(LeonidaTheme.mutedIvory)
                     Spacer(minLength: 0)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -99,7 +97,8 @@ struct ClassicRadioWheelView: View {
                 StationEmblemView(
                     station: station,
                     size: emblemSize,
-                    isSelected: isSelected
+                    isSelected: isSelected,
+                    isCircular: true
                 )
                 .saturation(isMuted ? 0.35 : 1.0)
                 .opacity(isMuted ? 0.52 : 1.0)
@@ -148,13 +147,7 @@ struct ClassicRadioWheelView: View {
             }
             .padding(10)
             .frame(width: side * 0.46, height: side * 0.46)
-            .background(
-                Circle()
-                    .fill(LeonidaTheme.charcoalGlass.opacity(0.90))
-                    .overlay(
-                        Circle().strokeBorder(Color(hex: displayedStation.accentHex).opacity(0.6), lineWidth: 1.5)
-                    )
-            )
+            .liquidGlassCircle(tint: Color(hex: displayedStation.accentHex).opacity(0.65), interactive: true)
             .onTapGesture {
                 controller.togglePlayPause()
             }
