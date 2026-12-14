@@ -243,7 +243,7 @@ namespace ViceRadioWin
             {
                 foreach (string stationDir in Directory.GetDirectories(ConfigStore.CacheDir))
                 {
-                    string sid = ResolveStationId(Path.GetFileName(stationDir));
+                    string sid = ResolveCachedStationId(Path.GetFileName(stationDir));
                     var lib = new ScannedStationLibrary { stationId = sid, sourceStatus = "cached" };
                     ScanSingleStationDirectory(stationDir, sid, Path.GetFileName(stationDir), lib, null, null, ref totalCacheBytes);
                     if (!IsLibraryEmpty(lib))
@@ -638,6 +638,27 @@ namespace ViceRadioWin
                 }
                 catch { }
             }
+        }
+
+        private static readonly HashSet<string> MultiGamePrefixes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "gta1", "london", "gta2", "gta3", "vc", "sa", "lcs", "vcs", "iv", "ctw", "v", "vi"
+        };
+
+        public static string ResolveCachedStationId(string folderName)
+        {
+            if (string.IsNullOrWhiteSpace(folderName)) return "unknown";
+            string trimmed = folderName.Trim();
+            int sep = trimmed.IndexOf('_');
+            if (sep > 0 && sep < trimmed.Length - 1)
+            {
+                string prefix = trimmed.Substring(0, sep).ToLowerInvariant();
+                if (MultiGamePrefixes.Contains(prefix))
+                {
+                    return prefix + ":" + trimmed.Substring(sep + 1);
+                }
+            }
+            return ResolveStationId(trimmed);
         }
 
         public static string ResolveStationId(string rawName)

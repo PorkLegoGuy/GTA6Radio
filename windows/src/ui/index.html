@@ -47,11 +47,33 @@
         <!-- Right chevron -->
         <button id="btnStepNext" class="g6-chevron" aria-label="Next">›</button>
 
-        <!-- Right ⓧ 关闭 / 开启 button (exact 1:1 match to reference video) -->
-        <button id="btnPowerToggle" class="g6-close-radio-btn">
-          <span class="g6-x-circle" id="g6PowerCircle">×</span>
-          <span class="g6-close-label" id="lblPowerToggle">关闭</span>
-        </button>
+        <!-- Right ⓧ 关闭 / 开启 + Sleep Timer -->
+        <div class="g6-right-actions">
+          <button id="btnPowerToggle" class="g6-close-radio-btn">
+            <span class="g6-x-circle" id="g6PowerCircle">×</span>
+            <span class="g6-close-label" id="lblPowerToggle">关闭</span>
+          </button>
+          <div class="g6-sleep-wrap" id="g6SleepWrap">
+            <button id="btnSleepHud" class="g6-sleep-btn" title="定时关闭">
+              <span class="g6-sleep-icon">☾</span>
+              <span id="lblSleepHud" class="g6-sleep-cd hidden"></span>
+            </button>
+            <div id="sleepPopover" class="g6-sleep-popover hidden">
+              <div class="g6-sleep-presets">
+                <button class="g6-sleep-opt" data-mins="15">15 分钟</button>
+                <button class="g6-sleep-opt" data-mins="30">30 分钟</button>
+                <button class="g6-sleep-opt" data-mins="45">45 分钟</button>
+                <button class="g6-sleep-opt" data-mins="60">60 分钟</button>
+                <button class="g6-sleep-opt" data-mins="90">90 分钟</button>
+              </div>
+              <div class="g6-sleep-custom">
+                <input id="inpHudSleepMin" type="number" min="1" max="480" placeholder="1-480" />
+                <button id="btnHudSleepSet" type="button">设定</button>
+              </div>
+              <button id="btnHudSleepCancel" class="g6-sleep-cancel hidden" type="button">取消定时</button>
+            </div>
+          </div>
+        </div>
       </div>
 
       <!-- Exact [←] ━━━━━━━━▮━━ [→] Scrubber Bar -->
@@ -96,6 +118,12 @@
         </div>
       </div>
     </section>
+
+    <!-- ==================== 12-ERA FRAMELESS DOCK SWITCHER ==================== -->
+    <div id="gameDockWrap" class="game-dock-wrap">
+      <div class="game-dock-fade" aria-hidden="true"></div>
+      <nav id="gameDockBar" class="game-dock-bar" aria-label="GTA Series"></nav>
+    </div>
 
     <!-- Minimal transient volume toast (only flashes briefly when adjusting volume with Ctrl+Wheel or +/-) -->
     <div id="volToast" class="vol-toast hidden">

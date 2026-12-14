@@ -199,12 +199,18 @@ class ProceduralDemoSynthEngine {
 }
 
 export class RadioAudioController {
-  constructor(stations, config, onStateChange) {
-    this.stations = stations;
+  constructor(catalog, config, onStateChange) {
+    this.games = catalog.games || [];
+    this.allStations = catalog.allStations || [];
     this.config = config;
     this.onStateChange = onStateChange;
 
-    this.currentStation = stations.find((s) => s.id === config.lastStationID) || stations[0];
+    this.currentGame = this.games.find((g) => g.id === config.lastGameID) || catalog.defaultGame || this.games[0];
+    const gameStations = this.currentGame ? this.currentGame.stations : this.allStations;
+    const savedForGame = (config.lastStationByGame && this.currentGame && config.lastStationByGame[this.currentGame.id]) || config.lastStationID;
+    this.currentStation = gameStations.find((s) => s.id === savedForGame)
+      || gameStations.find((s) => s.id === "flash-fm")
+      || gameStations[0];
     this.activeTier = "liveRadio"; // liveRadio | onDemand
     this.isPlaying = false;
     this.isBuffering = false;
@@ -259,6 +265,44 @@ export class RadioAudioController {
     this._bindDeckEvents(this.deckA);
     this._bindDeckEvents(this.deckB);
     this._setupMediaSession();
+  }
+
+  get stations() {
+    return this.currentGame ? this.currentGame.stations : this.allStations;
+  }
+
+  selectGame(game, autoPlay = true) {
+    if (!game) return;
+    if (this.currentGame && this.currentGame.id === game.id) {
+      if (autoPlay && !this.isPlaying) {
+        this.tuneToStation(this.currentStation, true);
+      }
+      return;
+    }
+    this.currentGame = game;
+    this.config.lastGameID = game.id;
+    if (!this.config.lastStationByGame) this.config.lastStationByGame = {};
+
+    if (this.activeTier === "onDemand" && !game.hasOnDemand) {
+      this.activeTier = "liveRadio";
+      this.currentEpisode = null;
+    }
+
+    const savedId = this.config.lastStationByGame[game.id];
+    const nextStation = game.stations.find((s) => s.id === savedId)
+      || game.stations[0]
+      || this.currentStation;
+
+    if (autoPlay || this.isPlaying) {
+      this.tuneToStation(nextStation, true);
+    } else {
+      this.currentStation = nextStation;
+      this.config.lastStationID = nextStation.id;
+      this.config.lastStationByGame[game.id] = nextStation.id;
+      this._refreshPreviewMetadata();
+      this._updateMediaSession();
+      this._emit();
+    }
   }
 
   _syncTimers() {
@@ -496,10 +540,11 @@ export class RadioAudioController {
         }
       } else if (rawUrl && !rawUrl.toLowerCase().endsWith(".json")) {
         const base = rawUrl.endsWith("/") ? rawUrl : `${rawUrl}/`;
-        for (const st of this.stations) {
+        for (const st of this.allStations) {
           if (map.has(st.id)) continue;
-          const remoteUrl = `${base}${st.id}.m4a`;
-          const localMatch = this._findCachedLocalUrl(cachedStations[st.id], `${st.id}.m4a`);
+          const fileSlug = st.slug || st.id;
+          const remoteUrl = `${base}${fileSlug}.m4a`;
+          const localMatch = this._findCachedLocalUrl(cachedStations[st.id], `${fileSlug}.m4a`);
           map.set(st.id, {
             stationId: st.id,
             continuous: {
@@ -510,7 +555,7 @@ export class RadioAudioController {
               duration: st.duration,
               localUrl: localMatch,
               remoteUrl,
-              relativePath: `${st.id}.m4a`,
+              relativePath: `${fileSlug}.m4a`,
               byteSize: 0
             },
             tracks: [], djClips: [], ads: [], idents: [], news: [],
@@ -520,22 +565,23 @@ export class RadioAudioController {
       }
     }
 
-    // 3. Built-in R2 Offline Mirror + gtamusic.fun backup
+    // 3. Built-in online source across all 12 GTA games (159 stations)
     if (this.config.useGTAMusicFunSource) {
-      for (const st of this.stations) {
-        if (map.has(st.id) || !st.defaultStreamURL) continue;
-        const fileName = st.defaultStreamURL.split("/").pop() || `${st.id}.m4a`;
+      for (const st of this.allStations) {
+        const streamUrl = st.defaultStreamURL || st.fallbackStreamURL;
+        if (map.has(st.id) || !streamUrl) continue;
+        const fileName = streamUrl.split("/").pop() || `${st.slug || st.id}.m4a`;
         const localMatch = this._findCachedLocalUrl(cachedStations[st.id], fileName);
         map.set(st.id, {
           stationId: st.id,
           continuous: {
-            id: `r2-${st.id}`,
+            id: `online-${st.id}`,
             title: st.name,
             artist: st.hosts,
             kind: st.isTalk ? "talk" : "music",
             duration: st.duration,
             localUrl: localMatch,
-            remoteUrl: st.defaultStreamURL,
+            remoteUrl: streamUrl,
             fallbackRemoteUrl: st.fallbackStreamURL,
             relativePath: fileName,
             byteSize: 0
@@ -667,6 +713,9 @@ export class RadioAudioController {
 
     this.currentStation = station;
     this.config.lastStationID = station.id;
+    if (!this.config.lastStationByGame) this.config.lastStationByGame = {};
+    if (station.gameID) this.config.lastStationByGame[station.gameID] = station.id;
+    else if (this.currentGame) this.config.lastStationByGame[this.currentGame.id] = station.id;
 
     if (playStatic) {
       this.staticFlashCounter++;
@@ -720,6 +769,14 @@ export class RadioAudioController {
     this._emit();
   }
 
+  _resolvePlayableUrl(rawUrl) {
+    if (!rawUrl) return rawUrl;
+    if (/^https?:\/\//i.test(rawUrl) && !rawUrl.startsWith(location.origin)) {
+      return `/api/proxy-audio?url=${encodeURIComponent(rawUrl)}`;
+    }
+    return rawUrl;
+  }
+
   _playUrlOnPrimary(url, startOffset, duration, isLooping, initialVolume, startContinuousStatic, includeClick, segment) {
     clearTimeout(this.tuningTimeoutHandle);
     clearTimeout(this.autoCacheHandle);
@@ -729,9 +786,8 @@ export class RadioAudioController {
     this.isBuffering = true;
     const deck = this.primaryDeck;
 
-    // Local / CORS-safe streams stay on WebAudio graph for AGC + reactive waveform
-    const isLocal = url.startsWith("/api/media") || url.startsWith("http://127.0.0.1");
-    deck.crossOrigin = isLocal ? "anonymous" : "anonymous";
+    const playableUrl = this._resolvePlayableUrl(url);
+    deck.crossOrigin = "anonymous";
     deck.loop = Boolean(isLooping);
     this._setDeckVolume(deck, initialVolume);
 
@@ -742,9 +798,9 @@ export class RadioAudioController {
     deck._vicePendingSeek = startOffset > 1.2 ? startOffset : 0;
     deck._viceSegment = segment;
     deck._viceUrl = url;
-    deck._viceCorsRetried = false;
+    deck._viceCorsRetried = true;
 
-    deck.src = url;
+    deck.src = playableUrl;
     deck.load();
     deck.play().catch(() => { });
 
@@ -939,9 +995,9 @@ export class RadioAudioController {
     ov._viceUrl = url;
     ov._viceSegment = segment;
     ov._vicePendingSeek = 0;
-    ov._viceCorsRetried = false;
+    ov._viceCorsRetried = true;
     this._setDeckVolume(ov, initialVolume);
-    ov.src = url;
+    ov.src = this._resolvePlayableUrl(url);
     ov.load();
     ov.play().then(() => {
       if (!isMusicBed) {
@@ -1115,16 +1171,28 @@ export class RadioAudioController {
   }
 
   setSleepTimer(minutes) {
-    if (!minutes || minutes <= 0) {
+    const mins = Math.floor(Number(minutes) || 0);
+    if (mins <= 0) {
       this.sleepTimerRemainingSeconds = null;
       this.sleepFadeTriggered = false;
       if (this.isPlaying) this._setDeckVolume(this.primaryDeck, 1.0);
     } else {
+      const clamped = Math.max(1, Math.min(480, mins));
       this.sleepFadeTriggered = false;
-      this.sleepTimerRemainingSeconds = minutes * 60;
+      this.sleepTimerRemainingSeconds = clamped * 60;
     }
     this._syncTimers();
+    this._broadcastSleepTimer();
     this._emit();
+  }
+
+  _broadcastSleepTimer() {
+    if (window.chrome && window.chrome.webview) {
+      window.chrome.webview.postMessage(JSON.stringify({
+        type: "sleep-timer-state",
+        remainingSeconds: this.sleepTimerRemainingSeconds
+      }));
+    }
   }
 
   _tick1s() {
@@ -1134,8 +1202,12 @@ export class RadioAudioController {
       if (next <= 0) {
         this.sleepTimerRemainingSeconds = null;
         this.sleepFadeTriggered = false;
+        this._broadcastSleepTimer();
         if (this.isPlaying) this.turnRadioOff();
-        else this._emit();
+        else {
+          this._syncTimers();
+          this._emit();
+        }
         return;
       }
       this.sleepTimerRemainingSeconds = next;
@@ -1143,6 +1215,7 @@ export class RadioAudioController {
         this.sleepFadeTriggered = true;
         this._rampDeckVolume(this.primaryDeck, 0.0, next);
       }
+      this._broadcastSleepTimer();
       this._emit();
     }
 
@@ -1290,8 +1363,10 @@ export class RadioAudioController {
       window.chrome.webview.postMessage(JSON.stringify({
         type: "now-playing",
         isPlaying: this.isPlaying,
+        gameId: this.currentGame ? this.currentGame.id : "vi",
         station: this.currentStation ? this.currentStation.name : "Vice Radio",
-        track: this.currentTrackTitle
+        track: this.currentTrackTitle,
+        sleepTimerRemainingSeconds: this.sleepTimerRemainingSeconds
       }));
     }
   }

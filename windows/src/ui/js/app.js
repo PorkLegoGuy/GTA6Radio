@@ -1,6 +1,7 @@
 import {
   BUILT_IN_EPISODES,
-  loadStationCatalog,
+  loadMultiGameCatalog,
+  compactGameTitle,
   formatKeycapLabel,
   formatTime
 } from "./catalog.js";
@@ -17,21 +18,34 @@ function postHost(msg) {
 
 class ViceRadioHud {
   constructor() {
-    this.stations = [];
+    this.games = [];
     this.config = null;
     this.controller = null;
 
     this.hudTier = "liveRadio"; // favorites | liveRadio | onDemand
     this.hudVisible = false;
     this.disclaimerVisible = false;
+    this.sleepMenuOpen = false;
     this._dirtyWhileHidden = false;
     this._lastActivityPing = 0;
     this._dialRect = null;
     this._wheelRafPending = false;
     this._lastWheelEvt = null;
+    this._dockRect = null;
+    this._dockRafPending = false;
+    this._lastDockX = null;
+    this._dockHoverIdx = null;
     this.hoveredWheelIdx = null;
     this.lastFlashCount = 0;
     this.volToastTimer = null;
+  }
+
+  get stations() {
+    return this.controller ? this.controller.stations : [];
+  }
+
+  get currentGame() {
+    return this.controller ? this.controller.currentGame : this.games[0];
   }
 
   get zh() {
@@ -48,7 +62,8 @@ class ViceRadioHud {
   }
 
   get currentStripItems() {
-    if (this.hudTier === "onDemand") {
+    const game = this.currentGame;
+    if (this.hudTier === "onDemand" && game && game.hasOnDemand) {
       return this.controller.allEpisodes().map((ep) => ({
         isEpisode: true,
         id: ep.id,
@@ -69,8 +84,7 @@ class ViceRadioHud {
   }
 
   get wheelSlots() {
-    // 23 official live stations + 7 official On Demand podcasts = 30 floating circular wheel slots!
-    // Clicking the currently active station or podcast toggles ON/OFF in-place.
+    // GTA VI: 23 live stations + 7 podcasts = 30 slots; other 11 GTA eras: all live stations for that era.
     const liveSlots = this.stations.map((s) => ({
       isEpisode: false,
       id: s.id,
@@ -79,6 +93,10 @@ class ViceRadioHud {
       logoUrl: s.logoUrl,
       displayName: this.stationDisplayName(s)
     }));
+    const game = this.currentGame;
+    if (!game || !game.hasOnDemand) {
+      return liveSlots;
+    }
     const allEps = this.controller ? this.controller.allEpisodes() : BUILT_IN_EPISODES;
     const podcastSlots = BUILT_IN_EPISODES.map((builtIn) => {
       const matched = allEps.find((e) => e.id === builtIn.id || e.artworkName === builtIn.artworkName) || builtIn;
@@ -96,15 +114,15 @@ class ViceRadioHud {
 
   async init() {
     this._bindHostMessages();
-    const [stations, config, library] = await Promise.all([
-      loadStationCatalog(),
+    const [catalog, config, library] = await Promise.all([
+      loadMultiGameCatalog(),
       fetch("/api/config").then((r) => r.json()),
       fetch("/api/library").then((r) => r.json())
     ]);
 
-    this.stations = stations;
+    this.games = catalog.games;
     this.config = config;
-    this.controller = new RadioAudioController(stations, config, () => this.render());
+    this.controller = new RadioAudioController(catalog, config, () => this.render());
     this.controller.applyScanResult(library);
 
     if (config.useCustomRemoteSource && config.remoteManifestOrBaseURL && config.remoteManifestOrBaseURL.toLowerCase().endsWith(".json")) {
@@ -196,15 +214,23 @@ class ViceRadioHud {
       if (this.hudVisible) {
         this.hoveredWheelIdx = null;
         this._dialRect = null;
-        if (this._dirtyWhileHidden || true) {
-          this._dirtyWhileHidden = false;
-          this.render(true);
-        }
+        this._dockRect = null;
+        this._dockHoverIdx = null;
+        this._setSleepMenuOpen(false);
+        this._dirtyWhileHidden = false;
+        this.render(true);
         setTimeout(() => this._centerCarousel(), 30);
       } else {
         this._dialRect = null;
+        this._dockRect = null;
+        this._dockHoverIdx = null;
+        this._setSleepMenuOpen(false);
+        this._applyDockCurve(null);
         postHost({ type: "pointer-on-hud", active: false });
       }
+    } else if (msg.type === "request-hud-state") {
+      this.controller._updateMediaSession();
+      this.controller._broadcastSleepTimer();
     } else if (msg.type === "commit-on-release") {
       // In GTA V wheel hold-to-show mode: releasing hotkey tunes to the currently hovered station or podcast (1:1 game feel!)
       if (this.config.displayMode === "gta5" && this.hoveredWheelIdx != null) {
@@ -275,22 +301,105 @@ class ViceRadioHud {
     document.addEventListener("mousemove", ping, { passive: true });
     document.addEventListener("wheel", ping, { passive: true });
     document.addEventListener("mousedown", ping, { passive: true });
-    window.addEventListener("resize", () => { this._dialRect = null; }, { passive: true });
+    window.addEventListener("resize", () => {
+      this._dialRect = null;
+      this._dockRect = null;
+    }, { passive: true });
 
     $("btnAcceptDisclaimer").onclick = () => this._acceptDisclaimer();
 
-    // Smart auto-hide: NEVER hide while mouse is over the GTA VI bar or GTA V wheel dial!
+    // Smart auto-hide: NEVER hide while mouse is over the GTA VI bar, GTA V wheel, or bottom 12-era Dock bar!
     const bindHoverKeepAlive = (el) => {
       if (!el) return;
       el.addEventListener("mouseenter", () => postHost({ type: "pointer-on-hud", active: true }));
-      el.addEventListener("mouseleave", () => postHost({ type: "pointer-on-hud", active: false }));
+      el.addEventListener("mouseleave", () => {
+        if (!this.sleepMenuOpen) postHost({ type: "pointer-on-hud", active: false });
+      });
     };
     bindHoverKeepAlive($("gta6Hud"));
     bindHoverKeepAlive($("wheelDial"));
+    bindHoverKeepAlive($("gameDockBar"));
+
+    // Bottom 12-era Dock continuous Gaussian magnification (rAF-coalesced, 1:1 with MacGameSelectorBar)
+    const dockBar = $("gameDockBar");
+    const processDockHover = () => {
+      this._dockRafPending = false;
+      if (!this.hudVisible || this.disclaimerVisible || this._lastDockX == null) return;
+      const rect = this._dockRect || (this._dockRect = dockBar.getBoundingClientRect());
+      if (!rect || rect.width <= 0 || !this.games.length) return;
+      const usableW = Math.max(1, rect.width - 16);
+      const slotW = usableW / this.games.length;
+      const contIdx = Math.max(0, Math.min(this.games.length - 1, ((this._lastDockX - rect.left - 8) / slotW) - 0.5));
+      this._dockHoverIdx = contIdx;
+      this._applyDockCurve(contIdx);
+    };
+    dockBar.addEventListener("mousemove", (e) => {
+      if (!this.hudVisible || this.disclaimerVisible) return;
+      this._lastDockX = e.clientX;
+      if (!this._dockRafPending) {
+        this._dockRafPending = true;
+        requestAnimationFrame(processDockHover);
+      }
+    }, { passive: true });
+    dockBar.addEventListener("mouseleave", () => {
+      this._lastDockX = null;
+      this._dockHoverIdx = null;
+      this._applyDockCurve(null);
+    });
+
+    // HUD Sleep Timer button & custom 1-480 min popover
+    $("btnSleepHud").onclick = (e) => {
+      e.stopPropagation();
+      this._setSleepMenuOpen(!this.sleepMenuOpen);
+    };
+    $("sleepPopover").addEventListener("click", (e) => {
+      e.stopPropagation();
+      const opt = e.target.closest(".g6-sleep-opt");
+      if (opt) {
+        this.controller.setSleepTimer(Number(opt.dataset.mins));
+        this._setSleepMenuOpen(false);
+      }
+    });
+    const applyCustomSleep = () => {
+      const mins = parseInt($("inpHudSleepMin").value, 10);
+      if (Number.isFinite(mins) && mins >= 1 && mins <= 480) {
+        this.controller.setSleepTimer(mins);
+        $("inpHudSleepMin").value = "";
+        this._setSleepMenuOpen(false);
+      }
+    };
+    $("btnHudSleepSet").onclick = (e) => {
+      e.stopPropagation();
+      applyCustomSleep();
+    };
+    $("inpHudSleepMin").addEventListener("keydown", (e) => {
+      e.stopPropagation();
+      if (e.key === "Enter") {
+        e.preventDefault();
+        applyCustomSleep();
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        this._setSleepMenuOpen(false);
+      }
+    });
+    $("btnHudSleepCancel").onclick = (e) => {
+      e.stopPropagation();
+      this.controller.setSleepTimer(0);
+      this._setSleepMenuOpen(false);
+    };
+    document.addEventListener("mousedown", (e) => {
+      if (this.sleepMenuOpen && !e.target.closest("#g6SleepWrap")) {
+        this._setSleepMenuOpen(false);
+      }
+    });
 
     // Click empty blurred backdrop to dismiss HUD smoothly (blocked during first-launch disclaimer)
     $("dismissBackdrop").addEventListener("mousedown", () => {
       if (this.disclaimerVisible) return;
+      if (this.sleepMenuOpen) {
+        this._setSleepMenuOpen(false);
+        return;
+      }
       postHost({ type: "hide-hud" });
     });
 
@@ -304,6 +413,7 @@ class ViceRadioHud {
         return;
       }
       if (!this.hudVisible) return;
+      if (document.activeElement && document.activeElement.tagName === "INPUT") return;
       ping();
       const prevKey = (this.config.hudPrevKey || "ArrowLeft").toLowerCase();
       const nextKey = (this.config.hudNextKey || "ArrowRight").toLowerCase();
@@ -472,17 +582,45 @@ class ViceRadioHud {
     this.volToastTimer = setTimeout(() => toast.classList.add("hidden"), 1100);
   }
 
+  _setSleepMenuOpen(open) {
+    this.sleepMenuOpen = Boolean(open);
+    $("sleepPopover").classList.toggle("hidden", !this.sleepMenuOpen);
+    if (this.sleepMenuOpen) {
+      postHost({ type: "pointer-on-hud", active: true });
+    }
+  }
+
+  _selectGame(game) {
+    if (!game || !this.controller) return;
+    this.controller.triggerDetentClick();
+    this.controller.selectGame(game, true);
+    if (this.hudTier === "onDemand" && !game.hasOnDemand) {
+      this.hudTier = "liveRadio";
+    }
+    this.hoveredWheelIdx = null;
+    this.saveConfigPatch({
+      lastGameID: game.id,
+      lastStationID: this.controller.currentStation.id,
+      lastStationByGame: { ...(this.config.lastStationByGame || {}), [game.id]: this.controller.currentStation.id }
+    });
+    this.render(true);
+    setTimeout(() => this._centerCarousel(), 30);
+  }
+
   _cycleTier(delta) {
-    const order = ["favorites", "liveRadio", "onDemand"];
+    const order = (this.currentGame && this.currentGame.hasOnDemand)
+      ? ["favorites", "liveRadio", "onDemand"]
+      : ["favorites", "liveRadio"];
     const idx = order.indexOf(this.hudTier);
     const next = order[Math.max(0, Math.min(order.length - 1, idx + delta))];
     if (next !== this.hudTier) this._setTier(next);
   }
 
   _setTier(tier) {
-    this.hudTier = tier;
+    const resolved = (tier === "onDemand" && !(this.currentGame && this.currentGame.hasOnDemand)) ? "liveRadio" : tier;
+    this.hudTier = resolved;
     this.controller.triggerDetentClick();
-    if (tier === "onDemand") {
+    if (resolved === "onDemand") {
       const eps = this.controller.allEpisodes();
       if (!this.controller.currentEpisode && eps.length > 0) {
         this.controller.playEpisode(eps[0]);
@@ -494,10 +632,13 @@ class ViceRadioHud {
       const items = this.currentStripItems;
       if (items.length > 0 && !items.some((x) => x.id === this.controller.currentStation.id)) {
         this.controller.tuneToStation(items[0].raw, true);
-        this.saveConfigPatch({ lastStationID: items[0].raw.id });
+        this.saveConfigPatch({
+          lastStationID: items[0].raw.id,
+          lastStationByGame: { ...(this.config.lastStationByGame || {}), [this.currentGame.id]: items[0].raw.id }
+        });
       }
     }
-    this.render();
+    this.render(true);
   }
 
   _activateStripItem(item) {
@@ -513,7 +654,10 @@ class ViceRadioHud {
         this.controller.togglePlayPause();
       } else {
         this.controller.tuneToStation(item.raw, true);
-        this.saveConfigPatch({ lastStationID: item.raw.id });
+        this.saveConfigPatch({
+          lastStationID: item.raw.id,
+          lastStationByGame: { ...(this.config.lastStationByGame || {}), [this.currentGame.id]: item.raw.id }
+        });
       }
     }
   }
@@ -538,7 +682,10 @@ class ViceRadioHud {
     } else {
       this.hudTier = "liveRadio";
       this.controller.tuneToStation(slot.station, true);
-      this.saveConfigPatch({ lastStationID: slot.station.id });
+      this.saveConfigPatch({
+        lastStationID: slot.station.id,
+        lastStationByGame: { ...(this.config.lastStationByGame || {}), [this.currentGame.id]: slot.station.id }
+      });
     }
     if (allowToggleAndHide) {
       setTimeout(() => postHost({ type: "hide-hud" }), 140);
@@ -563,7 +710,10 @@ class ViceRadioHud {
       if (target.isEpisode) this.controller.playEpisode(target.raw);
       else {
         this.controller.tuneToStation(target.raw, true);
-        this.saveConfigPatch({ lastStationID: target.raw.id });
+        this.saveConfigPatch({
+          lastStationID: target.raw.id,
+          lastStationByGame: { ...(this.config.lastStationByGame || {}), [this.currentGame.id]: target.raw.id }
+        });
       }
     }
   }
@@ -595,6 +745,80 @@ class ViceRadioHud {
 
     if (isGta5) this._renderGta5Wheel();
     else this._renderGta6Hud();
+    this._renderGameDock();
+  }
+
+  _renderGameDock() {
+    const bar = $("gameDockBar");
+    if (!bar || !this.games.length) return;
+    const key = this.games.map((g) => g.id).join("|");
+    if (bar.dataset.key !== key) {
+      bar.dataset.key = key;
+      bar.innerHTML = "";
+      this.games.forEach((game, idx) => {
+        const btn = document.createElement("button");
+        btn.className = "dock-era-btn";
+        btn.type = "button";
+        btn.dataset.idx = String(idx);
+        btn.dataset.gid = game.id;
+        btn.title = this.zh ? game.chineseTitle : game.title;
+        btn.style.setProperty("--era-accent", game.accentHex || "#FF4F7A");
+        btn.style.setProperty("--era-glow", `${game.accentHex || "#FF4F7A"}A6`);
+        btn.innerHTML = `
+          <span class="dock-era-logo-box">
+            <img class="dock-era-logo" src="${game.logoUrl}" alt="${compactGameTitle(game)}" decoding="async" />
+          </span>
+          <span class="dock-era-label">${compactGameTitle(game)}</span>
+          <span class="dock-era-pill"></span>
+        `;
+        btn.onclick = () => this._selectGame(game);
+        bar.appendChild(btn);
+      });
+    }
+
+    const activeGameId = this.currentGame ? this.currentGame.id : "vi";
+    bar.querySelectorAll(".dock-era-btn").forEach((el) => {
+      el.classList.toggle("selected", el.dataset.gid === activeGameId);
+    });
+    this._applyDockCurve(this._dockHoverIdx);
+  }
+
+  _applyDockCurve(cursorIdx) {
+    const bar = $("gameDockBar");
+    if (!bar) return;
+    const activeGameId = this.currentGame ? this.currentGame.id : "vi";
+    const snappedHover = cursorIdx != null ? Math.max(0, Math.min(this.games.length - 1, Math.round(cursorIdx))) : null;
+
+    bar.querySelectorAll(".dock-era-btn").forEach((el) => {
+      const idx = Number(el.dataset.idx);
+      const isSelected = el.dataset.gid === activeGameId;
+      const isHovered = snappedHover === idx;
+      el.classList.toggle("hovered", isHovered);
+
+      if (cursorIdx == null) {
+        el.style.transform = isSelected ? "translateY(-5px) scale(1.32)" : "translateY(0px) scale(1)";
+        el.style.opacity = isSelected ? "1" : "0.62";
+        el.style.zIndex = isSelected ? "25" : "1";
+        return;
+      }
+
+      const d = Math.abs(idx - cursorIdx);
+      const curve = Math.exp(-(d * d) / 0.95);
+      const scale = Math.max(
+        isSelected ? 1.32 : 1.0,
+        isSelected ? (1.32 + 0.10 * curve) : (1.0 + 0.36 * curve)
+      );
+      const liftY = Math.min(
+        isSelected ? -5.0 : 0.0,
+        isSelected ? (-5.0 - 3.0 * curve) : (-7.0 * curve)
+      );
+      const opacity = (isSelected || isHovered) ? 1.0 : (0.62 + 0.38 * curve);
+      const zOrder = isHovered ? 40 : (isSelected ? 25 : (curve > 0.28 ? 15 : 1));
+
+      el.style.transform = `translateY(${liftY.toFixed(2)}px) scale(${scale.toFixed(3)})`;
+      el.style.opacity = opacity.toFixed(3);
+      el.style.zIndex = String(zOrder);
+    });
   }
 
   _renderGta6Hud() {
@@ -605,17 +829,39 @@ class ViceRadioHud {
       : this.controller.currentStation.id;
     const activeIdx = Math.max(0, items.findIndex((x) => x.id === activeId));
 
-    // Tier rail labels & active dot
+    // Tier rail labels & active dot (hide On Demand on non-GTA-VI eras)
+    const hasOnDemand = Boolean(this.currentGame && this.currentGame.hasOnDemand);
     $("lblTierFav").textContent = this.t("收藏", "FAVORITES");
     $("lblTierRadio").textContent = this.t("电台", "RADIO");
     $("lblTierOnDemand").textContent = this.t("随选收听", "ON DEMAND");
+    $("tierOnDemandBtn").classList.toggle("hidden", !hasOnDemand);
     $("g6TierRail").querySelectorAll(".g6-tier-item").forEach((b) => {
       b.classList.toggle("active", b.dataset.tier === this.hudTier);
     });
 
-    // Right ⓧ 关闭 / 开启 button
+    // Right ⓧ 关闭 / 开启 + Sleep timer countdown
     $("lblPowerToggle").textContent = isMuted ? this.t("开启", "ON") : this.t("关闭", "OFF");
     $("btnPowerToggle").classList.toggle("is-off", isMuted);
+
+    const rem = this.controller.sleepTimerRemainingSeconds;
+    const sleepBtn = $("btnSleepHud");
+    const sleepCd = $("lblSleepHud");
+    sleepBtn.title = this.t("定时关闭", "Sleep Timer");
+    sleepBtn.classList.toggle("active", rem != null);
+    if (rem != null) {
+      sleepCd.textContent = formatTime(rem);
+      sleepCd.classList.remove("hidden");
+    } else {
+      sleepCd.classList.add("hidden");
+    }
+    $("btnHudSleepSet").textContent = this.t("设定", "Set");
+    $("inpHudSleepMin").placeholder = this.t("分钟", "Min");
+    $("btnHudSleepCancel").textContent = this.t("取消定时", "Cancel");
+    $("btnHudSleepCancel").classList.toggle("hidden", rem == null);
+    $("sleepPopover").querySelectorAll(".g6-sleep-opt").forEach((b) => {
+      const m = b.dataset.mins;
+      b.textContent = this.zh ? `${m} 分钟` : `${m} min`;
+    });
 
     // Keycaps
     $("btnKeyPrev").textContent = formatKeycapLabel(this.config.hudPrevKey || "ArrowLeft");
@@ -623,7 +869,8 @@ class ViceRadioHud {
 
     // Carousel tiles
     const track = $("carouselTrack");
-    const listKey = `${this.hudTier}|${items.map((x) => x.id).join(",")}`;
+    const gameId = this.currentGame ? this.currentGame.id : "vi";
+    const listKey = `${gameId}|${this.hudTier}|${items.map((x) => x.id).join(",")}`;
     if (track.dataset.key !== listKey) {
       track.dataset.key = listKey;
       track.innerHTML = "";
@@ -699,8 +946,11 @@ class ViceRadioHud {
   _renderGta5Wheel() {
     const slots = this.wheelSlots;
     const container = $("wheelEmblems");
+    const dial = $("wheelDial");
     const listKey = slots.map((s) => s.id).join("|");
-    // 30 floating circular emblems (23 live stations + 7 podcasts) cleanly spaced around 43.2% radius
+    // Adaptive emblem size across 7..30 stations so every GTA era wheel looks game-authentic
+    const itemPct = slots.length <= 10 ? 11.2 : (slots.length <= 16 ? 9.8 : (slots.length <= 24 ? 8.8 : 8.2));
+    if (dial) dial.style.setProperty("--wheel-item-pct", `${itemPct}%`);
     const ringPct = 43.2;
 
     if (container.dataset.key !== listKey) {

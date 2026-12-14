@@ -20,7 +20,9 @@ namespace ViceRadioWin
         public string remoteManifestOrBaseURL { get; set; }
         public bool autoCacheEnabled { get; set; }
         public double volume { get; set; }
+        public string lastGameID { get; set; }
         public string lastStationID { get; set; }
+        public Dictionary<string, string> lastStationByGame { get; set; }
         public List<string> favoriteStationIDs { get; set; }
         public List<string> packFolders { get; set; }
         public List<string> importedFiles { get; set; }
@@ -62,7 +64,9 @@ namespace ViceRadioWin
             remoteManifestOrBaseURL = "";
             autoCacheEnabled = false;
             volume = 0.85;
+            lastGameID = "vi";
             lastStationID = "flash-fm";
+            lastStationByGame = new Dictionary<string, string> { { "vi", "flash-fm" } };
             favoriteStationIDs = new List<string>();
             packFolders = new List<string>();
             importedFiles = new List<string>();
@@ -180,7 +184,9 @@ namespace ViceRadioWin
             if (cfg.displayMode != "gta6" && cfg.displayMode != "gta5") cfg.displayMode = "gta6";
             if (cfg.djCadence != "authentic" && cfg.djCadence != "frequent" && cfg.djCadence != "musicOnly") cfg.djCadence = "authentic";
             if (cfg.remoteManifestOrBaseURL == null) cfg.remoteManifestOrBaseURL = "";
+            if (string.IsNullOrEmpty(cfg.lastGameID)) cfg.lastGameID = "vi";
             if (string.IsNullOrEmpty(cfg.lastStationID)) cfg.lastStationID = "flash-fm";
+            if (cfg.lastStationByGame == null) cfg.lastStationByGame = new Dictionary<string, string> { { "vi", cfg.lastStationID } };
             if (cfg.volume < 0.0 || cfg.volume > 1.0) cfg.volume = 0.85;
             if (cfg.topEdgeTriggerWidthPct < 20 || cfg.topEdgeTriggerWidthPct > 100) cfg.topEdgeTriggerWidthPct = 55;
             if (cfg.topEdgeHoverDelayMs < 0 || cfg.topEdgeHoverDelayMs > 1500) cfg.topEdgeHoverDelayMs = 110;

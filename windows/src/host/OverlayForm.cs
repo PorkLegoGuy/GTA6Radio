@@ -697,6 +697,17 @@ namespace ViceRadioWin
                     int mins = msg.ContainsKey("minutes") ? Convert.ToInt32(msg["minutes"]) : 0;
                     SendToHud(new Dictionary<string, object> { { "type", "set-sleep-timer" }, { "minutes", mins } });
                 }
+                else if (type == "sleep-timer-state")
+                {
+                    if (settingsForm != null && !settingsForm.IsDisposed && settingsForm.Visible)
+                    {
+                        settingsForm.PostJson(raw);
+                    }
+                }
+                else if (type == "request-hud-state")
+                {
+                    SendToHud(new Dictionary<string, object> { { "type", "request-hud-state" } });
+                }
                 else if (type == "sync-remote")
                 {
                     SendToHud(new Dictionary<string, object> { { "type", "sync-remote" } });

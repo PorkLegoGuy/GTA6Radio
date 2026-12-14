@@ -45,7 +45,8 @@ html, body {
 }
 
 .hud-fullscreen.is-disclaimer .gta6-hud,
-.hud-fullscreen.is-disclaimer .gta5-hud {
+.hud-fullscreen.is-disclaimer .gta5-hud,
+.hud-fullscreen.is-disclaimer .game-dock-wrap {
   opacity: 0;
   pointer-events: none;
 }
@@ -305,7 +306,14 @@ html, body {
   transition: opacity 200ms ease;
 }
 
-/* Right ⓧ 关闭 button matching reference video */
+/* Right ⓧ 关闭 + Sleep Timer controls */
+.g6-right-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 118px;
+}
+
 .g6-close-radio-btn {
   border: none;
   background: transparent;
@@ -313,7 +321,6 @@ html, body {
   align-items: center;
   gap: 7px;
   padding: 6px 4px;
-  min-width: 102px;
   cursor: pointer;
   color: #ffffff;
   font-family: inherit;
@@ -324,6 +331,139 @@ html, body {
 }
 .g6-close-radio-btn:hover { transform: scale(1.06); }
 .g6-close-radio-btn:active { transform: scale(0.95); }
+
+.g6-sleep-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.g6-sleep-btn {
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: rgba(14, 16, 22, 0.48);
+  color: rgba(255, 255, 255, 0.90);
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+  transition: transform 140ms var(--spring), background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+.g6-sleep-btn:hover {
+  background: rgba(255, 255, 255, 0.16);
+  transform: scale(1.05);
+}
+.g6-sleep-btn.active {
+  color: #5ce1ff;
+  border-color: rgba(92, 225, 255, 0.55);
+  background: rgba(14, 24, 34, 0.68);
+}
+.g6-sleep-icon {
+  font-size: 13px;
+  line-height: 1;
+}
+.g6-sleep-cd {
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 11.5px;
+  letter-spacing: 0.2px;
+}
+
+.g6-sleep-popover {
+  position: absolute;
+  top: 36px;
+  right: 0;
+  width: 176px;
+  padding: 8px;
+  border-radius: 14px;
+  background: rgba(16, 20, 28, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.68);
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.g6-sleep-presets {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 5px;
+}
+
+.g6-sleep-opt {
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.06);
+  color: #ffffff;
+  border-radius: 8px;
+  padding: 5px 6px;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 130ms ease;
+}
+.g6-sleep-opt:hover {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.g6-sleep-custom {
+  display: flex;
+  gap: 5px;
+  padding-top: 4px;
+  border-top: 1px solid rgba(255, 255, 255, 0.10);
+}
+.g6-sleep-custom input {
+  width: 0;
+  flex: 1;
+  height: 28px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(0, 0, 0, 0.36);
+  color: #ffffff;
+  padding: 0 8px;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 12px;
+  outline: none;
+}
+.g6-sleep-custom input:focus {
+  border-color: rgba(255, 255, 255, 0.55);
+}
+.g6-sleep-custom button {
+  height: 28px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #11141a;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.g6-sleep-custom button:hover {
+  background: #e8edf5;
+}
+
+.g6-sleep-cancel {
+  border: 1px solid rgba(255, 92, 114, 0.38);
+  background: rgba(255, 79, 106, 0.16);
+  color: #ff8ba0;
+  border-radius: 8px;
+  padding: 5px 8px;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.g6-sleep-cancel:hover {
+  background: rgba(255, 79, 106, 0.28);
+}
 
 .g6-x-circle {
   width: 21px;
@@ -489,6 +629,7 @@ html, body {
   display: flex;
   align-items: center;
   justify-content: center;
+  padding-bottom: 118px;
   pointer-events: none;
   transition: transform 200ms var(--smooth), opacity 180ms var(--smooth);
   transform: scale(1);
@@ -500,10 +641,11 @@ html, body {
 
 .g5-wheel {
   position: relative;
-  width: min(82vh, 82vw, 760px);
-  height: min(82vh, 82vw, 760px);
+  width: min(66vh, 72vw, 640px);
+  height: min(66vh, 72vw, 640px);
   border-radius: 50%;
   pointer-events: auto;
+  --wheel-item-pct: 8.2%;
 }
 
 .g5-emblems {
@@ -512,11 +654,11 @@ html, body {
   pointer-events: none;
 }
 
-/* Authentic GTA V floating circular translucent station emblem (sized cleanly for 30 slots) */
+/* Authentic GTA V floating circular translucent station emblem (adapts cleanly for 7..30 slots) */
 .g5-item {
   position: absolute;
-  width: 7.8%;
-  height: 7.8%;
+  width: var(--wheel-item-pct);
+  height: var(--wheel-item-pct);
   transform: translate(-50%, -50%) scale(1);
   border-radius: 50%;
   border: none;
@@ -636,10 +778,134 @@ html, body {
   line-height: 1.28;
 }
 
+/* ==================== 12-ERA FRAMELESS DOCK SWITCHER ==================== */
+.game-dock-wrap {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 24;
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  padding: 0 16px 52px;
+  pointer-events: none;
+  transition: transform 220ms var(--smooth), opacity 200ms var(--smooth);
+  transform: translateY(0);
+}
+
+.hud-fullscreen.is-hidden .game-dock-wrap {
+  transform: translateY(18px);
+}
+
+.game-dock-fade {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 170px;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0.28) 100%);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.game-dock-bar {
+  position: relative;
+  z-index: 2;
+  width: min(1140px, 94vw);
+  height: 86px;
+  padding: 18px 8px 0;
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  pointer-events: auto;
+}
+
+.dock-era-btn {
+  flex: 1 1 0;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  padding: 6px 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  cursor: pointer;
+  color: #ffffff;
+  font-family: inherit;
+  transform-origin: center bottom;
+  opacity: 0.62;
+  transform: translateY(0) scale(1);
+  transition: transform 180ms var(--smooth), opacity 160ms ease;
+  position: relative;
+  z-index: 1;
+}
+
+.dock-era-btn.selected {
+  opacity: 1;
+  transform: translateY(-5px) scale(1.32);
+  z-index: 25;
+}
+
+.dock-era-logo-box {
+  width: 100%;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.dock-era-logo {
+  max-width: 48px;
+  max-height: 26px;
+  object-fit: contain;
+  display: block;
+  filter: drop-shadow(0 1px 4px rgba(0, 0, 0, 0.65));
+  transition: filter 160ms ease;
+}
+
+.dock-era-btn.selected .dock-era-logo,
+.dock-era-btn.hovered .dock-era-logo {
+  filter: drop-shadow(0 1px 10px var(--era-glow, rgba(255, 79, 122, 0.65)));
+}
+
+.dock-era-label {
+  font-size: 9.5px;
+  font-weight: 500;
+  line-height: 1.15;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+  color: rgba(255, 255, 255, 0.74);
+  text-shadow: 0 1px 5px rgba(0, 0, 0, 0.88);
+}
+
+.dock-era-btn.selected .dock-era-label,
+.dock-era-btn.hovered .dock-era-label {
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.dock-era-pill {
+  width: 18px;
+  height: 3px;
+  border-radius: 999px;
+  background: transparent;
+  transition: background-color 180ms ease, box-shadow 180ms ease;
+}
+
+.dock-era-btn.selected .dock-era-pill {
+  background: var(--era-accent, #ff4f7a);
+  box-shadow: 0 0 8px var(--era-accent, #ff4f7a);
+}
+
 /* Transient Volume Toast */
 .vol-toast {
   position: fixed;
-  bottom: 42px;
+  bottom: 146px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 50;

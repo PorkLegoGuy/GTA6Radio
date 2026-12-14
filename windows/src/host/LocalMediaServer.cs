@@ -51,6 +51,8 @@ namespace ViceRadioWin
         public void Start()
         {
             ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12 | (SecurityProtocolType)12288;
+            ServicePointManager.DefaultConnectionLimit = 32;
+            ServicePointManager.Expect100Continue = false;
             Port = PickFreePort();
             listener = new HttpListener();
             try
@@ -134,6 +136,7 @@ namespace ViceRadioWin
                 if (path == "/api/library") { WriteJson(ctx, GetLibrarySnapshot()); return; }
                 if (path == "/api/rescan") { WriteJson(ctx, RescanLibrary()); return; }
                 if (path == "/api/media") { HandleLocalMedia(ctx); return; }
+                if (path == "/api/proxy-audio") { HandleProxyAudio(ctx); return; }
                 if (path == "/api/proxy-manifest") { HandleProxyManifest(ctx); return; }
                 if (path == "/api/cache/station") { HandleCacheStation(ctx); return; }
                 if (path == "/api/cache/clip") { HandleCacheSingleClip(ctx); return; }
@@ -183,6 +186,111 @@ namespace ViceRadioWin
                 return;
             }
             ServeFileWithRange(ctx, fullPath, MimeTypeFor(fullPath), false);
+        }
+
+        private void HandleProxyAudio(HttpListenerContext ctx)
+        {
+            string rawUrl = ctx.Request.QueryString["url"];
+            if (string.IsNullOrWhiteSpace(rawUrl) ||
+                (!rawUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase) &&
+                 !rawUrl.StartsWith("http://", StringComparison.OrdinalIgnoreCase)))
+            {
+                ctx.Response.StatusCode = 400;
+                ctx.Response.Close();
+                return;
+            }
+
+            HttpWebRequest req = null;
+            HttpWebResponse resp = null;
+            try
+            {
+                req = (HttpWebRequest)WebRequest.Create(rawUrl);
+                req.Method = ctx.Request.HttpMethod == "HEAD" ? "HEAD" : "GET";
+                req.AllowAutoRedirect = true;
+                req.Timeout = 20000;
+                req.ReadWriteTimeout = 30000;
+                req.UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) ViceRadio/1.0";
+                req.Accept = "*/*";
+                req.KeepAlive = true;
+
+                string rangeHeader = ctx.Request.Headers["Range"];
+                if (!string.IsNullOrEmpty(rangeHeader) && rangeHeader.StartsWith("bytes=", StringComparison.OrdinalIgnoreCase))
+                {
+                    string spec = rangeHeader.Substring(6).Trim();
+                    int dash = spec.IndexOf('-');
+                    if (dash >= 0)
+                    {
+                        string sPart = spec.Substring(0, dash).Trim();
+                        string ePart = spec.Substring(dash + 1).Trim();
+                        long fromVal, toVal;
+                        if (long.TryParse(sPart, out fromVal))
+                        {
+                            if (!string.IsNullOrEmpty(ePart) && long.TryParse(ePart, out toVal))
+                                req.AddRange("bytes", fromVal, toVal);
+                            else
+                                req.AddRange("bytes", fromVal);
+                        }
+                    }
+                }
+
+                try
+                {
+                    resp = (HttpWebResponse)req.GetResponse();
+                }
+                catch (WebException wex)
+                {
+                    resp = wex.Response as HttpWebResponse;
+                    if (resp == null)
+                    {
+                        ctx.Response.StatusCode = 502;
+                        ctx.Response.Close();
+                        return;
+                    }
+                }
+
+                ctx.Response.StatusCode = (int)resp.StatusCode;
+                string ct = resp.ContentType;
+                ctx.Response.ContentType = string.IsNullOrEmpty(ct) ? "audio/mp4" : ct;
+                ctx.Response.Headers["Accept-Ranges"] = "bytes";
+                string cr = resp.Headers["Content-Range"];
+                if (!string.IsNullOrEmpty(cr)) ctx.Response.Headers["Content-Range"] = cr;
+                if (resp.ContentLength >= 0) ctx.Response.ContentLength64 = resp.ContentLength;
+
+                if (req.Method != "HEAD")
+                {
+                    using (var upstream = resp.GetResponseStream())
+                    {
+                        if (upstream != null)
+                        {
+                            byte[] buffer = new byte[32768];
+                            int n;
+                            while ((n = upstream.Read(buffer, 0, buffer.Length)) > 0)
+                            {
+                                try
+                                {
+                                    ctx.Response.OutputStream.Write(buffer, 0, n);
+                                }
+                                catch
+                                {
+                                    // WebView2 aborted range request (normal when seeking or switching stations)
+                                    try { req.Abort(); } catch { }
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+                try { ctx.Response.Close(); } catch { }
+            }
+            catch
+            {
+                try { if (req != null) req.Abort(); } catch { }
+                try { ctx.Response.StatusCode = 502; ctx.Response.Close(); } catch { }
+            }
+            finally
+            {
+                try { if (resp != null) resp.Close(); } catch { }
+            }
         }
 
         private void HandleProxyManifest(HttpListenerContext ctx)
@@ -577,6 +685,7 @@ namespace ViceRadioWin
             if (ext == ".js") return "application/javascript; charset=utf-8";
             if (ext == ".json") return "application/json; charset=utf-8";
             if (ext == ".png") return "image/png";
+            if (ext == ".webp") return "image/webp";
             if (ext == ".jpg" || ext == ".jpeg") return "image/jpeg";
             if (ext == ".svg") return "image/svg+xml";
             if (ext == ".ico") return "image/x-icon";

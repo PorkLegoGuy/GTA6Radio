@@ -36,7 +36,7 @@ export const BUILT_IN_EPISODES = [
     artworkName: "drunk-kings",
     synthGenre: "talkAmbient",
     localUrl: null,
-    remoteUrl: "https://radio.mingg.qzz.io/podcasts/drunk-kings.m4a",
+    remoteUrl: "https://audio.gtamusic.fun/stations/7sqUadYuiyM.m4a",
     fallbackRemoteUrl: "https://audio.gtamusic.fun/stations/7sqUadYuiyM.m4a"
   },
   {
@@ -50,7 +50,7 @@ export const BUILT_IN_EPISODES = [
     artworkName: "final-act",
     synthGenre: "talkAmbient",
     localUrl: null,
-    remoteUrl: "https://radio.mingg.qzz.io/podcasts/final-act.m4a",
+    remoteUrl: "https://audio.gtamusic.fun/stations/gzDouepDNR4.m4a",
     fallbackRemoteUrl: "https://audio.gtamusic.fun/stations/gzDouepDNR4.m4a"
   },
   {
@@ -64,7 +64,7 @@ export const BUILT_IN_EPISODES = [
     artworkName: "fuck-marry-murder",
     synthGenre: "talkAmbient",
     localUrl: null,
-    remoteUrl: "https://radio.mingg.qzz.io/podcasts/fuck-marry-murder.m4a",
+    remoteUrl: "https://audio.gtamusic.fun/stations/yGq7Edtl-ps.m4a",
     fallbackRemoteUrl: "https://audio.gtamusic.fun/stations/yGq7Edtl-ps.m4a"
   },
   {
@@ -78,7 +78,7 @@ export const BUILT_IN_EPISODES = [
     artworkName: "the-safe-trap",
     synthGenre: "talkAmbient",
     localUrl: null,
-    remoteUrl: "https://radio.mingg.qzz.io/podcasts/the-safe-trap.m4a",
+    remoteUrl: "https://audio.gtamusic.fun/stations/r49m8lWlv2U.m4a",
     fallbackRemoteUrl: "https://audio.gtamusic.fun/stations/r49m8lWlv2U.m4a"
   },
   {
@@ -92,7 +92,7 @@ export const BUILT_IN_EPISODES = [
     artworkName: "vice-city-true-stories",
     synthGenre: "talkAmbient",
     localUrl: null,
-    remoteUrl: "https://radio.mingg.qzz.io/podcasts/vice-city-true-stories.m4a",
+    remoteUrl: "https://audio.gtamusic.fun/stations/B1pkLW8on_o.m4a",
     fallbackRemoteUrl: "https://audio.gtamusic.fun/stations/B1pkLW8on_o.m4a"
   },
   {
@@ -106,7 +106,7 @@ export const BUILT_IN_EPISODES = [
     artworkName: "the-sniper-of-la-perle",
     synthGenre: "latin",
     localUrl: null,
-    remoteUrl: "https://radio.mingg.qzz.io/podcasts/the-sniper-of-la-perle.m4a",
+    remoteUrl: "https://audio.gtamusic.fun/stations/zYTQuZuzSqY.m4a",
     fallbackRemoteUrl: "https://audio.gtamusic.fun/stations/zYTQuZuzSqY.m4a"
   },
   {
@@ -120,7 +120,7 @@ export const BUILT_IN_EPISODES = [
     artworkName: "thrillbilly-mud-club-radio",
     synthGenre: "rockMetal",
     localUrl: null,
-    remoteUrl: "https://radio.mingg.qzz.io/podcasts/thrillbilly-mud-club-radio.m4a",
+    remoteUrl: "https://audio.gtamusic.fun/stations/3aHdUYVFH9g.m4a",
     fallbackRemoteUrl: "https://audio.gtamusic.fun/stations/3aHdUYVFH9g.m4a"
   }
 ];
@@ -166,6 +166,26 @@ export function formatKeycapLabel(key) {
   return map[k] || k.toUpperCase();
 }
 
+export const GAME_COMPACT_TITLES = {
+  gta1: "GTA I",
+  london: "London",
+  gta2: "GTA 2",
+  gta3: "GTA III",
+  vc: "VC",
+  sa: "SA",
+  lcs: "LCS",
+  vcs: "VCS",
+  iv: "GTA IV",
+  ctw: "CTW",
+  v: "GTA V",
+  vi: "GTA VI"
+};
+
+export function compactGameTitle(game) {
+  if (!game) return "";
+  return GAME_COMPACT_TITLES[game.id] || game.shortTitle || game.title;
+}
+
 export async function loadStationCatalog() {
   const resp = await fetch("/assets/gtavi_data.json");
   const raw = await resp.json();
@@ -179,6 +199,8 @@ export async function loadStationCatalog() {
     };
     return {
       id: item.id,
+      slug: item.id,
+      gameID: "vi",
       name: item.name,
       zhName: STATION_ZH_NAMES[item.id] || item.name,
       frequency: st.frequency,
@@ -200,8 +222,87 @@ export async function loadStationCatalog() {
   });
 }
 
+export async function loadMultiGameCatalog() {
+  const [viStations, multiRaw] = await Promise.all([
+    loadStationCatalog(),
+    fetch("/assets/gta_games_catalog.json").then((r) => (r.ok ? r.json() : null)).catch(() => null)
+  ]);
+
+  const games = [];
+  if (multiRaw && Array.isArray(multiRaw.games)) {
+    for (const bg of multiRaw.games) {
+      let stations;
+      if (bg.id === "vi") {
+        stations = viStations;
+      } else {
+        stations = (bg.stations || []).map((item) => {
+          const isTalk = Boolean(item.isTalk);
+          const logoUrl = item.logoAsset
+            ? `/assets/${item.logoAsset}`
+            : `/assets/StationLogos/${item.logoFilename || `${item.slug || item.id}.png`}`;
+          return {
+            id: item.id,
+            slug: item.slug || item.id,
+            gameID: bg.id,
+            name: item.name,
+            zhName: item.name,
+            frequency: item.frequency || "99.9 FM",
+            genre: item.genre || (isTalk ? "Talk Radio" : "GTA Radio"),
+            hosts: item.hosts || "",
+            duration: Number(item.duration) || 3600,
+            accentHex: item.accentHex || bg.accentHex || "#FF4F7A",
+            secondaryHex: item.secondaryHex || bg.secondaryHex || "#8B3DFF",
+            isTalk,
+            isUnlockable: Boolean(item.isUnlockable),
+            logoFilename: item.logoFilename || null,
+            logoUrl,
+            timedTracks: Array.isArray(item.tracks) ? item.tracks : [],
+            songList: Array.isArray(item.songs) ? item.songs : [],
+            synthGenre: item.synthGenre || (isTalk ? "talkAmbient" : "synthPop"),
+            defaultStreamURL: item.streamURL || null,
+            fallbackStreamURL: item.fallbackStreamURL || null
+          };
+        });
+      }
+      games.push({
+        id: bg.id,
+        title: bg.title,
+        shortTitle: bg.shortTitle || bg.title,
+        chineseTitle: bg.chineseTitle || bg.shortTitle || bg.title,
+        year: bg.year || 2026,
+        accentHex: bg.accentHex || "#FF4F7A",
+        secondaryHex: bg.secondaryHex || "#8B3DFF",
+        logoUrl: `/assets/${bg.logoAsset || `GameAssets/GameLogos/${bg.id}.webp`}`,
+        hasOnDemand: bg.hasOnDemand != null ? Boolean(bg.hasOnDemand) : bg.id === "vi",
+        stations
+      });
+    }
+  }
+
+  if (!games.length) {
+    games.push({
+      id: "vi",
+      title: "Grand Theft Auto VI",
+      shortTitle: "GTA VI",
+      chineseTitle: "侠盗猎车手 VI",
+      year: 2026,
+      accentHex: "#FF4F7A",
+      secondaryHex: "#8B3DFF",
+      logoUrl: "/assets/GameAssets/GameLogos/vi.webp",
+      hasOnDemand: true,
+      stations: viStations
+    });
+  }
+
+  const defaultGame = games.find((g) => g.id === "vi") || games[games.length - 1];
+  const allStations = games.flatMap((g) => g.stations);
+  return { games, defaultGame, viStations, allStations };
+}
+
 export function resolveStationSlug(rawName) {
-  const slug = String(rawName || "").toLowerCase().trim().replace(/[_ ]+/g, "-").replace(/-+/g, "-");
+  const raw = String(rawName || "").trim();
+  if (raw.includes(":")) return raw.toLowerCase();
+  const slug = raw.toLowerCase().replace(/[_ ]+/g, "-").replace(/-+/g, "-");
   if (STATION_STYLING[slug]) return slug;
   const rules = [
     ["flash", "flash-fm"], ["cocoteo", "cocoteo-fm"], ["dirty-south", "dirty-south-classics"],
