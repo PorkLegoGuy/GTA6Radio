@@ -1,4 +1,4 @@
-import { loadStationCatalog, formatBytes, formatKeycapLabel } from "./catalog.js";
+import { loadMultiGameCatalog, compactGameTitle, formatBytes, formatKeycapLabel, formatTime } from "./catalog.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -13,7 +13,9 @@ class SettingsWindow {
     this.tab = "general";
     this.config = null;
     this.library = null;
-    this.stations = [];
+    this.games = [];
+    this.selectedSourceGameId = "vi";
+    this.sleepRemainingSeconds = null;
     this.feedback = "";
     this.recordingField = null;
     this.recordingSingleKey = false;
@@ -28,17 +30,21 @@ class SettingsWindow {
     await this.reloadAll();
     this._bindEvents();
     this.render();
+    postHost({ type: "request-hud-state" });
   }
 
   async reloadAll() {
-    const [stations, config, library] = await Promise.all([
-      loadStationCatalog(),
+    const [catalog, config, library] = await Promise.all([
+      loadMultiGameCatalog(),
       fetch("/api/config").then((r) => r.json()),
       fetch("/api/library").then((r) => r.json())
     ]);
-    this.stations = stations;
+    this.games = catalog.games || [];
     this.config = config;
     this.library = library;
+    if (config && config.lastGameID && this.games.some((g) => g.id === config.lastGameID)) {
+      this.selectedSourceGameId = config.lastGameID;
+    }
   }
 
   async savePatch(patch) {
@@ -61,11 +67,23 @@ class SettingsWindow {
         } else if (msg.type === "runtime-info") {
           this.runtimeArch = msg.arch || "";
           if (this.tab === "about") this.render();
+        } else if (msg.type === "sleep-timer-state") {
+          this.sleepRemainingSeconds = msg.remainingSeconds != null ? Number(msg.remainingSeconds) : null;
+          this._syncSleepCountdownBadge();
+        } else if (msg.type === "now-playing") {
+          if ("sleepTimerRemainingSeconds" in msg) {
+            this.sleepRemainingSeconds = msg.sleepTimerRemainingSeconds != null ? Number(msg.sleepTimerRemainingSeconds) : null;
+            this._syncSleepCountdownBadge();
+          }
         } else if (msg.type === "refresh-settings") {
           await this.reloadAll();
           this.render();
+          postHost({ type: "request-hud-state" });
         } else if (msg.type === "config-sync" && msg.config) {
           this.config = msg.config;
+          if (msg.config.lastGameID && this.games.some((g) => g.id === msg.config.lastGameID)) {
+            this.selectedSourceGameId = msg.config.lastGameID;
+          }
           this.render();
         } else if (msg.type === "pack-rescanned") {
           if (msg.config) this.config = msg.config;
@@ -151,8 +169,24 @@ class SettingsWindow {
     else this._renderAbout(pane);
   }
 
+  _syncSleepCountdownBadge() {
+    const badge = $("lblSleepActive");
+    const btnCancel = $("btnCancelSleep");
+    if (!badge) return;
+    if (this.sleepRemainingSeconds != null && this.sleepRemainingSeconds > 0) {
+      badge.textContent = formatTime(this.sleepRemainingSeconds);
+      badge.style.display = "inline-block";
+      if (btnCancel) btnCancel.style.display = "inline-block";
+    } else {
+      badge.textContent = "";
+      badge.style.display = "none";
+      if (btnCancel) btnCancel.style.display = "none";
+    }
+  }
+
   _renderGeneral(pane) {
     const c = this.config;
+    const sleepActive = this.sleepRemainingSeconds != null && this.sleepRemainingSeconds > 0;
     pane.innerHTML = `
       <h2>${this.t("常规与外观", "General & Appearance")}</h2>
       <div class="group">
@@ -164,35 +198,25 @@ class SettingsWindow {
           </select>
         </div>
         <div class="row">
-          <div>
-            <div class="row-label">${this.t("界面风格", "HUD Style")}</div>
-            <div class="row-sub">${this.t("GTA VI 顶部横排支持鼠标靠近顶部或快捷键呼出；GTA V 全屏轮盘仅通过快捷键呼出", "GTA VI top bar supports top-edge hover & hotkey; GTA V wheel uses hotkey only")}</div>
-          </div>
+          <div class="row-label">${this.t("界面风格", "HUD Style")}</div>
           <select id="selMode" class="select">
             <option value="gta6" ${c.displayMode === "gta6" ? "selected" : ""}>${this.t("GTA VI 顶部横排", "GTA VI Top Bar")}</option>
             <option value="gta5" ${c.displayMode === "gta5" ? "selected" : ""}>${this.t("GTA V 全屏轮盘", "GTA V Fullscreen Wheel")}</option>
           </select>
         </div>
         <div class="row">
-          <div>
-            <div class="row-label">${this.t("快捷键呼出方式", "Hotkey Trigger Mode")}</div>
-            <div class="row-sub">${this.t("长按呼出并在松开按键时隐藏（轮盘模式下松手自动切台）", "Hold hotkey to show and release to hide (wheel tunes on release)")}</div>
-          </div>
+          <div class="row-label">${this.t("快捷键呼出", "Hotkey Behavior")}</div>
           <select id="selHoldMode" class="select">
-            <option value="hold" ${c.holdToShowHotkey !== false ? "selected" : ""}>${this.t("长按呼出，松开隐藏", "Hold to Show / Release to Hide")}</option>
-            <option value="toggle" ${c.holdToShowHotkey === false ? "selected" : ""}>${this.t("短按切换显示/隐藏", "Tap to Toggle")}</option>
+            <option value="hold" ${c.holdToShowHotkey !== false ? "selected" : ""}>${this.t("按住显示，松开隐藏", "Hold to Show")}</option>
+            <option value="toggle" ${c.holdToShowHotkey === false ? "selected" : ""}>${this.t("按一下切换显示", "Toggle")}</option>
           </select>
         </div>
         <div class="row">
-          <div>
-            <div class="row-label">${this.t("鼠标靠近屏幕顶部呼出（仅横排风格）", "Top-Edge Hover Trigger (Top Bar only)")}</div>
-          </div>
+          <div class="row-label">${this.t("顶部边缘触发（横排）", "Top-Edge Trigger (Top Bar)")}</div>
           <label class="switch"><input type="checkbox" id="chkTopEdge" ${c.topEdgeTriggerEnabled ? "checked" : ""} /><span></span></label>
         </div>
         <div class="row">
-          <div>
-            <div class="row-label">${this.t("离开旋钮/电台条后自动隐藏", "Auto-Hide After Pointer Leaves Controls")}</div>
-          </div>
+          <div class="row-label">${this.t("鼠标离开自动隐藏", "Auto-Hide HUD")}</div>
           <label class="switch"><input type="checkbox" id="chkAutoHide" ${c.autoHideEnabled ? "checked" : ""} /><span></span></label>
         </div>
         <div class="row">
@@ -200,7 +224,7 @@ class SettingsWindow {
           <input type="range" id="rngDelay" class="range" min="2000" max="15000" step="500" value="${c.autoHideDelayMs}" />
         </div>
         <div class="row">
-          <div class="row-label">${this.t("呼出背景虚化暗度", "Backdrop Dimming")} (<span id="lblDim">${Math.round((c.backdropDim ?? 0.36) * 100)}%</span>)</div>
+          <div class="row-label">${this.t("背景暗度", "Backdrop Dim")} (<span id="lblDim">${Math.round((c.backdropDim ?? 0.36) * 100)}%</span>)</div>
           <input type="range" id="rngDim" class="range" min="15" max="70" step="1" value="${Math.round((c.backdropDim ?? 0.36) * 100)}" />
         </div>
       </div>
@@ -208,26 +232,34 @@ class SettingsWindow {
       <div class="group-title">${this.t("播放与系统", "Playback & System")}</div>
       <div class="group">
         <div class="row">
-          <div class="row-label">${this.t("主音量", "Volume")} (<span id="lblVol">${Math.round((c.volume ?? 0.85) * 100)}%</span>)</div>
+          <div class="row-label">${this.t("音量", "Volume")} (<span id="lblVol">${Math.round((c.volume ?? 0.85) * 100)}%</span>)</div>
           <input type="range" id="rngVol" class="range" min="0" max="100" step="1" value="${Math.round((c.volume ?? 0.85) * 100)}" />
         </div>
         <div class="row">
-          <div class="row-label">${this.t("定时关闭", "Sleep Timer")}</div>
-          <select id="selSleep" class="select">
-            <option value="0">${this.t("关闭", "Off")}</option>
-            <option value="15">${this.t("15 分钟", "15 min")}</option>
-            <option value="30">${this.t("30 分钟", "30 min")}</option>
-            <option value="45">${this.t("45 分钟", "45 min")}</option>
-            <option value="60">${this.t("60 分钟", "60 min")}</option>
-            <option value="90">${this.t("90 分钟", "90 min")}</option>
-          </select>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <span class="row-label">${this.t("定时关闭", "Sleep Timer")}</span>
+            <span id="lblSleepActive" class="tag" style="display:${sleepActive ? "inline-block" : "none"};font-family:Consolas,monospace;">${sleepActive ? formatTime(this.sleepRemainingSeconds) : ""}</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <input id="inpCustomSleep" type="number" min="1" max="480" class="input" style="width:74px;padding:4px 8px;" placeholder="${this.t("分钟", "Min")}" />
+            <button id="btnSetCustomSleep" class="btn">${this.t("设定", "Set")}</button>
+            <select id="selSleep" class="select">
+              <option value="">${this.t("预设", "Preset")}</option>
+              <option value="15">${this.t("15 分钟", "15 min")}</option>
+              <option value="30">${this.t("30 分钟", "30 min")}</option>
+              <option value="45">${this.t("45 分钟", "45 min")}</option>
+              <option value="60">${this.t("60 分钟", "60 min")}</option>
+              <option value="90">${this.t("90 分钟", "90 min")}</option>
+            </select>
+            <button id="btnCancelSleep" class="btn danger" style="display:${sleepActive ? "inline-block" : "none"};">${this.t("取消", "Off")}</button>
+          </div>
         </div>
         <div class="row">
           <div class="row-label">${this.t("开机自启动", "Launch at Startup")}</div>
           <label class="switch"><input type="checkbox" id="chkStartup" ${c.launchAtStartup ? "checked" : ""} /><span></span></label>
         </div>
         <div class="row">
-          <div class="row-label">${this.t("启动时自动播放上次电台", "Auto-Play Last Station on Launch")}</div>
+          <div class="row-label">${this.t("启动时自动播放", "Auto-Play on Launch")}</div>
           <label class="switch"><input type="checkbox" id="chkAutoPlay" ${c.autoPlayOnLaunch ? "checked" : ""} /><span></span></label>
         </div>
       </div>
@@ -248,7 +280,23 @@ class SettingsWindow {
       postHost({ type: "set-volume", volume: v });
     };
     $("rngVol").onchange = (e) => this.savePatch({ volume: Number(e.target.value) / 100 });
-    $("selSleep").onchange = (e) => postHost({ type: "set-sleep-timer", minutes: Number(e.target.value) });
+    $("selSleep").onchange = (e) => {
+      const val = Number(e.target.value);
+      if (val > 0) {
+        postHost({ type: "set-sleep-timer", minutes: val });
+        e.target.value = "";
+      }
+    };
+    const applyCustom = () => {
+      const mins = parseInt($("inpCustomSleep").value, 10);
+      if (Number.isFinite(mins) && mins >= 1 && mins <= 480) {
+        postHost({ type: "set-sleep-timer", minutes: mins });
+        $("inpCustomSleep").value = "";
+      }
+    };
+    $("btnSetCustomSleep").onclick = applyCustom;
+    $("inpCustomSleep").onkeydown = (e) => { if (e.key === "Enter") applyCustom(); };
+    $("btnCancelSleep").onclick = () => postHost({ type: "set-sleep-timer", minutes: 0 });
     $("chkStartup").onchange = (e) => this.savePatch({ launchAtStartup: e.target.checked });
     $("chkAutoPlay").onchange = (e) => this.savePatch({ autoPlayOnLaunch: e.target.checked });
   }
@@ -363,8 +411,12 @@ class SettingsWindow {
   _renderSources(pane) {
     const c = this.config;
     const scan = this.library || { localStations: {}, cachedStations: {}, totalCacheBytes: 0 };
+    const activeGame = this.games.find((g) => g.id === this.selectedSourceGameId) || this.games[this.games.length - 1] || { id: "vi", shortTitle: "GTA VI", stations: [] };
+    const gameStations = activeGame.stations || [];
 
-    const stRows = this.stations.map((st) => {
+    const gameOptions = this.games.map((g) => `<option value="${g.id}" ${g.id === activeGame.id ? "selected" : ""}>${compactGameTitle(g)} (${g.stations.length})</option>`).join("");
+
+    const stRows = gameStations.map((st) => {
       const hasLocal = Boolean(scan.localStations && scan.localStations[st.id]);
       const hasCache = Boolean(scan.cachedStations && scan.cachedStations[st.id]);
       const statusText = hasLocal
@@ -379,7 +431,7 @@ class SettingsWindow {
       }
       return `
         <div class="st-item">
-          <img src="${st.logoUrl}" alt="" />
+          <img src="${st.logoUrl}" alt="" decoding="async" />
           <div class="st-info">
             <div class="st-name">${this.zh ? (st.zhName || st.name) : st.name}</div>
             <div class="st-sub">${st.frequency} · ${statusText}</div>
@@ -393,35 +445,41 @@ class SettingsWindow {
       <h2>${this.t("音源与缓存", "Sources & Cache")}</h2>
       <div class="group">
         <div class="row">
-          <div class="row-label">${this.t("DJ 串词与广告频率", "DJ & Ad Cadence")}</div>
+          <div class="row-label">${this.t("DJ 与广告频率", "DJ & Ad Cadence")}</div>
           <select id="selCadence" class="select">
-            <option value="authentic" ${c.djCadence === "authentic" ? "selected" : ""}>${this.t("标准（歌曲 + DJ + 广告）", "Authentic")}</option>
-            <option value="frequent" ${c.djCadence === "frequent" ? "selected" : ""}>${this.t("高频 DJ 与广告", "Frequent")}</option>
-            <option value="musicOnly" ${c.djCadence === "musicOnly" ? "selected" : ""}>${this.t("仅音乐", "Music Only")}</option>
+            <option value="authentic" ${c.djCadence === "authentic" ? "selected" : ""}>${this.t("标准", "Authentic")}</option>
+            <option value="frequent" ${c.djCadence === "frequent" ? "selected" : ""}>${this.t("高频", "Frequent")}</option>
+            <option value="musicOnly" ${c.djCadence === "musicOnly" ? "selected" : ""}>${this.t("纯音乐", "Music Only")}</option>
           </select>
         </div>
         <div class="row">
-          <div class="row-label">${this.t("自动音量均衡 (AGC)", "Auto Volume Leveling")}</div>
+          <div class="row-label">${this.t("自动音量均衡", "Auto Volume Leveling")}</div>
           <label class="switch"><input type="checkbox" id="chkAgc" ${c.autoVolumeLevelingEnabled ? "checked" : ""} /><span></span></label>
         </div>
         <div class="row">
-          <div class="row-label">${this.t("FM 调频电流声与按键音", "FM Static & Click SFX")}</div>
+          <div class="row-label">${this.t("调频电流声", "FM Static SFX")}</div>
           <label class="switch"><input type="checkbox" id="chkStatic" ${c.staticSFXEnabled ? "checked" : ""} /><span></span></label>
         </div>
         <div class="row">
-          <div class="row-label">${this.t("双轨 DJ 叠播混音", "Dual-Deck DJ Voice-Over Mix")}</div>
+          <div class="row-label">${this.t("DJ 叠播混音", "DJ Voice-Over Mix")}</div>
           <label class="switch"><input type="checkbox" id="chkDjMix" ${c.djVoiceOverMixEnabled ? "checked" : ""} /><span></span></label>
         </div>
       </div>
 
-      <div class="group-title">${this.t("在线音源（本地音频包优先）", "Online Sources (Local Pack Takes Priority)")}</div>
+      <div class="group-title">${this.t("在线音源", "Online Sources")}</div>
       <div class="group">
         <div class="row">
-          <div class="row-label">${this.t("内置 R2 镜像源（含 gtamusic.fun 备用）", "Built-in R2 Mirror (gtamusic.fun Fallback)")}</div>
+          <div>
+            <div class="row-label">${this.t("启用 gtamusic.fun 在线试用播放源", "Enable gtamusic.fun Trial Stream Source")}</div>
+            <div class="row-sub">${this.t(
+              "第三方公共试用源，受网络环境或站点状态影响可能随时失效；如需稳定播放，请参照 <a class=\"inline-link\" data-url=\"https://github.com/PorkLegoGuy/GTA6Radio/blob/main/docs/CUSTOM_SOURCE_GUIDE.md\">配置文档</a> 接入自建源。",
+              "Public third-party trial source; availability depends on network and upstream status. For reliable playback, follow the <a class=\"inline-link\" data-url=\"https://github.com/PorkLegoGuy/GTA6Radio/blob/main/docs/CUSTOM_SOURCE_GUIDE.md\">setup guide</a> to configure your own source."
+            )}</div>
+          </div>
           <label class="switch"><input type="checkbox" id="chkR2" ${c.useGTAMusicFunSource ? "checked" : ""} /><span></span></label>
         </div>
         <div class="row">
-          <div class="row-label">${this.t("自定义远端源 (manifest.json / URL)", "Custom Remote Source")}</div>
+          <div class="row-label">${this.t("自定义远端源", "Custom Remote Source")}</div>
           <label class="switch"><input type="checkbox" id="chkCustom" ${c.useCustomRemoteSource ? "checked" : ""} /><span></span></label>
         </div>
         <div style="display:flex;gap:8px;padding:8px 0;">
@@ -431,7 +489,7 @@ class SettingsWindow {
         <div class="row">
           <div>
             <div class="row-label">${this.t("自动离线缓存", "Auto-Cache")}</div>
-            <div class="row-sub">${this.t("当前缓存：", "Cached: ")}${formatBytes(scan.totalCacheBytes || 0)}</div>
+            <div class="row-sub">${this.t("离线缓存：", "Offline Cache: ")}${formatBytes(scan.totalCacheBytes || 0)}</div>
           </div>
           <div style="display:flex;align-items:center;gap:8px;">
             ${(scan.totalCacheBytes || 0) > 0 ? `<button id="btnClearAll" class="btn danger">${this.t("清空缓存", "Clear All")}</button>` : ""}
@@ -440,11 +498,25 @@ class SettingsWindow {
         </div>
       </div>
 
-      <div class="group-title">${this.t(`电台状态 (${this.stations.length})`, `Stations (${this.stations.length})`)}</div>
+      <div class="group-title" style="display:flex;align-items:center;justify-content:space-between;">
+        <span>${this.t(`${compactGameTitle(activeGame)} 电台状态 (${gameStations.length} 台)`, `${compactGameTitle(activeGame)} Stations (${gameStations.length})`)}</span>
+        <select id="selSourceGame" class="select">${gameOptions}</select>
+      </div>
       <div class="group">
         <div class="station-grid">${stRows}</div>
       </div>
     `;
+
+    $("selSourceGame").onchange = (e) => {
+      this.selectedSourceGameId = e.target.value;
+      this.render();
+    };
+    pane.querySelectorAll(".inline-link").forEach((a) => {
+      a.onclick = (e) => {
+        e.preventDefault();
+        postHost({ type: "open-external", url: a.dataset.url });
+      };
+    });
 
     $("selCadence").onchange = (e) => this.savePatch({ djCadence: e.target.value });
     $("chkAgc").onchange = (e) => this.savePatch({ autoVolumeLevelingEnabled: e.target.checked });
@@ -499,7 +571,7 @@ class SettingsWindow {
         <div class="row">
           <div>
             <div class="row-label">Vice Radio Windows (Universal x64 / ARM64)</div>
-            <div class="row-sub">v1.0.16 · by PorkLegoGuy${archLabel}</div>
+            <div class="row-sub">v1.0.17 (Build 22) · by PorkLegoGuy${archLabel}</div>
           </div>
         </div>
         <div class="row">
@@ -512,6 +584,12 @@ class SettingsWindow {
             <button class="btn btn-link" data-url="https://github.com/ShrikarT/gta-radio-player">ShrikarT/gta-radio-player</button>
             <button class="btn btn-link" data-url="https://gtamusic.fun">gtamusic.fun</button>
           </div>
+        </div>
+        <div class="row">
+          <div class="row-sub">${this.t(
+            "声明：本项目为非官方粉丝复刻作品，所有 Grand Theft Auto 商标与电台素材版权归 Rockstar Games 所有，本软件不含受版权保护的游戏音频。",
+            "Disclaimer: Unofficial fan project, not affiliated with Rockstar Games. Contains no copyrighted game audio files."
+          )}</div>
         </div>
       </div>
     `;
