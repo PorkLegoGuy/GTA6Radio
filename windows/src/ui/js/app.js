@@ -1,6 +1,7 @@
 import {
   BUILT_IN_EPISODES,
   loadMultiGameCatalog,
+  mergeCatalogWithCustomStations,
   compactGameTitle,
   formatKeycapLabel,
   formatTime
@@ -18,6 +19,7 @@ function postHost(msg) {
 
 class ViceRadioHud {
   constructor() {
+    this.baseCatalog = null;
     this.games = [];
     this.config = null;
     this.controller = null;
@@ -114,15 +116,17 @@ class ViceRadioHud {
 
   async init() {
     this._bindHostMessages();
-    const [catalog, config, library] = await Promise.all([
+    const [baseCatalog, config, library] = await Promise.all([
       loadMultiGameCatalog(),
       fetch("/api/config").then((r) => r.json()),
       fetch("/api/library").then((r) => r.json())
     ]);
 
-    this.games = catalog.games;
+    this.baseCatalog = baseCatalog;
     this.config = config;
-    this.controller = new RadioAudioController(catalog, config, () => this.render());
+    const merged = mergeCatalogWithCustomStations(baseCatalog, config);
+    this.games = merged.games;
+    this.controller = new RadioAudioController(merged, config, () => this.render());
     this.controller.applyScanResult(library);
 
     if (config.useCustomRemoteSource && config.remoteManifestOrBaseURL && config.remoteManifestOrBaseURL.toLowerCase().endsWith(".json")) {
@@ -241,14 +245,26 @@ class ViceRadioHud {
       if (msg.action === "next-station") this.stepActive(1);
       else if (msg.action === "prev-station") this.stepActive(-1);
       else if (msg.action === "toggle-play") this.controller.togglePlayPause();
+      else if (msg.action === "next-game") this._stepGameFromHotkey(1);
+      else if (msg.action === "prev-game") this._stepGameFromHotkey(-1);
     } else if (msg.type === "config-sync" && msg.config) {
       const prevCadence = this.config?.djCadence;
       const prevR2 = this.config?.useGTAMusicFunSource;
       const prevCustom = this.config?.useCustomRemoteSource;
       const prevUrl = this.config?.remoteManifestOrBaseURL;
+      const prevCustomStations = JSON.stringify(this.config?.customStations || []);
+      const nextCustomStations = JSON.stringify(msg.config?.customStations || []);
+      const prevLang = this.config?.language;
 
       this.config = msg.config;
       this.controller.config = msg.config;
+      if (prevCustomStations !== nextCustomStations || prevLang !== msg.config.language) {
+        const merged = mergeCatalogWithCustomStations(this.baseCatalog, this.config);
+        this.games = merged.games;
+        this.controller.applyCatalog(merged);
+        const bar = $("gameDockBar");
+        if (bar) bar.dataset.key = "";
+      }
       this.controller._applyAgcSetting();
       this.controller._syncTimers();
       this.controller.setVolume(msg.config.volume);
@@ -271,16 +287,29 @@ class ViceRadioHud {
       this.controller.syncCustomRemoteSource();
     } else if (msg.type === "cache-station" && msg.stationId) {
       this.controller.downloadStationOffline(msg.stationId);
-    } else if (msg.type === "pack-rescanned") {
+    } else if (msg.type === "pack-rescanned" || msg.type === "custom-stations-updated") {
       if (msg.config) {
         this.config = msg.config;
         this.controller.config = msg.config;
+        const merged = mergeCatalogWithCustomStations(this.baseCatalog, this.config);
+        this.games = merged.games;
+        this.controller.applyCatalog(merged);
+        const bar = $("gameDockBar");
+        if (bar) bar.dataset.key = "";
       }
       if (msg.library) this.controller.applyScanResult(msg.library);
-      if (this.controller.isPlaying && this.controller.activeTier === "liveRadio") {
+      if (msg.savedId) {
+        const st = this.controller.allStations.find((s) => s.id === msg.savedId);
+        if (st) {
+          const customGame = this.games.find((g) => g.id === "custom");
+          if (customGame) this.controller.currentGame = customGame;
+          this.hudTier = "liveRadio";
+          this.controller.tuneToStation(st, true);
+        }
+      } else if (this.controller.isPlaying && this.controller.activeTier === "liveRadio") {
         this.controller.tuneToStation(this.controller.currentStation, false);
       }
-      this.render();
+      this.render(true);
     } else if (msg.type === "cache-updated") {
       if (msg.stationId) this.controller.downloadingStations.delete(msg.stationId);
       fetch("/api/library").then((r) => r.json()).then((lib) => {
@@ -446,6 +475,20 @@ class ViceRadioHud {
           return;
         }
       }
+      if (e.key === "[" || e.key === "PageUp") {
+        if (this.controller.isCustomStationControllable) {
+          e.preventDefault();
+          this.controller.stepCustomTrack(-1);
+          return;
+        }
+      }
+      if (e.key === "]" || e.key === "PageDown") {
+        if (this.controller.isCustomStationControllable) {
+          e.preventDefault();
+          this.controller.stepCustomTrack(1);
+          return;
+        }
+      }
       if (e.key === " " || e.key === "x" || e.key === "X") {
         e.preventDefault();
         this.controller.togglePlayPause();
@@ -495,6 +538,16 @@ class ViceRadioHud {
     $("epSeekSlider").addEventListener("input", (e) => this.controller.seekEpisode(Number(e.target.value)));
     $("btnEpBack").onclick = () => this.controller.skipEpisode(-15);
     $("btnEpFwd").onclick = () => this.controller.skipEpisode(15);
+
+    // Custom Station manual track & seek controls
+    $("btnCsPrevTrack").onclick = () => this.controller.stepCustomTrack(-1);
+    $("btnCsPlayPause").onclick = () => this.controller.togglePlayPause();
+    $("btnCsNextTrack").onclick = () => this.controller.stepCustomTrack(1);
+    $("csSeekSlider").addEventListener("input", (e) => this.controller.seekCustomTrack(Number(e.target.value)));
+
+    $("btnG5PrevTrack").onclick = (e) => { e.stopPropagation(); this.controller.stepCustomTrack(-1); };
+    $("btnG5PlayPause").onclick = (e) => { e.stopPropagation(); this.controller.togglePlayPause(); };
+    $("btnG5NextTrack").onclick = (e) => { e.stopPropagation(); this.controller.stepCustomTrack(1); };
 
     // Mouse wheel anywhere on HUD switches stations (Ctrl+Wheel adjusts volume!)
     let wheelStamp = 0;
@@ -560,6 +613,7 @@ class ViceRadioHud {
 
     dial.addEventListener("click", (e) => {
       if (this.config.displayMode !== "gta5") return;
+      if (e.target.closest("#g5CustomControls")) return;
       if (e.target.closest("#wheelCenter")) {
         this.controller.togglePlayPause();
         return;
@@ -588,6 +642,24 @@ class ViceRadioHud {
     if (this.sleepMenuOpen) {
       postHost({ type: "pointer-on-hud", active: true });
     }
+  }
+
+  _stepGameFromHotkey(delta) {
+    if (!this.controller) return;
+    this.controller.triggerDetentClick();
+    const nextGame = this.controller.stepGame(delta);
+    if (!nextGame) return;
+    if (this.hudTier === "onDemand" && !nextGame.hasOnDemand) {
+      this.hudTier = "liveRadio";
+    }
+    this.hoveredWheelIdx = null;
+    this.saveConfigPatch({
+      lastGameID: nextGame.id,
+      lastStationID: this.controller.currentStation.id,
+      lastStationByGame: { ...(this.config.lastStationByGame || {}), [nextGame.id]: this.controller.currentStation.id }
+    });
+    this.render(true);
+    setTimeout(() => this._centerCarousel(), 30);
   }
 
   _selectGame(game) {
@@ -751,11 +823,12 @@ class ViceRadioHud {
   _renderGameDock() {
     const bar = $("gameDockBar");
     if (!bar || !this.games.length) return;
-    const key = this.games.map((g) => g.id).join("|");
+    const key = `${this.zh ? "zh" : "en"}|${this.games.map((g) => g.id).join("|")}`;
     if (bar.dataset.key !== key) {
       bar.dataset.key = key;
       bar.innerHTML = "";
       this.games.forEach((game, idx) => {
+        const label = compactGameTitle(game, this.zh);
         const btn = document.createElement("button");
         btn.className = "dock-era-btn";
         btn.type = "button";
@@ -766,9 +839,9 @@ class ViceRadioHud {
         btn.style.setProperty("--era-glow", `${game.accentHex || "#FF4F7A"}A6`);
         btn.innerHTML = `
           <span class="dock-era-logo-box">
-            <img class="dock-era-logo" src="${game.logoUrl}" alt="${compactGameTitle(game)}" decoding="async" />
+            <img class="dock-era-logo" src="${game.logoUrl}" alt="${label}" decoding="async" />
           </span>
-          <span class="dock-era-label">${compactGameTitle(game)}</span>
+          <span class="dock-era-label">${label}</span>
           <span class="dock-era-pill"></span>
         `;
         btn.onclick = () => this._selectGame(game);
@@ -898,13 +971,18 @@ class ViceRadioHud {
     const railW = $("scrubberRail").clientWidth || 196;
     $("scrubberThumb").style.left = `${Math.round((railW - 14) * ratio)}px`;
 
-    // Pure GTA VI Typography
+    // Pure GTA VI Typography (+ Album Cover, Album Details & Manual Track Controls for Custom Stations)
+    const npWrap = $("imgG6TrackCover").parentElement;
     if (this.hudTier === "onDemand" && this.controller.currentEpisode) {
       const ep = this.controller.currentEpisode;
       $("lblStationName").textContent = ep.showName;
       $("lblTrackTitle").textContent = isMuted ? this.t("已暂停", "PAUSED") : ep.title;
       $("lblArtistName").textContent = ep.host || "";
+      $("lblAlbumName").classList.add("hidden");
+      $("imgG6TrackCover").classList.add("hidden");
+      npWrap.classList.remove("has-cover");
       $("btnFavInline").classList.add("hidden");
+      $("g6CustomControls").classList.add("hidden");
 
       const total = Math.max(1, this.controller.episodeDuration || ep.duration);
       $("g6OnDemandSeek").classList.remove("hidden");
@@ -914,11 +992,39 @@ class ViceRadioHud {
       $("lblEpDur").textContent = formatTime(total);
     } else {
       const st = this.controller.currentStation;
+      const isCustom = Boolean(st && st.isCustomStation);
+      const isPausedCustom = isMuted && this.controller.isCustomPaused;
+
       $("lblStationName").textContent = this.stationDisplayName(st);
       $("lblTrackTitle").textContent = isMuted
-        ? this.t("电台已关闭", "RADIO OFF")
+        ? (isPausedCustom ? `${this.t("已暂停", "PAUSED")} · ${this.controller.currentTrackTitle}` : this.t("电台已关闭", "RADIO OFF"))
         : (this.controller.isBuffering ? this.t("调频中…", "TUNING…") : this.controller.currentTrackTitle);
-      $("lblArtistName").textContent = isMuted ? "" : (this.controller.currentArtist || "");
+      $("lblArtistName").textContent = (isMuted && !isPausedCustom) ? "" : (this.controller.currentArtist || "");
+
+      const albumLine = (!isMuted || isPausedCustom) && this.controller.currentAlbum
+        ? (this.controller.currentYear ? `${this.controller.currentAlbum} · ${this.controller.currentYear}` : this.controller.currentAlbum)
+        : "";
+      if (albumLine) {
+        $("lblAlbumName").textContent = albumLine;
+        $("lblAlbumName").classList.remove("hidden");
+      } else {
+        $("lblAlbumName").textContent = "";
+        $("lblAlbumName").classList.add("hidden");
+      }
+
+      const coverUrl = (!isMuted || isPausedCustom) ? this.controller.currentCoverUrl : null;
+      const coverEl = $("imgG6TrackCover");
+      if (coverUrl) {
+        if (coverEl.dataset.src !== coverUrl) {
+          coverEl.dataset.src = coverUrl;
+          coverEl.src = coverUrl;
+        }
+        coverEl.classList.remove("hidden");
+        npWrap.classList.add("has-cover");
+      } else {
+        coverEl.classList.add("hidden");
+        npWrap.classList.remove("has-cover");
+      }
 
       const favSet = new Set(this.config.favoriteStationIDs || []);
       const liked = favSet.has(st.id);
@@ -926,6 +1032,21 @@ class ViceRadioHud {
       $("btnFavInline").classList.toggle("liked", liked);
       $("btnFavInline").textContent = liked ? "♥" : "♡";
       $("g6OnDemandSeek").classList.add("hidden");
+
+      if (isCustom && this.controller.isCustomStationControllable) {
+        const total = Math.max(1, this.controller.customTrackDuration || 180);
+        $("g6CustomControls").classList.remove("hidden");
+        $("btnCsPlayPause").textContent = isMuted ? "▶" : "⏸";
+        $("csSeekSlider").max = String(Math.floor(total));
+        $("csSeekSlider").value = String(Math.floor(this.controller.customTrackElapsed));
+        $("lblCsCur").textContent = formatTime(this.controller.customTrackElapsed);
+        $("lblCsDur").textContent = formatTime(total);
+        const totalTracks = Math.max(1, this.controller.customTrackCount || 1);
+        const curNum = Math.min(totalTracks, (this.controller.customTrackIndex || 0) + 1);
+        $("lblCsIndex").textContent = `${curNum}/${totalTracks}`;
+      } else {
+        $("g6CustomControls").classList.add("hidden");
+      }
     }
   }
 
@@ -992,12 +1113,19 @@ class ViceRadioHud {
       el.classList.toggle("hovered", this.hoveredWheelIdx != null && idx === focusIdx);
     });
 
-    // Clean open GTA V center readout (supports both live stations & 7 On Demand podcasts)
+    // Clean open GTA V center readout (supports live stations, 7 On Demand podcasts, and Custom Self Radio!)
+    const g5Cover = $("imgG5TrackCover");
+    const g5Album = $("wcAlbum");
+    const g5Ctrls = $("g5CustomControls");
+
     if (slot.isEpisode) {
       const ep = slot.episode;
       $("wcName").textContent = ep.showName;
       $("wcTrack").textContent = (!isPreviewing && isMuted) ? this.t("已暂停", "PAUSED") : ep.title;
       $("wcArtist").textContent = (!isPreviewing && isMuted) ? "" : (ep.host || "");
+      g5Cover.classList.add("hidden");
+      g5Album.classList.add("hidden");
+      g5Ctrls.classList.add("hidden");
     } else {
       const st = slot.station;
       $("wcName").textContent = this.stationDisplayName(st);
@@ -1011,9 +1139,43 @@ class ViceRadioHud {
           $("wcTrack").textContent = preview;
           $("wcArtist").textContent = "";
         }
+        g5Cover.classList.add("hidden");
+        g5Album.classList.add("hidden");
+        g5Ctrls.classList.add("hidden");
       } else {
-        $("wcTrack").textContent = isMuted ? this.t("电台已关闭", "RADIO OFF") : this.controller.currentTrackTitle;
-        $("wcArtist").textContent = isMuted ? "" : this.controller.currentArtist;
+        const isPausedCustom = isMuted && this.controller.isCustomPaused;
+        $("wcTrack").textContent = isMuted
+          ? (isPausedCustom ? `${this.t("已暂停", "PAUSED")} · ${this.controller.currentTrackTitle}` : this.t("电台已关闭", "RADIO OFF"))
+          : this.controller.currentTrackTitle;
+        $("wcArtist").textContent = (isMuted && !isPausedCustom) ? "" : this.controller.currentArtist;
+
+        const albumLine = (!isMuted || isPausedCustom) && this.controller.currentAlbum
+          ? (this.controller.currentYear ? `${this.controller.currentAlbum} · ${this.controller.currentYear}` : this.controller.currentAlbum)
+          : "";
+        if (albumLine) {
+          g5Album.textContent = albumLine;
+          g5Album.classList.remove("hidden");
+        } else {
+          g5Album.classList.add("hidden");
+        }
+
+        const coverUrl = (!isMuted || isPausedCustom) ? this.controller.currentCoverUrl : null;
+        if (coverUrl) {
+          if (g5Cover.dataset.src !== coverUrl) {
+            g5Cover.dataset.src = coverUrl;
+            g5Cover.src = coverUrl;
+          }
+          g5Cover.classList.remove("hidden");
+        } else {
+          g5Cover.classList.add("hidden");
+        }
+
+        if (st && st.isCustomStation && this.controller.isCustomStationControllable) {
+          $("btnG5PlayPause").textContent = isMuted ? "▶" : "⏸";
+          g5Ctrls.classList.remove("hidden");
+        } else {
+          g5Ctrls.classList.add("hidden");
+        }
       }
     }
   }

@@ -599,13 +599,62 @@ html, body {
   line-height: 1.35;
 }
 
+.g6-nowplaying-wrap {
+  margin-top: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  max-width: 660px;
+}
+
+.g6-track-cover {
+  width: 54px;
+  height: 54px;
+  border-radius: 7px;
+  object-fit: cover;
+  flex-shrink: 0;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.68);
+}
+
+.g6-nowplaying-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+}
+
+.g6-nowplaying-wrap.has-cover .g6-nowplaying-meta {
+  align-items: flex-start;
+  text-align: left;
+}
+
+.g6-album-name {
+  margin-top: 2px;
+  font-size: 12.5px;
+  font-weight: 500;
+  letter-spacing: 0.4px;
+  color: rgba(255, 255, 255, 0.68);
+  line-height: 1.3;
+}
+
 /* Minimal On Demand seek row (appears only when in 随选收听 tier) */
-.g6-ondemand-seek {
-  margin-top: 12px;
+.g6-ondemand-seek,
+.g6-custom-controls {
+  margin-top: 11px;
   display: flex;
   align-items: center;
-  gap: 10px;
-  width: 380px;
+  gap: 8px;
+  width: min(440px, 84vw);
+}
+
+.g6-cs-idx {
+  font-size: 11px;
+  font-family: Consolas, monospace;
+  color: rgba(255, 255, 255, 0.70);
+  padding-left: 2px;
+  flex-shrink: 0;
 }
 .g6-mini-ctrl {
   border: 1px solid rgba(255, 255, 255, 0.32);
@@ -776,6 +825,55 @@ html, body {
   font-weight: 500;
   color: rgba(255, 255, 255, 0.86);
   line-height: 1.28;
+}
+
+.g5-track-cover {
+  width: clamp(46px, 6.2vmin, 60px);
+  height: clamp(46px, 6.2vmin, 60px);
+  border-radius: 8px;
+  object-fit: cover;
+  margin-bottom: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.72);
+}
+
+.g5-album-name {
+  margin-top: 2px;
+  font-size: clamp(11px, 1.3vmin, 13px);
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.65);
+  line-height: 1.25;
+  max-width: 92%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.g5-custom-controls {
+  margin-top: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  pointer-events: auto;
+}
+
+.g5-ctrl-btn {
+  width: 30px;
+  height: 26px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(10, 12, 18, 0.56);
+  color: #ffffff;
+  font-size: 12px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 140ms var(--spring), background-color 140ms ease;
+}
+.g5-ctrl-btn:hover {
+  background: rgba(255, 255, 255, 0.22);
+  transform: scale(1.1);
 }
 
 /* ==================== 12-ERA FRAMELESS DOCK SWITCHER ==================== */

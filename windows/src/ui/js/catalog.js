@@ -178,12 +178,99 @@ export const GAME_COMPACT_TITLES = {
   iv: "GTA IV",
   ctw: "CTW",
   v: "GTA V",
-  vi: "GTA VI"
+  vi: "GTA VI",
+  custom: "Self"
 };
 
-export function compactGameTitle(game) {
+export function compactGameTitle(game, zh = false) {
   if (!game) return "";
+  if (game.id === "custom") return zh ? "自建台" : "Self FM";
   return GAME_COMPACT_TITLES[game.id] || game.shortTitle || game.title;
+}
+
+export function buildCustomStationModels(customConfigs = []) {
+  if (!Array.isArray(customConfigs)) return [];
+  return customConfigs
+    .filter((cs) => cs && cs.id && cs.folderPath)
+    .map((cs) => {
+      const logoVer = cs.logoPath ? encodeURIComponent(cs.logoPath) : "default";
+      return {
+        id: cs.id,
+        slug: cs.id,
+        gameID: "custom",
+        isCustomStation: true,
+        shuffle: cs.shuffle !== false,
+        folderPath: cs.folderPath,
+        name: cs.name || "Custom FM",
+        zhName: cs.name || "自建电台",
+        frequency: cs.frequency || "108.0 FM",
+        genre: "Self Radio",
+        hosts: "",
+        duration: 3600,
+        accentHex: "#00F5D4",
+        secondaryHex: "#FF4F7A",
+        isTalk: false,
+        isUnlockable: false,
+        logoFilename: null,
+        logoUrl: cs.logoPath
+          ? `/api/custom-logo?id=${encodeURIComponent(cs.id)}&v=${logoVer}`
+          : `/assets/brand-mark-cutout.png`,
+        timedTracks: [],
+        songList: [],
+        synthGenre: "synthPop",
+        defaultStreamURL: null,
+        fallbackStreamURL: null
+      };
+    });
+}
+
+export function mergeCatalogWithCustomStations(baseCatalog, config) {
+  const baseGames = (baseCatalog && baseCatalog.games) ? baseCatalog.games : [];
+  const customModels = buildCustomStationModels(config?.customStations || []);
+  if (customModels.length === 0) {
+    return {
+      games: baseGames,
+      defaultGame: baseCatalog.defaultGame || baseGames[baseGames.length - 1],
+      allStations: baseGames.flatMap((g) => g.stations),
+      customStations: []
+    };
+  }
+
+  const games = baseGames.map((g) => {
+    if (g.id === "vi") {
+      return {
+        ...g,
+        stations: [...g.stations, ...customModels]
+      };
+    }
+    return g;
+  });
+
+  games.push({
+    id: "custom",
+    title: "Self Radio (Custom Stations)",
+    shortTitle: "Self FM",
+    chineseTitle: "自建本地电台",
+    year: 2026,
+    accentHex: "#00F5D4",
+    secondaryHex: "#FF4F7A",
+    logoUrl: "/assets/brand-mark-cutout.png",
+    hasOnDemand: false,
+    stations: customModels
+  });
+
+  const defaultGame = games.find((g) => g.id === "vi") || games[0];
+  const seen = new Set();
+  const allStations = [];
+  for (const g of games) {
+    for (const st of g.stations) {
+      if (!seen.has(st.id)) {
+        seen.add(st.id);
+        allStations.push(st);
+      }
+    }
+  }
+  return { games, defaultGame, allStations, customStations: customModels };
 }
 
 export async function loadStationCatalog() {

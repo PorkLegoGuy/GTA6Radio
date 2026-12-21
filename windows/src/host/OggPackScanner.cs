@@ -14,6 +14,9 @@ namespace ViceRadioWin
         public string id { get; set; }
         public string title { get; set; }
         public string artist { get; set; }
+        public string album { get; set; }
+        public string year { get; set; }
+        public string coverUrl { get; set; }
         public string kind { get; set; } // music, dj, ad, ident, news, talk
         public double duration { get; set; }
         public string localUrl { get; set; }
@@ -150,17 +153,20 @@ namespace ViceRadioWin
 
         private static readonly Regex HexSuffixRegex = new Regex(@"\s*@[0-9a-fA-F]+(?:\s*\([^)]+\))?$", RegexOptions.Compiled);
         private static readonly Regex ApostropheRegex = new Regex(@"(?<=[A-Za-z])_(?=[A-Za-z])", RegexOptions.Compiled);
-        private static readonly Regex TrackPrefixRegex = new Regex(@"^\d{3,5}\s*-\s*", RegexOptions.Compiled);
+        private static readonly Regex TrackPrefixRegex = new Regex(@"^\d{1,5}(?:\s*-\s*|[._]\s*|\s+)", RegexOptions.Compiled);
 
         private readonly ConcurrentDictionary<string, string> tokenToFilePath = new ConcurrentDictionary<string, string>();
         private Dictionary<string, double> durationCache = new Dictionary<string, double>();
+        private Dictionary<string, ProbedTrackMetadata> metadataCache = new Dictionary<string, ProbedTrackMetadata>();
         private readonly object cacheLock = new object();
         private bool durationCacheDirty = false;
+        private bool metadataCacheDirty = false;
         private readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = 64 * 1024 * 1024 };
 
         public OggPackScanner()
         {
             LoadDurationCache();
+            LoadMetadataCache();
         }
 
         public string ResolveTokenToPath(string token)
@@ -218,7 +224,7 @@ namespace ViceRadioWin
                 totalOggFiles += oCount;
             }
 
-            // 3. Scan individual imported files
+                // 3. Scan individual imported files
             if (cfg.importedFiles != null)
             {
                 foreach (string filePath in cfg.importedFiles)
@@ -228,12 +234,34 @@ namespace ViceRadioWin
                     if (!SupportedExts.Contains(ext)) continue;
                     string stem = Path.GetFileNameWithoutExtension(filePath);
                     string stationId = ResolveStationId(stem);
-                    var clip = BuildClip(filePath, Path.GetFileName(filePath), stationId, "music", true);
+                    var clip = BuildClip(filePath, Path.GetFileName(filePath), stationId, "music", true, -1, -1, true);
                     var lib = GetOrCreate(localStations, stationId, "local");
                     if (clip.duration >= 1200 && lib.continuous == null) lib.continuous = clip;
                     else lib.tracks.Add(clip);
                     totalLocalFiles++;
                     if (IsOggExt(ext)) totalOggFiles++;
+                }
+            }
+
+            // 3.5. Scan user-defined Custom Stations (arbitrary local folder + custom logo!)
+            if (cfg.customStations != null)
+            {
+                foreach (CustomStationConfig cs in cfg.customStations)
+                {
+                    if (cs == null || string.IsNullOrWhiteSpace(cs.id) || string.IsNullOrWhiteSpace(cs.folderPath)) continue;
+                    string folder = cs.folderPath.Trim();
+                    if (!Directory.Exists(folder)) continue;
+
+                    string stName = string.IsNullOrWhiteSpace(cs.name) ? Path.GetFileName(folder.TrimEnd('\\', '/')) : cs.name.Trim();
+                    var lib = new ScannedStationLibrary { stationId = cs.id, sourceStatus = "local" };
+                    int csFiles = 0, csOggs = 0;
+                    ScanCustomStationDirectory(folder, cs.id, stName, lib, ref csFiles, ref csOggs);
+                    if (!IsLibraryEmpty(lib))
+                    {
+                        localStations[cs.id] = lib;
+                        totalLocalFiles += csFiles;
+                        totalOggFiles += csOggs;
+                    }
                 }
             }
 
@@ -254,6 +282,7 @@ namespace ViceRadioWin
             }
 
             SaveDurationCacheIfDirty();
+            SaveMetadataCacheIfDirty();
             sw.Stop();
 
             return new LibraryScanResult
@@ -460,6 +489,48 @@ namespace ViceRadioWin
             }
         }
 
+        private void ScanCustomStationDirectory(
+            string dir,
+            string stationId,
+            string displayStationName,
+            ScannedStationLibrary lib,
+            ref int fileCount,
+            ref int oggCount)
+        {
+            string[] files;
+            try { files = Directory.GetFiles(dir, "*", SearchOption.AllDirectories); } catch { return; }
+            Array.Sort(files, StringComparer.OrdinalIgnoreCase);
+
+            foreach (string file in files)
+            {
+                string fn = Path.GetFileName(file);
+                if (fn.StartsWith(".")) continue;
+                string ext = Path.GetExtension(file);
+                if (!SupportedExts.Contains(ext)) continue;
+
+                string rel = file.Substring(dir.Length).TrimStart('\\', '/').Replace('\\', '/');
+                double duration = GetCachedDuration(file);
+                string bucket = ClassifyClip(rel, fn, duration);
+                // Keep all regular tracks (< 45 min) as discrete playlist items unless it's truly a single giant mix
+                if (bucket == "continuous" && duration < 2700.0) bucket = "tracks";
+
+                fileCount++;
+                if (IsOggExt(ext)) oggCount++;
+
+                var clip = BuildClip(file, rel, displayStationName, BucketToSegmentKind(bucket, stationId), true, duration, -1, true);
+
+                if (bucket == "continuous" && lib.continuous == null && lib.tracks.Count == 0 && lib.djClips.Count == 0)
+                {
+                    lib.continuous = clip;
+                }
+                else if (bucket == "dj") lib.djClips.Add(clip);
+                else if (bucket == "ads") lib.ads.Add(clip);
+                else if (bucket == "idents") lib.idents.Add(clip);
+                else if (bucket == "news") lib.news.Add(clip);
+                else lib.tracks.Add(clip);
+            }
+        }
+
         private void ScanSingleStationDirectory(
             string dir,
             string stationId,
@@ -548,7 +619,7 @@ namespace ViceRadioWin
             }
         }
 
-        private ScannedClip BuildClip(string filePath, string relPath, string stationDisplay, string kind, bool isLocal, double knownDur = -1, long knownSize = -1)
+        private ScannedClip BuildClip(string filePath, string relPath, string stationDisplay, string kind, bool isLocal, double knownDur = -1, long knownSize = -1, bool probeRichTags = false)
         {
             double dur = knownDur > 0 ? knownDur : GetCachedDuration(filePath);
             long size = knownSize >= 0 ? knownSize : (File.Exists(filePath) ? new FileInfo(filePath).Length : 0);
@@ -556,6 +627,23 @@ namespace ViceRadioWin
             string cleaned = CleanDisplayStem(fn);
             string title, artist;
             ParseTrackMetadata(cleaned, stationDisplay, out title, out artist);
+            string album = "";
+            string year = "";
+            bool hasCover = false;
+
+            if (probeRichTags)
+            {
+                ProbedTrackMetadata meta = GetCachedMetadata(filePath);
+                if (meta != null)
+                {
+                    if (!string.IsNullOrEmpty(meta.title)) title = meta.title;
+                    if (!string.IsNullOrEmpty(meta.artist)) artist = meta.artist;
+                    if (!string.IsNullOrEmpty(meta.album)) album = meta.album;
+                    if (!string.IsNullOrEmpty(meta.year)) year = meta.year;
+                    hasCover = meta.hasCover;
+                }
+            }
+
             string token = RegisterMediaToken(filePath);
             string ext = Path.GetExtension(filePath).TrimStart('.').ToUpperInvariant();
 
@@ -564,6 +652,9 @@ namespace ViceRadioWin
                 id = token,
                 title = title,
                 artist = artist,
+                album = album,
+                year = year,
+                coverUrl = hasCover ? ("/api/media-cover?id=" + token) : null,
                 kind = kind,
                 duration = dur,
                 localUrl = "/api/media?id=" + token,
@@ -635,6 +726,60 @@ namespace ViceRadioWin
                 {
                     string path = Path.Combine(ConfigStore.DataDir, "duration_cache.json");
                     File.WriteAllText(path, json.Serialize(durationCache));
+                }
+                catch { }
+            }
+        }
+
+        private ProbedTrackMetadata GetCachedMetadata(string filePath)
+        {
+            try
+            {
+                FileInfo fi = new FileInfo(filePath);
+                string key = filePath.ToLowerInvariant() + "|" + fi.Length + "|" + fi.LastWriteTimeUtc.Ticks;
+                lock (cacheLock)
+                {
+                    ProbedTrackMetadata cached;
+                    if (metadataCache.TryGetValue(key, out cached) && cached != null) return cached;
+                }
+                ProbedTrackMetadata probed = AudioMetadataReader.Probe(filePath);
+                lock (cacheLock)
+                {
+                    metadataCache[key] = probed;
+                    metadataCacheDirty = true;
+                }
+                return probed;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private void LoadMetadataCache()
+        {
+            try
+            {
+                string path = Path.Combine(ConfigStore.DataDir, "metadata_cache.json");
+                if (File.Exists(path))
+                {
+                    var loaded = json.Deserialize<Dictionary<string, ProbedTrackMetadata>>(File.ReadAllText(path));
+                    if (loaded != null) metadataCache = loaded;
+                }
+            }
+            catch { }
+        }
+
+        private void SaveMetadataCacheIfDirty()
+        {
+            lock (cacheLock)
+            {
+                if (!metadataCacheDirty) return;
+                metadataCacheDirty = false;
+                try
+                {
+                    string path = Path.Combine(ConfigStore.DataDir, "metadata_cache.json");
+                    File.WriteAllText(path, json.Serialize(metadataCache));
                 }
                 catch { }
             }

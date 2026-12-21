@@ -56,7 +56,7 @@ namespace ViceRadioWin
                         {
                             wakeEvent.WaitOne();
                             if (form.IsDisposed) break;
-                            form.ShowHud(true, Screen.FromPoint(NativeShell.GetMousePosition()));
+                            form.ShowHud(true, null);
                         }
                         catch { break; }
                     }

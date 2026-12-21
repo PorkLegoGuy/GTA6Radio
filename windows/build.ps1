@@ -176,6 +176,7 @@ Write-Host '[3/5] Compiling ViceRadio.exe (Universal AnyCPU: Native x64 + Native
   /r:System.Web.Extensions.dll `
   "$winRoot\src\host\AppConfig.cs" `
   "$winRoot\src\host\AudioDurationProber.cs" `
+  "$winRoot\src\host\AudioMetadataReader.cs" `
   "$winRoot\src\host\OggPackScanner.cs" `
   "$winRoot\src\host\LocalMediaServer.cs" `
   "$winRoot\src\host\NativeShell.cs" `

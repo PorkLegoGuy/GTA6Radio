@@ -153,11 +153,12 @@ function matchingDJClip(track, candidates, rng) {
 
 export function buildDynamicSchedule(station, library, cadence) {
   const rng = new SeededGenerator(stableSeed(station.id));
-  const tracks = deterministicShuffle(library.tracks || [], rng);
-  const allDJs = deterministicShuffle(library.djClips || [], rng);
-  const allAds = deterministicShuffle(library.ads || [], rng);
-  const idents = deterministicShuffle(library.idents || [], rng);
-  const news = deterministicShuffle(library.news || [], rng);
+  const shouldShuffle = station.shuffle !== false;
+  const tracks = shouldShuffle ? deterministicShuffle(library.tracks || [], rng) : (library.tracks || []).slice();
+  const allDJs = shouldShuffle ? deterministicShuffle(library.djClips || [], rng) : (library.djClips || []).slice();
+  const allAds = shouldShuffle ? deterministicShuffle(library.ads || [], rng) : (library.ads || []).slice();
+  const idents = shouldShuffle ? deterministicShuffle(library.idents || [], rng) : (library.idents || []).slice();
+  const news = shouldShuffle ? deterministicShuffle(library.news || [], rng) : (library.news || []).slice();
 
   if (tracks.length === 0) {
     const combined = [...allDJs, ...allAds, ...idents, ...news];
@@ -223,7 +224,8 @@ export function buildDynamicSchedule(station, library, cadence) {
 const scheduleCache = new Map();
 
 function getCachedSchedule(station, library, cadence) {
-  const key = `${station.id}|${cadence}`;
+  const shufFlag = station.shuffle !== false ? "1" : "0";
+  const key = `${station.id}|${cadence}|${shufFlag}`;
   const sig = `${(library.tracks || []).length}:${(library.djClips || []).length}:${(library.ads || []).length}:${(library.idents || []).length}:${(library.news || []).length}:${library.tracks?.[0]?.id || ""}:${library.tracks?.[library.tracks.length - 1]?.id || ""}`;
   const hit = scheduleCache.get(key);
   if (hit && hit.sig === sig) return hit;
@@ -309,11 +311,15 @@ export function currentSegment(station, library, cadence, nowMs = Date.now()) {
         clip,
         title: clip.title,
         artist: clip.artist || station.name,
+        album: clip.album || "",
+        year: clip.year || "",
+        coverUrl: clip.coverUrl || null,
         kind: clip.kind || "music",
         offsetInSegment: Math.max(0, cursor - segStart),
         segmentDuration: Math.max(1.0, Number(clip.duration) || 180),
         isContinuousRecording: false,
-        scheduleIndex: idx
+        scheduleIndex: idx,
+        totalTracks: cached.clips.length
       };
     }
   }
@@ -373,11 +379,15 @@ export function segmentAtIndex(station, library, cadence, index) {
     clip,
     title: clip.title,
     artist: clip.artist || station.name,
+    album: clip.album || "",
+    year: clip.year || "",
+    coverUrl: clip.coverUrl || null,
     kind: clip.kind || "music",
     offsetInSegment: 0,
     segmentDuration: Math.max(1.0, Number(clip.duration) || 180),
     isContinuousRecording: false,
-    scheduleIndex: wrapped
+    scheduleIndex: wrapped,
+    totalTracks: count
   };
 }
 

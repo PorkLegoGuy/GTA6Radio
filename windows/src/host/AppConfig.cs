@@ -7,6 +7,39 @@ using Microsoft.Win32;
 
 namespace ViceRadioWin
 {
+    public class CustomStationConfig
+    {
+        public string id { get; set; }
+        public string name { get; set; }
+        public string frequency { get; set; }
+        public string folderPath { get; set; }
+        public string logoPath { get; set; }
+        public bool shuffle { get; set; }
+
+        public CustomStationConfig()
+        {
+            id = "";
+            name = "";
+            frequency = "108.0 FM";
+            folderPath = "";
+            logoPath = "";
+            shuffle = true;
+        }
+    }
+
+    public class ScreenDescriptor
+    {
+        public string id { get; set; }        // "primary" | "cursor" | "screen:0" ...
+        public int index { get; set; }        // 0-based ordered index
+        public int number { get; set; }       // 1-based display number
+        public bool isPrimary { get; set; }
+        public int width { get; set; }
+        public int height { get; set; }
+        public int left { get; set; }
+        public int top { get; set; }
+        public string deviceName { get; set; }
+    }
+
     public class AppConfig
     {
         public string language { get; set; }
@@ -26,8 +59,11 @@ namespace ViceRadioWin
         public List<string> favoriteStationIDs { get; set; }
         public List<string> packFolders { get; set; }
         public List<string> importedFiles { get; set; }
+        public List<CustomStationConfig> customStations { get; set; }
 
         // Desktop Overlay & Hotkey Settings
+        public string targetScreen { get; set; } // "primary" (default: Screen 1), "cursor", or "screen:0" / "screen:1"...
+        public bool pauseInFullscreenExclusive { get; set; } // Auto-suppress top-edge hover when a fullscreen game/video is active
         public bool topEdgeTriggerEnabled { get; set; } // Only applies in GTA VI horizontal mode
         public int topEdgeTriggerWidthPct { get; set; }
         public int topEdgeHoverDelayMs { get; set; }
@@ -44,6 +80,8 @@ namespace ViceRadioWin
         public string hotkeyPrevStation { get; set; }
         public string hotkeyPlayPause { get; set; }
         public string hotkeySwitchStyle { get; set; }
+        public string hotkeyPrevGame { get; set; }
+        public string hotkeyNextGame { get; set; }
 
         // In-HUD Station Switch Keys (shown in L1/R1 keycaps & usable while HUD is open)
         public string hudPrevKey { get; set; }
@@ -70,7 +108,10 @@ namespace ViceRadioWin
             favoriteStationIDs = new List<string>();
             packFolders = new List<string>();
             importedFiles = new List<string>();
+            customStations = new List<CustomStationConfig>();
 
+            targetScreen = "primary";
+            pauseInFullscreenExclusive = true;
             topEdgeTriggerEnabled = true;
             topEdgeTriggerWidthPct = 55;
             topEdgeHoverDelayMs = 110;
@@ -86,6 +127,8 @@ namespace ViceRadioWin
             hotkeyPrevStation = "Alt+Left";
             hotkeyPlayPause = "Alt+P";
             hotkeySwitchStyle = "Alt+M";
+            hotkeyPrevGame = "Alt+Up";
+            hotkeyNextGame = "Alt+Down";
 
             hudPrevKey = "ArrowLeft";
             hudNextKey = "ArrowRight";
@@ -123,6 +166,16 @@ namespace ViceRadioWin
             get
             {
                 string dir = Path.Combine(DataDir, "StationCache");
+                if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
+                return dir;
+            }
+        }
+
+        public static string CustomLogosDir
+        {
+            get
+            {
+                string dir = Path.Combine(DataDir, "CustomLogos");
                 if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
                 return dir;
             }
@@ -180,6 +233,32 @@ namespace ViceRadioWin
             if (cfg.favoriteStationIDs == null) cfg.favoriteStationIDs = new List<string>();
             if (cfg.packFolders == null) cfg.packFolders = new List<string>();
             if (cfg.importedFiles == null) cfg.importedFiles = new List<string>();
+            if (cfg.customStations == null) cfg.customStations = new List<CustomStationConfig>();
+            for (int i = cfg.customStations.Count - 1; i >= 0; i--)
+            {
+                CustomStationConfig cs = cfg.customStations[i];
+                if (cs == null || string.IsNullOrWhiteSpace(cs.folderPath))
+                {
+                    cfg.customStations.RemoveAt(i);
+                    continue;
+                }
+                if (string.IsNullOrWhiteSpace(cs.id))
+                {
+                    cs.id = "custom:" + Guid.NewGuid().ToString("N").Substring(0, 8);
+                }
+                else if (!cs.id.StartsWith("custom:", StringComparison.OrdinalIgnoreCase))
+                {
+                    cs.id = "custom:" + cs.id;
+                }
+                if (string.IsNullOrWhiteSpace(cs.name))
+                {
+                    cs.name = Path.GetFileName(cs.folderPath.TrimEnd('\\', '/'));
+                    if (string.IsNullOrWhiteSpace(cs.name)) cs.name = "Custom FM";
+                }
+                if (string.IsNullOrWhiteSpace(cs.frequency)) cs.frequency = "108.0 FM";
+                if (cs.logoPath == null) cs.logoPath = "";
+            }
+            if (string.IsNullOrWhiteSpace(cfg.targetScreen)) cfg.targetScreen = "primary";
             if (string.IsNullOrEmpty(cfg.language)) cfg.language = "zh";
             if (cfg.displayMode != "gta6" && cfg.displayMode != "gta5") cfg.displayMode = "gta6";
             if (cfg.djCadence != "authentic" && cfg.djCadence != "frequent" && cfg.djCadence != "musicOnly") cfg.djCadence = "authentic";
@@ -197,6 +276,8 @@ namespace ViceRadioWin
             if (string.IsNullOrEmpty(cfg.hotkeyPrevStation)) cfg.hotkeyPrevStation = "Alt+Left";
             if (string.IsNullOrEmpty(cfg.hotkeyPlayPause)) cfg.hotkeyPlayPause = "Alt+P";
             if (string.IsNullOrEmpty(cfg.hotkeySwitchStyle)) cfg.hotkeySwitchStyle = "Alt+M";
+            if (string.IsNullOrEmpty(cfg.hotkeyPrevGame)) cfg.hotkeyPrevGame = "Alt+Up";
+            if (string.IsNullOrEmpty(cfg.hotkeyNextGame)) cfg.hotkeyNextGame = "Alt+Down";
             if (string.IsNullOrEmpty(cfg.hudPrevKey)) cfg.hudPrevKey = "ArrowLeft";
             if (string.IsNullOrEmpty(cfg.hudNextKey)) cfg.hudNextKey = "ArrowRight";
         }
