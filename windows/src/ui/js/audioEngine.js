@@ -216,6 +216,14 @@ export class RadioAudioController {
     this.isBuffering = false;
     this.currentTrackTitle = config.language === "zh" ? "点击播放开始调频" : "Press Play to Tune";
     this.currentArtist = "";
+    this.currentAlbum = "";
+    this.currentYear = "";
+    this.currentCoverUrl = null;
+    this.customTrackElapsed = 0;
+    this.customTrackDuration = 0;
+    this.customTrackIndex = 0;
+    this.customTrackCount = 0;
+    this.isCustomPaused = false;
     this.currentSegmentKind = "off";
     this.currentSourceStatus = "demo";
     this.staticFlashCounter = 0;
@@ -269,6 +277,38 @@ export class RadioAudioController {
 
   get stations() {
     return this.currentGame ? this.currentGame.stations : this.allStations;
+  }
+
+  applyCatalog(catalog) {
+    this.games = catalog.games || [];
+    this.allStations = catalog.allStations || [];
+
+    const matchedGame = this.games.find((g) => g.id === (this.currentGame ? this.currentGame.id : this.config.lastGameID))
+      || catalog.defaultGame
+      || this.games[0];
+    this.currentGame = matchedGame;
+
+    const gameStations = matchedGame ? matchedGame.stations : this.allStations;
+    const matchedStation = gameStations.find((s) => s.id === (this.currentStation && this.currentStation.id))
+      || gameStations.find((s) => s.id === (this.config.lastStationByGame && matchedGame && this.config.lastStationByGame[matchedGame.id]))
+      || gameStations.find((s) => s.id === this.config.lastStationID)
+      || gameStations[0];
+
+    const stationRemoved = this.currentStation && matchedStation && this.currentStation.id !== matchedStation.id;
+    this.currentStation = matchedStation;
+    this.rebuildLibraries();
+    if (stationRemoved && this.isPlaying && this.activeTier === "liveRadio") {
+      this.tuneToStation(this.currentStation, true);
+    }
+  }
+
+  stepGame(delta) {
+    if (!this.games || this.games.length <= 1) return null;
+    const curIdx = Math.max(0, this.games.findIndex((g) => this.currentGame && g.id === this.currentGame.id));
+    const nextIdx = (((curIdx + delta) % this.games.length) + this.games.length) % this.games.length;
+    const nextGame = this.games[nextIdx];
+    this.selectGame(nextGame, true);
+    return nextGame;
   }
 
   selectGame(game, autoPlay = true) {
@@ -677,27 +717,87 @@ export class RadioAudioController {
     if (!this.isPlaying) this._scheduleAudioCtxSuspend();
   }
 
+  get isCustomStationControllable() {
+    if (this.activeTier !== "liveRadio" || !this.currentStation || !this.currentStation.isCustomStation) return false;
+    const lib = this.librariesByStation.get(this.currentStation.id);
+    return Boolean(lib && !lib.continuous && Array.isArray(lib.tracks) && lib.tracks.length > 0);
+  }
+
   togglePlayPause() {
     if (!this.isPlaying) {
       if (this.activeTier === "onDemand" && this.currentEpisode) {
         this.playEpisode(this.currentEpisode);
+      } else if (this.isCustomStationControllable && this.isCustomPaused && this.primaryDeck && this.primaryDeck.src) {
+        this._ensureAudioGraph();
+        this.isCustomPaused = false;
+        this.isPlaying = true;
+        this.primaryDeck.play().catch(() => { });
+        this._syncTimers();
+        this._updateMediaSession();
+        this._emit();
       } else {
         this.tuneToStation(this.currentStation, true);
       }
+    } else if (this.isCustomStationControllable && this.primaryDeck && this.primaryDeck.src) {
+      // Pause custom station track in-place so resuming continues from exact position!
+      this.primaryDeck.pause();
+      this.isCustomPaused = true;
+      this.isPlaying = false;
+      this.isBuffering = false;
+      this._syncTimers();
+      this._scheduleAudioCtxSuspend();
+      this._updateMediaSession();
+      this._emit();
     } else {
       this.turnRadioOff();
     }
   }
 
+  stepCustomTrack(delta) {
+    if (!this.isCustomStationControllable) return false;
+    this._ensureAudioGraph();
+    this._stopOverlayAndTimers();
+    this.isCustomPaused = false;
+    const lib = this.librariesByStation.get(this.currentStation.id);
+    const curIdx = this.activeScheduleIndex != null
+      ? this.activeScheduleIndex
+      : ((currentSegment(this.currentStation, lib, this.config.djCadence)?.scheduleIndex) || 0);
+    const nextSeg = segmentAtIndex(this.currentStation, lib, this.config.djCadence, curIdx + delta);
+    if (!nextSeg) return false;
+    nextSeg.offsetInSegment = 0;
+    if (this.config.staticSFXEnabled) this.staticEngine?.triggerDetentClick();
+    this._startLiveSegment(nextSeg, lib, false, 1.0);
+    return true;
+  }
+
+  seekCustomTrack(sec) {
+    if (!this.isCustomStationControllable) return;
+    const maxD = Math.max(1, this.customTrackDuration || (this.activeSegment ? this.activeSegment.segmentDuration : 180));
+    const clamped = Math.max(0, Math.min(maxD, Number(sec)));
+    this.customTrackElapsed = clamped;
+    if (this.primaryDeck && this.primaryDeck.src) {
+      try { this.primaryDeck.currentTime = clamped; } catch { }
+    }
+    this._emit();
+  }
+
+  skipCustomTrackSeconds(deltaSec) {
+    this.seekCustomTrack(this.customTrackElapsed + deltaSec);
+  }
+
   turnRadioOff() {
     this.sleepTimerRemainingSeconds = null;
     this.sleepFadeTriggered = false;
+    this.isCustomPaused = false;
     this._stopAllAudio();
     this.isPlaying = false;
     this.isBuffering = false;
     this.currentSegmentKind = "off";
     this.currentTrackTitle = this.config.language === "zh" ? "电台已关闭" : "Radio Off";
     this.currentArtist = this.config.language === "zh" ? "桌面广播已静音" : "Desktop Audio Muted";
+    this.currentAlbum = "";
+    this.currentYear = "";
+    this.currentCoverUrl = null;
     this._syncTimers();
     this._scheduleAudioCtxSuspend();
     this._updateMediaSession();
@@ -709,6 +809,7 @@ export class RadioAudioController {
     this._ensureAudioGraph();
     this.activeTier = "liveRadio";
     this.currentEpisode = null;
+    this.isCustomPaused = false;
     this._stopOverlayAndTimers();
 
     this.currentStation = station;
@@ -737,6 +838,13 @@ export class RadioAudioController {
     this.overlapTriggered = false;
     this.currentTrackTitle = segment ? segment.title : this.currentStation.name;
     this.currentArtist = segment ? segment.artist : this.currentStation.hosts;
+    this.currentAlbum = (segment && segment.album) || "";
+    this.currentYear = (segment && segment.year) || "";
+    this.currentCoverUrl = (segment && segment.coverUrl) || null;
+    this.customTrackElapsed = segment ? (segment.offsetInSegment || 0) : 0;
+    this.customTrackDuration = segment ? (segment.segmentDuration || 180) : 0;
+    this.customTrackIndex = (segment && segment.scheduleIndex != null) ? segment.scheduleIndex : 0;
+    this.customTrackCount = (segment && segment.totalTracks) || (lib && lib.tracks ? lib.tracks.length : 0);
     this.currentSegmentKind = segment ? segment.kind : "demo";
     this.currentSourceStatus = lib ? lib.sourceStatus : "demo";
     this.isPlaying = true;
@@ -820,6 +928,9 @@ export class RadioAudioController {
       }
       if (deck === this.primaryDeck && this.activeTier === "onDemand" && Number.isFinite(deck.duration) && deck.duration > 1) {
         this.episodeDuration = deck.duration;
+        this._emit();
+      } else if (deck === this.primaryDeck && this.isCustomStationControllable && Number.isFinite(deck.duration) && deck.duration > 1) {
+        this.customTrackDuration = deck.duration;
         this._emit();
       }
     });
@@ -977,6 +1088,11 @@ export class RadioAudioController {
         this.overlapTriggered = false;
         this.currentTrackTitle = afterDj.title;
         this.currentArtist = afterDj.artist;
+        this.currentAlbum = afterDj.album || "";
+        this.currentYear = afterDj.year || "";
+        this.currentCoverUrl = afterDj.coverUrl || null;
+        this.customTrackIndex = afterDj.scheduleIndex != null ? afterDj.scheduleIndex : 0;
+        this.customTrackCount = afterDj.totalTracks || 0;
         this.currentSegmentKind = afterDj.kind;
         this._playUrlOnPrimary(songUrl, 0, afterDj.segmentDuration, false, 0.0, false, false, afterDj);
         this._rampDeckVolume(this.primaryDeck, cue.duckVolume, 0.65);
@@ -1005,6 +1121,9 @@ export class RadioAudioController {
         this.activeScheduleIndex = segment.scheduleIndex;
         this.currentTrackTitle = segment.title;
         this.currentArtist = segment.artist;
+        this.currentAlbum = segment.album || "";
+        this.currentYear = segment.year || "";
+        this.currentCoverUrl = segment.coverUrl || null;
         this.currentSegmentKind = segment.kind;
         this._updateMediaSession();
         this._emit();
@@ -1028,6 +1147,9 @@ export class RadioAudioController {
     this.activeScheduleIndex = promotedSeg.scheduleIndex;
     this.currentTrackTitle = promotedSeg.title;
     this.currentArtist = promotedSeg.artist;
+    this.currentAlbum = promotedSeg.album || "";
+    this.currentYear = promotedSeg.year || "";
+    this.currentCoverUrl = promotedSeg.coverUrl || null;
     this.currentSegmentKind = promotedSeg.kind;
     this.isBuffering = false;
 
@@ -1231,6 +1353,17 @@ export class RadioAudioController {
       return;
     }
 
+    if (this.isCustomStationControllable) {
+      if (this.primaryDeck.src && Number.isFinite(this.primaryDeck.currentTime)) {
+        this.customTrackElapsed = this.primaryDeck.currentTime;
+        if (Number.isFinite(this.primaryDeck.duration) && this.primaryDeck.duration > 1) {
+          this.customTrackDuration = this.primaryDeck.duration;
+        }
+      }
+      this._emit();
+      return;
+    }
+
     // Live track title ticker for continuous streams & demo mode
     if (this.activeSegment && (this.activeSegment.isContinuousRecording || !this.activeSegment.clip)) {
       const lib = this.librariesByStation.get(this.currentStation.id);
@@ -1251,6 +1384,13 @@ export class RadioAudioController {
     if (seg) {
       this.currentTrackTitle = seg.title;
       this.currentArtist = seg.artist;
+      this.currentAlbum = seg.album || "";
+      this.currentYear = seg.year || "";
+      this.currentCoverUrl = seg.coverUrl || null;
+      this.customTrackIndex = seg.scheduleIndex != null ? seg.scheduleIndex : 0;
+      this.customTrackCount = seg.totalTracks || (lib && lib.tracks ? lib.tracks.length : 0);
+      this.customTrackElapsed = seg.offsetInSegment || 0;
+      this.customTrackDuration = seg.segmentDuration || 180;
       this.currentSegmentKind = this.isPlaying ? seg.kind : "off";
     }
     this.currentSourceStatus = lib ? lib.sourceStatus : "demo";
@@ -1330,10 +1470,12 @@ export class RadioAudioController {
     navigator.mediaSession.setActionHandler("pause", () => { if (this.isPlaying) this.turnRadioOff(); });
     navigator.mediaSession.setActionHandler("nexttrack", () => {
       if (this.activeTier === "onDemand") this.stepEpisode(1);
+      else if (this.isCustomStationControllable) this.stepCustomTrack(1);
       else window.dispatchEvent(new CustomEvent("vice-step-station", { detail: 1 }));
     });
     navigator.mediaSession.setActionHandler("previoustrack", () => {
       if (this.activeTier === "onDemand") this.stepEpisode(-1);
+      else if (this.isCustomStationControllable) this.stepCustomTrack(-1);
       else window.dispatchEvent(new CustomEvent("vice-step-station", { detail: -1 }));
     });
   }
@@ -1350,12 +1492,15 @@ export class RadioAudioController {
           artwork: [{ src: art, sizes: "512x512", type: "image/png" }]
         });
       } else {
-        const art = `${location.origin}${this.currentStation.logoUrl}`;
+        const art = `${location.origin}${this.currentCoverUrl || this.currentStation.logoUrl}`;
+        const albumMeta = this.currentAlbum
+          ? (this.currentYear ? `${this.currentAlbum} (${this.currentYear})` : this.currentAlbum)
+          : this.currentStation.name;
         navigator.mediaSession.metadata = new MediaMetadata({
           title: this.currentTrackTitle,
-          artist: this.isPlaying ? `${this.currentStation.name} (${this.currentStation.frequency}) • ${this.currentArtist}` : "Vice Radio",
-          album: this.currentStation.name,
-          artwork: [{ src: art, sizes: "512x512", type: "image/png" }]
+          artist: this.isPlaying ? (this.currentArtist || `${this.currentStation.name} (${this.currentStation.frequency})`) : "Vice Radio",
+          album: albumMeta,
+          artwork: [{ src: art, sizes: "512x512" }]
         });
       }
     }

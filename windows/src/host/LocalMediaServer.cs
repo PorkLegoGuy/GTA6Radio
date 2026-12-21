@@ -133,8 +133,11 @@ namespace ViceRadioWin
 
                 string path = ctx.Request.Url.AbsolutePath;
                 if (path == "/api/config") { HandleConfig(ctx); return; }
+                if (path == "/api/screens") { WriteJson(ctx, NativeShell.GetScreenDescriptors()); return; }
                 if (path == "/api/library") { WriteJson(ctx, GetLibrarySnapshot()); return; }
                 if (path == "/api/rescan") { WriteJson(ctx, RescanLibrary()); return; }
+                if (path == "/api/custom-logo") { HandleCustomLogo(ctx); return; }
+                if (path == "/api/media-cover") { HandleMediaCover(ctx); return; }
                 if (path == "/api/media") { HandleLocalMedia(ctx); return; }
                 if (path == "/api/proxy-audio") { HandleProxyAudio(ctx); return; }
                 if (path == "/api/proxy-manifest") { HandleProxyManifest(ctx); return; }
@@ -169,9 +172,28 @@ namespace ViceRadioWin
             WriteJson(ctx, getConfig());
         }
 
+        private static string GetQueryParam(HttpListenerRequest req, string key)
+        {
+            if (req == null || req.Url == null || string.IsNullOrEmpty(req.Url.Query)) return "";
+            string q = req.Url.Query.TrimStart('?');
+            string[] pairs = q.Split('&');
+            string prefix = key + "=";
+            for (int i = 0; i < pairs.Length; i++)
+            {
+                string p = pairs[i];
+                if (p.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                {
+                    string rawVal = p.Substring(prefix.Length).Replace("+", "%20");
+                    try { return Uri.UnescapeDataString(rawVal); }
+                    catch { return rawVal; }
+                }
+            }
+            return "";
+        }
+
         private void HandleLocalMedia(HttpListenerContext ctx)
         {
-            string token = ctx.Request.QueryString["id"];
+            string token = GetQueryParam(ctx.Request, "id");
             if (string.IsNullOrEmpty(token))
             {
                 ctx.Response.StatusCode = 400;
@@ -188,9 +210,81 @@ namespace ViceRadioWin
             ServeFileWithRange(ctx, fullPath, MimeTypeFor(fullPath), false);
         }
 
+        private void HandleMediaCover(HttpListenerContext ctx)
+        {
+            string token = GetQueryParam(ctx.Request, "id");
+            if (string.IsNullOrEmpty(token))
+            {
+                ctx.Response.StatusCode = 400;
+                ctx.Response.Close();
+                return;
+            }
+            string fullPath = scanner.ResolveTokenToPath(token);
+            if (string.IsNullOrEmpty(fullPath) || !File.Exists(fullPath))
+            {
+                ctx.Response.StatusCode = 404;
+                ctx.Response.Close();
+                return;
+            }
+            string mime;
+            byte[] cover = AudioMetadataReader.ExtractCoverBytes(fullPath, out mime);
+            if (cover != null && cover.Length > 16)
+            {
+                ctx.Response.StatusCode = 200;
+                ctx.Response.ContentType = string.IsNullOrEmpty(mime) ? "image/jpeg" : mime;
+                ctx.Response.Headers["Cache-Control"] = "public, max-age=86400";
+                ctx.Response.ContentLength64 = cover.Length;
+                ctx.Response.OutputStream.Write(cover, 0, cover.Length);
+                ctx.Response.Close();
+                return;
+            }
+            ctx.Response.StatusCode = 404;
+            ctx.Response.Close();
+        }
+
+        private void HandleCustomLogo(HttpListenerContext ctx)
+        {
+            string safePath = GetQueryParam(ctx.Request, "path").Trim();
+            if (!string.IsNullOrEmpty(safePath) && File.Exists(safePath))
+            {
+                string ext = Path.GetExtension(safePath).ToLowerInvariant();
+                if (ext == ".png" || ext == ".webp" || ext == ".jpg" || ext == ".jpeg" || ext == ".gif" || ext == ".bmp" || ext == ".svg")
+                {
+                    ServeFileWithRange(ctx, safePath, MimeTypeFor(safePath), false);
+                    return;
+                }
+            }
+            string stationId = GetQueryParam(ctx.Request, "id");
+            AppConfig cfg = getConfig();
+            if (!string.IsNullOrEmpty(stationId) && cfg != null && cfg.customStations != null)
+            {
+                foreach (CustomStationConfig cs in cfg.customStations)
+                {
+                    if (cs != null && string.Equals(cs.id, stationId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (!string.IsNullOrWhiteSpace(cs.logoPath) && File.Exists(cs.logoPath))
+                        {
+                            ServeFileWithRange(ctx, cs.logoPath, MimeTypeFor(cs.logoPath), false);
+                            return;
+                        }
+                        break;
+                    }
+                }
+            }
+            string fallback = Path.Combine(assetsRoot, "brand-mark-cutout.png");
+            if (!File.Exists(fallback)) fallback = Path.Combine(assetsRoot, "AppIcon.png");
+            if (File.Exists(fallback))
+            {
+                ServeFileWithRange(ctx, fallback, MimeTypeFor(fallback), true);
+                return;
+            }
+            ctx.Response.StatusCode = 404;
+            ctx.Response.Close();
+        }
+
         private void HandleProxyAudio(HttpListenerContext ctx)
         {
-            string rawUrl = ctx.Request.QueryString["url"];
+            string rawUrl = GetQueryParam(ctx.Request, "url");
             if (string.IsNullOrWhiteSpace(rawUrl) ||
                 (!rawUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase) &&
                  !rawUrl.StartsWith("http://", StringComparison.OrdinalIgnoreCase)))
@@ -295,7 +389,7 @@ namespace ViceRadioWin
 
         private void HandleProxyManifest(HttpListenerContext ctx)
         {
-            string rawUrl = ctx.Request.QueryString["url"];
+            string rawUrl = GetQueryParam(ctx.Request, "url");
             if (string.IsNullOrWhiteSpace(rawUrl))
             {
                 ctx.Response.StatusCode = 400;
@@ -687,6 +781,8 @@ namespace ViceRadioWin
             if (ext == ".png") return "image/png";
             if (ext == ".webp") return "image/webp";
             if (ext == ".jpg" || ext == ".jpeg") return "image/jpeg";
+            if (ext == ".gif") return "image/gif";
+            if (ext == ".bmp") return "image/bmp";
             if (ext == ".svg") return "image/svg+xml";
             if (ext == ".ico") return "image/x-icon";
             if (ext == ".ogg" || ext == ".oga") return "audio/ogg";

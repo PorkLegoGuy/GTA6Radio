@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -42,6 +43,15 @@ namespace ViceRadioWin
         {
             public int X;
             public int Y;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct RECT
+        {
+            public int Left;
+            public int Top;
+            public int Right;
+            public int Bottom;
         }
 
         [StructLayout(LayoutKind.Sequential)]
@@ -93,6 +103,123 @@ namespace ViceRadioWin
 
         [DllImport("user32.dll")]
         public static extern bool SetForegroundWindow(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetForegroundWindow();
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetDesktopWindow();
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetShellWindow();
+
+        [DllImport("user32.dll")]
+        private static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
+
+        [DllImport("user32.dll", CharSet = CharSet.Auto)]
+        private static extern int GetClassName(IntPtr hWnd, System.Text.StringBuilder lpClassName, int nMaxCount);
+
+        public static List<Screen> GetOrderedScreens()
+        {
+            var list = new List<Screen>();
+            try
+            {
+                Screen[] all = Screen.AllScreens;
+                if (all != null && all.Length > 0)
+                {
+                    list.AddRange(all);
+                    // Screen 1 = PrimaryScreen first, then sorted left-to-right, top-to-bottom
+                    list.Sort(delegate(Screen a, Screen b)
+                    {
+                        if (a.Primary != b.Primary) return a.Primary ? -1 : 1;
+                        if (a.Bounds.Left != b.Bounds.Left) return a.Bounds.Left.CompareTo(b.Bounds.Left);
+                        return a.Bounds.Top.CompareTo(b.Bounds.Top);
+                    });
+                }
+            }
+            catch { }
+            if (list.Count == 0 && Screen.PrimaryScreen != null)
+            {
+                list.Add(Screen.PrimaryScreen);
+            }
+            return list;
+        }
+
+        public static List<ScreenDescriptor> GetScreenDescriptors()
+        {
+            var ordered = GetOrderedScreens();
+            var result = new List<ScreenDescriptor>(ordered.Count);
+            for (int i = 0; i < ordered.Count; i++)
+            {
+                Screen s = ordered[i];
+                result.Add(new ScreenDescriptor
+                {
+                    id = "screen:" + i,
+                    index = i,
+                    number = i + 1,
+                    isPrimary = s.Primary,
+                    width = s.Bounds.Width,
+                    height = s.Bounds.Height,
+                    left = s.Bounds.Left,
+                    top = s.Bounds.Top,
+                    deviceName = s.DeviceName ?? ("DISPLAY" + (i + 1))
+                });
+            }
+            return result;
+        }
+
+        public static Screen ResolveTargetScreen(string spec)
+        {
+            var ordered = GetOrderedScreens();
+            if (ordered.Count == 0) return Screen.PrimaryScreen;
+
+            if (!string.IsNullOrWhiteSpace(spec))
+            {
+                string trimmed = spec.Trim();
+                if (trimmed.Equals("cursor", StringComparison.OrdinalIgnoreCase))
+                {
+                    return Screen.FromPoint(GetMousePosition());
+                }
+                if (trimmed.StartsWith("screen:", StringComparison.OrdinalIgnoreCase))
+                {
+                    int idx;
+                    if (int.TryParse(trimmed.Substring(7).Trim(), out idx) && idx >= 0 && idx < ordered.Count)
+                    {
+                        return ordered[idx];
+                    }
+                }
+            }
+            // Default: Screen 1 (Primary monitor)
+            return ordered[0];
+        }
+
+        public static bool IsForegroundFullscreenOnScreen(Screen scr, IntPtr ignoreHwnd)
+        {
+            if (scr == null) return false;
+            try
+            {
+                IntPtr fg = GetForegroundWindow();
+                if (fg == IntPtr.Zero || fg == ignoreHwnd || fg == GetDesktopWindow() || fg == GetShellWindow())
+                {
+                    return false;
+                }
+                var sb = new System.Text.StringBuilder(64);
+                GetClassName(fg, sb, sb.Capacity);
+                string cls = sb.ToString();
+                if (cls == "Progman" || cls == "WorkerW" || cls == "Shell_TrayWnd" || cls == "Shell_SecondaryTrayWnd")
+                {
+                    return false;
+                }
+                RECT r;
+                if (!GetWindowRect(fg, out r)) return false;
+                Rectangle b = scr.Bounds;
+                return r.Left <= b.Left && r.Top <= b.Top && r.Right >= b.Right && r.Bottom >= b.Bottom;
+            }
+            catch
+            {
+                return false;
+            }
+        }
 
         [DllImport("user32.dll")]
         public static extern bool SetProcessDpiAwarenessContext(IntPtr dpiContext);

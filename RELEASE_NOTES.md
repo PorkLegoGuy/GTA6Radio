@@ -1,17 +1,14 @@
-## Vice Radio v1.0.17 (Build 22)
+## Vice Radio v1.0.18 (Build 23)
 
 ### 新增与优化
-- **全 12 代 GTA 电台曲库整合（GTA I – GTA VI）**：收录历代 12 部作品共 159 个官方电台与 7 档 GTA VI 随选播客，默认接入 `gtamusic.fun` 在线音源（隐藏明文地址），并支持自建 `manifest.json` / R2 / NAS 自定义源（详见 [自定义音源指南](docs/CUSTOM_SOURCE_GUIDE.md)）。
-- **iOS & Android 全屏首页与圆形 5 代轮盘**：
-  - 全屏历代滑页首页，默认停留在 GTA VI，点进即自动播放；顶部左上角换为应用图标徽标，滑动或轻点底部指示条呼出历代快速切换条。
-  - iOS 全局原生适配 iOS 26+ Liquid Glass（低系统版本自动回退毛玻璃），并针对 iPhone Duo / 宽屏做轻量化自适应布局；5 代经典轮盘在 iOS 与 Android 均升级为与桌面端一致的圆形台标。
-- **macOS 底栏一体化与自定义定时**：
-  - 底部 12 代切换条无边框并排平铺于原生 macOS Dock 上方，播放中的版本常驻放大并支持指针平滑跟随放大。
-  - iOS、Android 与 macOS 三端均新增 **自定义定时关闭**（预设 15–90 分钟及自定义 1–480 分钟），同步精简三端设置页说明文案。
-- **Android WAiNK 望尻相机完整修复**：内置 `YOLO11n-seg-384` ONNX 实机分割模型（支持可选 640 模型增强），修复 CameraX 实时分割与三段扫描填充动画。
+- **自建本地电台（Self Radio）**：
+  - 支持自定义电台名称、频率、台标图片与任意本地音频文件夹（零拷贝直读 `MP3` / `FLAC` / `M4A` / `OGG` / `Opus` / `WAV` / `AAC`），自动出现在 GTA VI 电台列表末尾及底部 Dock 栏专属「自建台」分类，可选 24/7 随机编排或按顺序播放。
+  - **完整歌曲元数据与专辑封面展示**：原生解析音频内嵌标签（`ID3v2` / `FLAC Vorbis & Picture` / `MP4 ilst` / `OGG`）及目录封面图，在 GTA VI 横排、GTA V 轮盘与系统媒体控制中心实时展示歌名、歌手、专辑、年份与专辑封面。
+  - **手动切歌与播放控制**：自建电台下支持手动上一首 / 下一首（HUD 按钮、键盘 `[` / `]`、系统多媒体键）、原地暂停/继续与进度条拖拽定位。
+- **多显示器呼出屏幕选择 & 桌面体验增强**：
+  - 支持指定 HUD 呼出屏幕（默认主屏幕 1 / 跟随鼠标所在屏幕 / 固定指定屏幕），支持设置页一键预览、系统托盘右键菜单快速切换及多屏热插拔自适应。
+  - 新增全屏独占应用防误触开关（全屏游戏/视频时自动暂停顶部边缘悬停呼出，保留快捷键）、系统托盘图标鼠标中键一键开关广播，以及全局切换历代作品快捷键（默认 `Alt+Up` / `Alt+Down`）。
 
 ### 构建产物
-- `ViceRadio-macOS.dmg`：macOS 14.0+ 原生桌面版安装包（`v1.0.17` Build `22`）
-- `ViceRadio-v1.0.17.apk`：Android `v1.0.17` (`versionCode 22`，R8 Release)
-- `ViceRadio.ipa`：iOS `v1.0.17` (Build `22`)
-- `ViceRadio-Setup.exe`：Windows 10/11 通用安装包（CI 自动构建归档）
+- `ViceRadio-Setup.exe`：Windows 10/11 原生双架构通用安装包（`x64 + ARM64`，`v1.0.18` Build `23`）
+- `ViceRadio-macOS.dmg` / `ViceRadio-v1.0.18.apk` / `ViceRadio.ipa`：待 macOS 端同步上传更新
