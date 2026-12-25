@@ -77,6 +77,31 @@ struct GTAGame: Identifiable, Hashable, Sendable {
     }
 }
 
+struct CustomStationConfig: Codable, Hashable, Identifiable, Sendable {
+    var id: String
+    var name: String
+    var frequency: String
+    var folderPath: String
+    var logoPath: String?
+    var shuffle: Bool
+
+    init(
+        id: String = "custom-\(UUID().uuidString.prefix(8).lowercased())",
+        name: String,
+        frequency: String = "108.0 FM",
+        folderPath: String = "",
+        logoPath: String? = nil,
+        shuffle: Bool = true
+    ) {
+        self.id = id
+        self.name = name
+        self.frequency = frequency
+        self.folderPath = folderPath
+        self.logoPath = logoPath
+        self.shuffle = shuffle
+    }
+}
+
 struct RadioStation: Identifiable, Hashable, Sendable {
     let id: String
     let gameID: String
@@ -97,6 +122,9 @@ struct RadioStation: Identifiable, Hashable, Sendable {
     let synthGenre: SynthGenre
     let defaultStreamURL: URL?
     let fallbackStreamURL: URL?
+    let isCustomStation: Bool
+    let shuffle: Bool
+    let customLogoPath: String?
 
     init(
         id: String,
@@ -117,7 +145,10 @@ struct RadioStation: Identifiable, Hashable, Sendable {
         songList: [String],
         synthGenre: SynthGenre,
         defaultStreamURL: URL?,
-        fallbackStreamURL: URL?
+        fallbackStreamURL: URL?,
+        isCustomStation: Bool = false,
+        shuffle: Bool = true,
+        customLogoPath: String? = nil
     ) {
         self.id = id
         self.gameID = gameID
@@ -138,6 +169,9 @@ struct RadioStation: Identifiable, Hashable, Sendable {
         self.synthGenre = synthGenre
         self.defaultStreamURL = defaultStreamURL
         self.fallbackStreamURL = fallbackStreamURL
+        self.isCustomStation = isCustomStation
+        self.shuffle = shuffle
+        self.customLogoPath = customLogoPath
     }
 
     static let radioOff = RadioStation(

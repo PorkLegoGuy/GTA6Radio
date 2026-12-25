@@ -85,4 +85,20 @@ final class ViceRadioMacTests: XCTestCase {
         XCTAssertEqual(MacLocalPackScanner.resolveStationSlug(for: ["RadioPacks", "v-rock", "song.ogg"]), "v-rock")
         XCTAssertEqual(MacLocalPackScanner.resolveStationSlug(for: ["RadioPacks", "wktt", "DJ & Idents", "id.m4a"]), "wktt")
     }
+
+    func testV1018ConfigAndSelfRadioCatalogMerge() {
+        defer { RadioCatalog.shared.applyCustomStations([]) }
+        let def = MacAppConfig.makeDefault()
+        XCTAssertEqual(def.targetScreen, "primary")
+        XCTAssertTrue(def.pauseInFullscreenExclusive)
+        XCTAssertEqual(def.hotkeyPrevGame, "Option+Up")
+        XCTAssertEqual(def.hotkeyNextGame, "Option+Down")
+        XCTAssertNotNil(MacHotkeyManager.parseHotkey(def.hotkeyPrevGame))
+        XCTAssertNotNil(MacHotkeyManager.parseHotkey(def.hotkeyNextGame))
+
+        let cs = CustomStationConfig(id: "custom-mac", name: "Mac Self FM", frequency: "107.9 FM", folderPath: "/tmp", shuffle: false)
+        RadioCatalog.shared.applyCustomStations([cs])
+        XCTAssertEqual(RadioCatalog.shared.playableStations.count, 24)
+        XCTAssertEqual(RadioCatalog.shared.game(id: "custom")?.stations.first?.name, "Mac Self FM")
+    }
 }

@@ -4,6 +4,7 @@ import android.util.Base64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 import java.net.HttpURLConnection
@@ -48,17 +49,38 @@ object VehicleIdentifierService {
 
     suspend fun identifyVehicle(
         jpegBytes: ByteArray,
-        endpoint: String,
-        deviceId: String,
+        settings: ScannerSettingsStore,
         isChinese: Boolean,
         currency: ScannerCurrency
     ): VehicleIdentificationOutcome {
-        if (endpoint.isBlank() || jpegBytes.isEmpty()) {
+        val mode = settings.backendMode
+        val endpoint = if (mode == ScannerBackendMode.VISION_API) {
+            settings.effectiveVisionEndpoint
+        } else {
+            settings.effectiveWorkerEndpoint
+        }
+        val modelName = settings.visionModelName.trim()
+        if (endpoint.isBlank() || jpegBytes.isEmpty() || (mode == ScannerBackendMode.VISION_API && modelName.isBlank())) {
             return VehicleIdentificationOutcome.NeedsBackendConfiguration
         }
+        val prompt = settings.resolvedVisionPrompt(isChinese)
+        val apiKey = settings.visionApiKey.trim()
+        val workerToken = settings.workerAuthToken.trim()
+        val deviceId = settings.deviceId
         return withContext(Dispatchers.IO) {
             try {
-                val outcome = callWithTransportRetry(endpoint, jpegBytes, deviceId, isChinese, currency)
+                val outcome = if (mode == ScannerBackendMode.VISION_API) {
+                    callOpenAiCompatibleVisionApi(
+                        endpoint = endpoint,
+                        apiKey = apiKey,
+                        model = modelName,
+                        prompt = prompt,
+                        jpegBytes = jpegBytes,
+                        isChinese = isChinese
+                    )
+                } else {
+                    callWithTransportRetry(endpoint, jpegBytes, deviceId, workerToken, isChinese, currency)
+                }
                 when (outcome) {
                     is VehicleDecodeOutcome.Vehicle -> VehicleIdentificationOutcome.Identified(outcome.result)
                     is VehicleDecodeOutcome.NotAVehicle -> VehicleIdentificationOutcome.NotAVehicle(
@@ -86,14 +108,15 @@ object VehicleIdentifierService {
         endpoint: String,
         jpegBytes: ByteArray,
         deviceId: String,
+        workerToken: String,
         isChinese: Boolean,
         currency: ScannerCurrency
     ): VehicleDecodeOutcome {
         return try {
-            callWorkerApi(endpoint, jpegBytes, deviceId, isChinese, currency)
+            callWorkerApi(endpoint, jpegBytes, deviceId, workerToken, isChinese, currency)
         } catch (e: IOException) {
             delay(200L)
-            callWorkerApi(endpoint, jpegBytes, deviceId, isChinese, currency)
+            callWorkerApi(endpoint, jpegBytes, deviceId, workerToken, isChinese, currency)
         }
     }
 
@@ -101,6 +124,7 @@ object VehicleIdentifierService {
         endpoint: String,
         jpegBytes: ByteArray,
         deviceId: String,
+        workerToken: String,
         isChinese: Boolean,
         currency: ScannerCurrency
     ): VehicleDecodeOutcome {
@@ -120,6 +144,9 @@ object VehicleIdentifierService {
             setRequestProperty("Content-Type", "application/json")
             setRequestProperty("X-Device-Id", deviceId)
             setRequestProperty("X-Scanner-Client", "ViceRadio-Android")
+            if (workerToken.isNotEmpty()) {
+                setRequestProperty("Authorization", "Bearer $workerToken")
+            }
         }
         try {
             conn.outputStream.use { it.write(bodyBytes) }
@@ -138,6 +165,86 @@ object VehicleIdentifierService {
                 throw HttpStatusException(message)
             }
             return decodeScanOutcome(text, isAIIdentified = true)
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun callOpenAiCompatibleVisionApi(
+        endpoint: String,
+        apiKey: String,
+        model: String,
+        prompt: String,
+        jpegBytes: ByteArray,
+        isChinese: Boolean
+    ): VehicleDecodeOutcome {
+        val dataUri = "data:image/jpeg;base64," + Base64.encodeToString(jpegBytes, Base64.NO_WRAP)
+        val contentArr = JSONArray()
+            .put(JSONObject().put("type", "text").put("text", prompt))
+            .put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", dataUri)))
+        val messagesArr = JSONArray()
+            .put(JSONObject().put("role", "user").put("content", contentArr))
+        val bodyBytes = JSONObject()
+            .put("model", model)
+            .put("temperature", 0.1)
+            .put("max_tokens", 240)
+            .put("messages", messagesArr)
+            .toString()
+            .toByteArray(Charsets.UTF_8)
+
+        val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            doOutput = true
+            connectTimeout = 30_000
+            readTimeout = 35_000
+            setRequestProperty("Content-Type", "application/json")
+            if (apiKey.isNotEmpty()) {
+                setRequestProperty("Authorization", "Bearer $apiKey")
+            }
+        }
+        try {
+            conn.outputStream.use { it.write(bodyBytes) }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+            if (code !in 200..299) {
+                var message = if (isChinese) "视觉模型返回 HTTP $code" else "Vision API HTTP $code"
+                runCatching {
+                    val obj = JSONObject(text)
+                    val errObj = obj.optJSONObject("error")
+                    if (errObj != null && errObj.optString("message").isNotBlank()) {
+                        message = errObj.optString("message")
+                    } else if (obj.optString("error").isNotBlank()) {
+                        message = obj.optString("error")
+                    } else if (obj.optString("message").isNotBlank()) {
+                        message = obj.optString("message")
+                    }
+                }
+                throw HttpStatusException(message)
+            }
+            val parsedChoices = runCatching {
+                val root = JSONObject(text)
+                val choices = root.optJSONArray("choices")
+                if (choices != null && choices.length() > 0) {
+                    val msg = choices.optJSONObject(0)?.optJSONObject("message")
+                    val content = msg?.opt("content")
+                    when (content) {
+                        is String -> content
+                        is JSONArray -> buildString {
+                            for (i in 0 until content.length()) {
+                                val t = content.optJSONObject(i)?.optString("text").orEmpty()
+                                if (t.isNotEmpty()) {
+                                    if (isNotEmpty()) append('\n')
+                                    append(t)
+                                }
+                            }
+                        }
+                        else -> null
+                    }
+                } else null
+            }.getOrNull()
+
+            return decodeScanOutcome(parsedChoices ?: text, isAIIdentified = true)
         } finally {
             conn.disconnect()
         }

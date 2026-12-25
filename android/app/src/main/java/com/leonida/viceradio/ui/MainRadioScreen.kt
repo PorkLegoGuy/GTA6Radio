@@ -104,8 +104,7 @@ fun MainRadioScreen(controller: RadioController) {
                     isChinese = state.isChinese,
                     isLandscape = isLandscape,
                     onBackHome = { isShowingHome = true },
-                    onSelectTier = { controller.setActiveTier(it) },
-                    onOpenScanner = { showScanner = true }
+                    onSelectTier = { controller.setActiveTier(it) }
                 )
 
                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -173,8 +172,7 @@ private fun TopHUDHeader(
     isChinese: Boolean,
     isLandscape: Boolean,
     onBackHome: () -> Unit,
-    onSelectTier: (RadioTier) -> Unit,
-    onOpenScanner: () -> Unit
+    onSelectTier: (RadioTier) -> Unit
 ) {
     val context = LocalContext.current
     val gameLogo = remember(game?.logoAsset) {
@@ -212,18 +210,6 @@ private fun TopHUDHeader(
                 }
             }
             Spacer(Modifier.weight(1f))
-            // Compact native-style WAiNK Scanner entry button
-            Box(
-                modifier = Modifier
-                    .size(if (isLandscape) 28.dp else 30.dp)
-                    .clip(CircleShape)
-                    .background(Color(0x88140E1D))
-                    .border(1.dp, Color.White.copy(alpha = 0.24f), CircleShape)
-                    .clickable(onClick = onOpenScanner),
-                contentAlignment = Alignment.Center
-            ) {
-                WAiNKGradientBadge(size = if (isLandscape) 19.dp else 21.dp)
-            }
         }
 
         if (game?.hasOnDemand != false) {

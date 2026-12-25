@@ -47,6 +47,8 @@ struct MacGTA6HudView: View {
 
                 if controller.hudTier == .onDemand, let ep = controller.currentEpisode {
                     onDemandSeekRow(episode: ep)
+                } else if controller.isCustomStationControllable {
+                    selfRadioControlRow
                 }
             }
             .padding(.horizontal, 22)
@@ -374,9 +376,70 @@ struct MacGTA6HudView: View {
                         .foregroundStyle(Color.white.opacity(0.88))
                         .lineLimit(1)
                 }
+                if !isMuted && (!controller.currentAlbum.isEmpty || !controller.currentYear.isEmpty) {
+                    let sub = [controller.currentAlbum, controller.currentYear].filter { !$0.isEmpty }.joined(separator: " · ")
+                    Text(sub)
+                        .font(.system(size: 12, weight: .regular))
+                        .foregroundStyle(Color.white.opacity(0.72))
+                        .lineLimit(1)
+                }
             }
         }
         .shadow(color: .black.opacity(0.90), radius: 8, y: 2)
+    }
+
+    private var selfRadioControlRow: some View {
+        let total = max(1, controller.customTrackDuration)
+        let elapsed = min(max(0, controller.customTrackElapsed), total)
+        return HStack(spacing: 10) {
+            if let art = controller.currentTrackArtwork {
+                Image(nsImage: art)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: 32, height: 32)
+                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            }
+            Text("\(controller.customTrackIndex)/\(controller.customTrackCount)")
+                .font(.system(size: 11, weight: .bold, design: .monospaced))
+                .foregroundStyle(Color.cyan)
+
+            Button { controller.stepCustomTrack(delta: -1) } label: {
+                Image(systemName: "backward.fill")
+                    .font(.system(size: 11, weight: .bold))
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+
+            Button { controller.togglePlayPause() } label: {
+                Image(systemName: controller.isPlaying ? "pause.fill" : "play.fill")
+                    .font(.system(size: 11, weight: .bold))
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+
+            Button { controller.stepCustomTrack(delta: 1) } label: {
+                Image(systemName: "forward.fill")
+                    .font(.system(size: 11, weight: .bold))
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+
+            Text(formatSeconds(elapsed))
+                .font(.system(size: 11, design: .monospaced))
+                .foregroundStyle(.white.opacity(0.85))
+            Slider(
+                value: Binding(
+                    get: { elapsed },
+                    set: { controller.seekCustomTrack(to: $0) }
+                ),
+                in: 0...total
+            )
+            .frame(width: 190)
+            Text(formatSeconds(total))
+                .font(.system(size: 11, design: .monospaced))
+                .foregroundStyle(.white.opacity(0.85))
+        }
+        .padding(.top, 4)
     }
 
     private func onDemandSeekRow(episode: OnDemandEpisode) -> some View {

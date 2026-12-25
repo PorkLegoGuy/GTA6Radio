@@ -169,6 +169,60 @@ enum MacLocalPackScanner {
             }
         }
 
+        // Scan Self Radio custom stations directly from user-selected folders (zero-copy)
+        for cs in config.customStations {
+            let trimmedFolder = cs.folderPath.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmedFolder.isEmpty else { continue }
+            let folderURL = URL(fileURLWithPath: trimmedFolder, isDirectory: true)
+            var isDir: ObjCBool = false
+            guard fm.fileExists(atPath: folderURL.path, isDirectory: &isDir), isDir.boolValue else { continue }
+            guard let enumerator = fm.enumerator(
+                at: folderURL,
+                includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey],
+                options: [.skipsHiddenFiles]
+            ) else { continue }
+
+            var folderCoverURL: URL?
+            var audioFiles: [URL] = []
+            for case let fileURL as URL in enumerator {
+                let fname = fileURL.lastPathComponent.lowercased()
+                if folderCoverURL == nil && ["cover.jpg", "cover.jpeg", "cover.png", "folder.jpg", "folder.png", "front.jpg", "front.png", "artwork.jpg", "artwork.png"].contains(fname) {
+                    folderCoverURL = fileURL
+                    continue
+                }
+                if supportedExtensions.contains(fileURL.pathExtension.lowercased()) {
+                    audioFiles.append(fileURL)
+                }
+            }
+            audioFiles.sort { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+            var lib = StationAudioLibrary(stationId: cs.id, sourceStatus: .localFiles)
+            for fileURL in audioFiles {
+                let rel = relativeComponents(of: fileURL, base: folderURL).joined(separator: "/")
+                let meta = extractAudioMetadata(from: fileURL, fallbackArtist: cs.name)
+                let vals = try? fileURL.resourceValues(forKeys: [.fileSizeKey])
+                let clip = AudioClip(
+                    id: "\(cs.id)-\(rel.isEmpty ? fileURL.lastPathComponent : rel)",
+                    title: meta.title,
+                    artist: meta.artist,
+                    album: meta.album,
+                    year: meta.year,
+                    kind: .music,
+                    duration: meta.duration,
+                    localURL: fileURL,
+                    remoteURL: nil,
+                    relativePath: rel.isEmpty ? fileURL.lastPathComponent : rel,
+                    byteSize: Int64(vals?.fileSize ?? 0),
+                    artworkURL: folderCoverURL,
+                    embeddedArtworkData: meta.embeddedArtwork
+                )
+                lib.tracks.append(clip)
+                result.totalLocalFiles += 1
+            }
+            if !lib.isEmpty {
+                result.libraries[cs.id] = lib
+            }
+        }
+
         // Offline Cache directory scan
         let cacheRoot = MacConfigStore.cacheDir
         if let cacheFiles = try? fm.contentsOfDirectory(at: cacheRoot, includingPropertiesForKeys: [.fileSizeKey], options: [.skipsHiddenFiles]) {
@@ -364,6 +418,39 @@ enum MacLocalPackScanner {
         case .talk: lib.tracks.append(clip)
         case .demo, .off: break
         }
+    }
+
+    static func extractAudioMetadata(from url: URL, fallbackArtist: String) -> (title: String, artist: String, album: String, year: String, duration: TimeInterval, embeddedArtwork: Data?) {
+        let ext = url.pathExtension.lowercased()
+        let dur = probeDurationSync(url: url, fallback: ext == "ogg" ? 190 : 180)
+        let parsed = parseArtistTrack(url.deletingPathExtension().lastPathComponent, fallbackArtist: fallbackArtist)
+        var title = parsed.title
+        var artist = parsed.artist
+        var album = ""
+        var year = ""
+        var embeddedArt: Data?
+
+        if ext != "ogg" {
+            let asset = AVURLAsset(url: url)
+            for item in asset.commonMetadata {
+                if item.commonKey == .commonKeyTitle, let v = item.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines), !v.isEmpty {
+                    title = v
+                } else if item.commonKey == .commonKeyArtist, let v = item.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines), !v.isEmpty {
+                    artist = v
+                } else if item.commonKey == .commonKeyAlbumName, let v = item.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines), !v.isEmpty {
+                    album = v
+                } else if item.commonKey == .commonKeyCreationDate, let v = item.stringValue, v.count >= 4 {
+                    year = String(v.prefix(4))
+                } else if item.commonKey == .commonKeyArtwork, embeddedArt == nil {
+                    if let d = item.dataValue, !d.isEmpty {
+                        embeddedArt = d
+                    } else if let d = item.value as? Data, !d.isEmpty {
+                        embeddedArt = d
+                    }
+                }
+            }
+        }
+        return (title, artist, album, year, dur, embeddedArt)
     }
 
     private static func probeDurationSync(url: URL, fallback: TimeInterval) -> TimeInterval {

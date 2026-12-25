@@ -59,7 +59,7 @@
 - **23 个直播电台 + 7 档官方播客**：包含 `Drunk Kings`、`Final Act`、`Fuck, Marry, Murder`、`The Safe Trap`、`Vice City True Stories`、`The Sniper of La Perle`、`Thrillbilly Mud Club Radio`，支持进度拖拽与原地点击当前电台开关静音。
 - **双模式切台界面**：支持 GTA VI 横向电台条与经典 GTA V 圆形轮盘两种样式切换。
 - **电台细节还原**：24/7 时间轴同步、双轨 DJ 叠播混音（歌尾切入 DJ 旁白 / 新歌前奏渐入）、2.4kHz 模拟 FM 调频电流声与档位按键音、自动音量均衡（AGC）、定时关闭（`15 / 30 / 45 / 60 / 90` 分钟，最后 3 秒渐弱）。
-- **多种音源与离线缓存**：支持内置镜像源（含 `gtamusic.fun` 自动回落）、自定义 `manifest.json` / 音频目录链接，以及按电台手动或自动离线缓存。
+- **多种音源、自建本地电台与离线缓存**：支持 **Self Radio 自建本地电台**（自定义台标、本地音乐文件夹/多音频导入、内嵌封面与专辑解析、手动切歌与进度拖拽）、内置试用播放源、自定义 `manifest.json` / 音频目录链接（详见 [`docs/CUSTOM_SOURCE_GUIDE.md`](docs/CUSTOM_SOURCE_GUIDE.md)），以及按电台手动离线缓存。
 
 ### Windows 桌面端（`windows/`）
 - **全屏虚化 HUD**：调用系统 DWM 实时虚化背景；GTA VI 横排样式支持屏幕顶部悬停或快捷键呼出，GTA V 轮盘样式支持 30 槽位（23 电台 + 7 播客）悬浮圆形轮盘。
@@ -89,7 +89,7 @@
 
 ### iOS & Android 移动端（`GTA6Radio/`、`android/`）
 - **系统媒体控制**：iOS 接入 `MPNowPlayingInfoCenter`（支持灵动岛与锁屏全屏封面），Android 接入 Media3 锁屏与蓝牙耳机切台控制。
-- **WAiNK 望尻相机**：车辆轮廓扫描、车标切换、音效循环、历史记录与分享卡片（桌面端不包含此模块）。
+- **WAiNK 望尻相机（首页入口）**：车辆轮廓扫描、原厂/游戏恶搞车标切换、音效循环、历史记录与分享卡片；支持切换自建 Cloudflare Worker 或任意 OpenAI 兼容视觉大模型 API（内置提示词，配置说明见 [`docs/WAINK_SCANNER_GUIDE.md`](docs/WAINK_SCANNER_GUIDE.md)）。
 - **CarPlay 代码预留**：`GTA6Radio/CarPlay/CarPlaySceneDelegate.swift` 已包含 CarPlay 界面代码，默认关闭 Entitlement 以便免费 Apple ID 签名，拥有付费开发者账号后可在工程配置中开启。
 
 ---

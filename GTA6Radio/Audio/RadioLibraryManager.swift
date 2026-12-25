@@ -9,6 +9,8 @@ final class RadioLibraryManager: ObservableObject {
 
     @Published private(set) var librariesByStation: [String: StationAudioLibrary] = [:]
     @Published private(set) var customEpisodes: [OnDemandEpisode] = []
+    @Published private(set) var customStations: [CustomStationConfig] = []
+    @Published private(set) var pinnedOfflineStationIDs: Set<String> = []
     @Published private(set) var isRefreshingRemote = false
     @Published private(set) var lastSyncMessage: String?
     @Published private(set) var downloadingStations: Set<String> = []
@@ -101,8 +103,12 @@ final class RadioLibraryManager: ObservableObject {
     private static let trialSourceBaseURLKey = "gta6.trialSourceBaseURL"
     private static let autoCacheEnabledKey = "gta6.autoCacheEnabled"
     private static let r2OfflineMirrorMigrationKey = "gta6.r2OfflineMirrorV2"
+    private static let pinnedOfflineStationsKey = "gta6.pinnedOfflineStationIDs"
+    private static let pinnedOfflineMigrationKey = "gta6.pinnedOfflineMigrationV1"
+    private static let customStationsKey = "gta6.customStationsV1"
     private static let maxAutoCacheBytes: Int64 = 2_500_000_000
-    private static let supportedExtensions: Set<String> = ["m4a", "mp3", "aac", "wav", "caf", "mp4"]
+    static let supportedAudioExtensions: Set<String> = ["m4a", "mp3", "flac", "aac", "wav", "caf", "aiff", "mp4"]
+    private static let supportedExtensions: Set<String> = supportedAudioExtensions
 
     private var remoteManifest: AudioManifest?
     private var isAdjustingSourceToggles = false
@@ -120,6 +126,11 @@ final class RadioLibraryManager: ObservableObject {
     var documentsStationsURL: URL {
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         return docs.appendingPathComponent("Stations", isDirectory: true)
+    }
+
+    var customStationsRootURL: URL {
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        return docs.appendingPathComponent("CustomStations", isDirectory: true)
     }
 
     var cacheStationsURL: URL {
@@ -176,6 +187,30 @@ final class RadioLibraryManager: ObservableObject {
 
         ensureDirectoryStructure()
 
+        // Load pinned offline station IDs & migrate existing manual caches so auto-cache never deletes them
+        var loadedPinned = Set(defaults.stringArray(forKey: Self.pinnedOfflineStationsKey) ?? [])
+        if !defaults.bool(forKey: Self.pinnedOfflineMigrationKey) {
+            defaults.set(true, forKey: Self.pinnedOfflineMigrationKey)
+            if let existingFolders = try? FileManager.default.contentsOfDirectory(
+                at: cacheStationsURL,
+                includingPropertiesForKeys: [.isDirectoryKey],
+                options: [.skipsHiddenFiles]
+            ) {
+                for folder in existingFolders where directorySize(at: folder) > 4096 {
+                    loadedPinned.insert(Self.stationIDFromCacheFolderName(folder.lastPathComponent))
+                }
+            }
+            defaults.set(Array(loadedPinned), forKey: Self.pinnedOfflineStationsKey)
+        }
+        self.pinnedOfflineStationIDs = loadedPinned
+
+        // Load Self Radio custom stations and register into shared RadioCatalog
+        if let rawCustomData = defaults.data(forKey: Self.customStationsKey),
+           let decodedCustom = try? JSONDecoder().decode([CustomStationConfig].self, from: rawCustomData) {
+            self.customStations = decodedCustom
+        }
+        RadioCatalog.shared.applyCustomStations(self.customStations)
+
         if initialCustom,
            resolvedRemote.lowercased().hasSuffix(".json"),
            let cachedData = try? Data(contentsOf: cachedManifestURL),
@@ -194,6 +229,7 @@ final class RadioLibraryManager: ObservableObject {
     func ensureDirectoryStructure() {
         let fm = FileManager.default
         try? fm.createDirectory(at: documentsStationsURL, withIntermediateDirectories: true)
+        try? fm.createDirectory(at: customStationsRootURL, withIntermediateDirectories: true)
         try? fm.createDirectory(at: cacheStationsURL, withIntermediateDirectories: true)
     }
 
@@ -247,6 +283,16 @@ final class RadioLibraryManager: ObservableObject {
                     }
                     result[stationID] = lib
                 }
+            }
+        }
+
+        // 1b. Scan Self Radio custom stations (CustomStations/<id>/ or security-scoped / custom folderPath)
+        for cfg in customStations {
+            let stationDir = resolveCustomStationFolder(for: cfg)
+            var lib = StationAudioLibrary(stationId: cfg.id, sourceStatus: .localFiles)
+            scanCustomStationFolder(stationDir, stationID: cfg.id, stationName: cfg.name, into: &lib)
+            if !lib.isEmpty {
+                result[cfg.id] = lib
             }
         }
 
@@ -634,7 +680,6 @@ final class RadioLibraryManager: ObservableObject {
     }
 
     private func enforceCacheLimit(protectedStationID: String) {
-        guard totalCachedByteCount() > Self.maxAutoCacheBytes else { return }
         let fm = FileManager.default
         guard let folders = try? fm.contentsOfDirectory(
             at: cacheStationsURL,
@@ -642,18 +687,30 @@ final class RadioLibraryManager: ObservableObject {
             options: [.skipsHiddenFiles]
         ) else { return }
 
-        let protectedFolder = Self.cacheFolderName(for: protectedStationID)
-        let candidates = folders
-            .filter { $0.lastPathComponent != protectedFolder }
+        var protectedFolders: Set<String> = [Self.cacheFolderName(for: protectedStationID)]
+        for sid in pinnedOfflineStationIDs {
+            protectedFolders.insert(Self.cacheFolderName(for: sid))
+        }
+        for sid in downloadingStations {
+            protectedFolders.insert(Self.cacheFolderName(for: sid))
+        }
+
+        let unpinnedCandidates = folders
+            .filter { !protectedFolders.contains($0.lastPathComponent) }
             .sorted { a, b in
                 let da = (try? a.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
                 let db = (try? b.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
                 return da < db
             }
 
-        for folder in candidates {
-            if totalCachedByteCount() <= Self.maxAutoCacheBytes { break }
+        var unpinnedBytes: Int64 = unpinnedCandidates.reduce(0) { $0 + directorySize(at: $1) }
+        guard unpinnedBytes > Self.maxAutoCacheBytes else { return }
+
+        for folder in unpinnedCandidates {
+            if unpinnedBytes <= Self.maxAutoCacheBytes { break }
+            let sz = directorySize(at: folder)
             try? fm.removeItem(at: folder)
+            unpinnedBytes -= sz
         }
     }
 
@@ -662,6 +719,8 @@ final class RadioLibraryManager: ObservableObject {
         let clips = lib.allClips.filter { $0.remoteURL != nil }
         guard !clips.isEmpty else { return }
 
+        pinnedOfflineStationIDs.insert(stationID)
+        UserDefaults.standard.set(Array(pinnedOfflineStationIDs), forKey: Self.pinnedOfflineStationsKey)
         downloadingStations.insert(stationID)
         defer { downloadingStations.remove(stationID) }
 
@@ -710,6 +769,8 @@ final class RadioLibraryManager: ObservableObject {
         if activeAutoCacheStationID == stationID {
             cancelAutoCache()
         }
+        pinnedOfflineStationIDs.remove(stationID)
+        UserDefaults.standard.set(Array(pinnedOfflineStationIDs), forKey: Self.pinnedOfflineStationsKey)
         let dir = cacheStationsURL.appendingPathComponent(Self.cacheFolderName(for: stationID), isDirectory: true)
         try? FileManager.default.removeItem(at: dir)
         rescanLocalLibrary()
@@ -718,10 +779,155 @@ final class RadioLibraryManager: ObservableObject {
 
     func clearAllCache() {
         cancelAutoCache()
+        pinnedOfflineStationIDs.removeAll()
+        UserDefaults.standard.set([], forKey: Self.pinnedOfflineStationsKey)
         try? FileManager.default.removeItem(at: cacheStationsURL)
         try? FileManager.default.createDirectory(at: cacheStationsURL, withIntermediateDirectories: true)
         rescanLocalLibrary()
         lastSyncMessage = LocalizationManager.t("已清空全部离线缓存", "Cleared all offline cache")
+    }
+
+    // MARK: - Self Radio Custom Stations Management
+
+    func resolveCustomStationFolder(for cfg: CustomStationConfig) -> URL {
+        if !cfg.folderPath.isEmpty {
+            let candidate = URL(fileURLWithPath: cfg.folderPath, isDirectory: true)
+            if FileManager.default.fileExists(atPath: candidate.path) {
+                return candidate
+            }
+        }
+        return customStationsRootURL.appendingPathComponent(cfg.id, isDirectory: true)
+    }
+
+    func customStationTrackCount(for stationID: String) -> Int {
+        librariesByStation[stationID]?.tracks.count ?? 0
+    }
+
+    func saveCustomStation(
+        existingID: String?,
+        name: String,
+        frequency: String,
+        shuffle: Bool,
+        logoImageData: Data?,
+        importedURLs: [URL]
+    ) async -> CustomStationConfig? {
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedName.isEmpty else { return nil }
+        let trimmedFreq = frequency.trimmingCharacters(in: .whitespacesAndNewlines)
+        let stationID = existingID ?? "custom-\(UUID().uuidString.prefix(8).lowercased())"
+        let fm = FileManager.default
+        let stationDir = customStationsRootURL.appendingPathComponent(stationID, isDirectory: true)
+        let tracksDir = stationDir.appendingPathComponent("Tracks", isDirectory: true)
+        try? fm.createDirectory(at: tracksDir, withIntermediateDirectories: true)
+
+        var resolvedLogoPath = customStations.first(where: { $0.id == stationID })?.logoPath
+        if let logoImageData, let uiImg = UIImage(data: logoImageData), let png = uiImg.pngData() {
+            let logoURL = stationDir.appendingPathComponent("logo.png")
+            try? png.write(to: logoURL, options: [.atomic])
+            StationLogoLoader.invalidateFileCache(for: logoURL.path)
+            resolvedLogoPath = logoURL.path
+        }
+
+        for url in importedURLs {
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            var isDir: ObjCBool = false
+            guard fm.fileExists(atPath: url.path, isDirectory: &isDir) else { continue }
+            if isDir.boolValue {
+                if let enumerator = fm.enumerator(at: url, includingPropertiesForKeys: [.isRegularFileKey], options: [.skipsHiddenFiles]) {
+                    for case let child as URL in enumerator {
+                        let ext = child.pathExtension.lowercased()
+                        let fname = child.lastPathComponent.lowercased()
+                        if Self.supportedExtensions.contains(ext) || ["cover.jpg", "cover.png", "folder.jpg", "folder.png", "front.jpg", "front.png"].contains(fname) {
+                            let dest = tracksDir.appendingPathComponent(child.lastPathComponent)
+                            if fm.fileExists(atPath: dest.path) { try? fm.removeItem(at: dest) }
+                            try? fm.copyItem(at: child, to: dest)
+                        }
+                    }
+                }
+            } else if Self.supportedExtensions.contains(url.pathExtension.lowercased()) {
+                let dest = tracksDir.appendingPathComponent(url.lastPathComponent)
+                if fm.fileExists(atPath: dest.path) { try? fm.removeItem(at: dest) }
+                try? fm.copyItem(at: url, to: dest)
+            }
+        }
+
+        let updatedCfg = CustomStationConfig(
+            id: stationID,
+            name: trimmedName,
+            frequency: trimmedFreq.isEmpty ? "108.0 FM" : trimmedFreq,
+            folderPath: stationDir.path,
+            logoPath: resolvedLogoPath,
+            shuffle: shuffle
+        )
+
+        if let idx = customStations.firstIndex(where: { $0.id == stationID }) {
+            customStations[idx] = updatedCfg
+        } else {
+            customStations.append(updatedCfg)
+        }
+        persistCustomStations()
+        RadioCatalog.shared.applyCustomStations(customStations)
+        rescanLocalLibrary()
+        return updatedCfg
+    }
+
+    func deleteCustomStation(id: String) {
+        if let existing = customStations.first(where: { $0.id == id }) {
+            if let lp = existing.logoPath {
+                StationLogoLoader.invalidateFileCache(for: lp)
+            }
+        }
+        customStations.removeAll { $0.id == id }
+        let stationDir = customStationsRootURL.appendingPathComponent(id, isDirectory: true)
+        try? FileManager.default.removeItem(at: stationDir)
+        persistCustomStations()
+        RadioCatalog.shared.applyCustomStations(customStations)
+        rescanLocalLibrary()
+    }
+
+    private func persistCustomStations() {
+        if let encoded = try? JSONEncoder().encode(customStations) {
+            UserDefaults.standard.set(encoded, forKey: Self.customStationsKey)
+        }
+    }
+
+    private func scanCustomStationFolder(_ folder: URL, stationID: String, stationName: String, into lib: inout StationAudioLibrary) {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: folder.path),
+              let enumerator = fm.enumerator(
+                  at: folder,
+                  includingPropertiesForKeys: [.isRegularFileKey],
+                  options: [.skipsHiddenFiles]
+              ) else { return }
+
+        var folderCoverURL: URL?
+        var audioFiles: [URL] = []
+        for case let fileURL as URL in enumerator {
+            let fname = fileURL.lastPathComponent.lowercased()
+            if fname == "logo.png" { continue }
+            if folderCoverURL == nil && ["cover.jpg", "cover.jpeg", "cover.png", "folder.jpg", "folder.png", "front.jpg", "front.png", "artwork.jpg", "artwork.png"].contains(fname) {
+                folderCoverURL = fileURL
+                continue
+            }
+            if Self.supportedExtensions.contains(fileURL.pathExtension.lowercased()) {
+                audioFiles.append(fileURL)
+            }
+        }
+        audioFiles.sort { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+        for fileURL in audioFiles {
+            let relPath = fileURL.path.replacingOccurrences(of: folder.path + "/", with: "")
+            let clip = buildClip(
+                from: fileURL,
+                remoteURL: nil,
+                kind: .music,
+                relativePath: relPath,
+                fallbackArtist: stationName,
+                fallbackArtworkURL: folderCoverURL
+            )
+            lib.tracks.append(clip)
+        }
+        lib.sourceStatus = .localFiles
     }
 
     func cachedByteCount(for stationID: String) -> Int64 {
@@ -1000,21 +1206,50 @@ final class RadioLibraryManager: ObservableObject {
         return baseDir.appendingPathComponent(cleaned)
     }
 
-    private func buildClip(from url: URL, remoteURL: URL?, kind: BroadcastSegmentKind, relativePath: String) -> AudioClip {
+    private func buildClip(
+        from url: URL,
+        remoteURL: URL?,
+        kind: BroadcastSegmentKind,
+        relativePath: String,
+        fallbackArtist: String = "",
+        fallbackArtworkURL: URL? = nil
+    ) -> AudioClip {
         let asset = AVURLAsset(url: url)
         let durationSeconds = CMTimeGetSeconds(asset.duration)
         let safeDuration = (durationSeconds.isFinite && durationSeconds > 0) ? durationSeconds : 180.0
 
-        var title = url.deletingPathExtension().lastPathComponent
+        let rawStem = url.deletingPathExtension().lastPathComponent
             .replacingOccurrences(of: "_", with: " ")
-            .replacingOccurrences(of: "-", with: " ")
-        var artist = ""
+        var parsedArtist = fallbackArtist
+        var title = rawStem
+        for sep in [" - ", " — ", " – "] {
+            let parts = rawStem.components(separatedBy: sep)
+            if parts.count >= 2 {
+                parsedArtist = parts[0].trimmingCharacters(in: .whitespacesAndNewlines)
+                title = parts.dropFirst().joined(separator: sep).trimmingCharacters(in: .whitespacesAndNewlines)
+                break
+            }
+        }
+        var artist = parsedArtist
+        var album = ""
+        var year = ""
+        var embeddedArt: Data?
 
         for item in asset.commonMetadata {
-            if item.commonKey == .commonKeyTitle, let value = item.stringValue, !value.isEmpty {
+            if item.commonKey == .commonKeyTitle, let value = item.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty {
                 title = value
-            } else if item.commonKey == .commonKeyArtist, let value = item.stringValue, !value.isEmpty {
+            } else if item.commonKey == .commonKeyArtist, let value = item.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty {
                 artist = value
+            } else if item.commonKey == .commonKeyAlbumName, let value = item.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty {
+                album = value
+            } else if item.commonKey == .commonKeyCreationDate, let value = item.stringValue, value.count >= 4 {
+                year = String(value.prefix(4))
+            } else if item.commonKey == .commonKeyArtwork, embeddedArt == nil {
+                if let d = item.dataValue, !d.isEmpty {
+                    embeddedArt = d
+                } else if let d = item.value as? Data, !d.isEmpty {
+                    embeddedArt = d
+                }
             }
         }
 
@@ -1023,12 +1258,16 @@ final class RadioLibraryManager: ObservableObject {
             id: relativePath,
             title: title,
             artist: artist,
+            album: album,
+            year: year,
             kind: kind,
             duration: safeDuration,
             localURL: url,
             remoteURL: remoteURL,
             relativePath: relativePath,
-            byteSize: size
+            byteSize: size,
+            artworkURL: fallbackArtworkURL,
+            embeddedArtworkData: embeddedArt
         )
     }
 

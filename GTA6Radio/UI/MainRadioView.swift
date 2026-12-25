@@ -214,19 +214,6 @@ struct MainRadioView: View {
                     .buttonStyle(.plain)
 
                     Spacer(minLength: 4)
-
-                    Button {
-                        HapticManager.shared.softTap()
-                        showScanner = true
-                    } label: {
-                        ZStack {
-                            WAiNKGradientBadge(size: isLandscape ? 19 : 21)
-                        }
-                        .frame(width: isLandscape ? 28 : 30, height: isLandscape ? 28 : 30)
-                        .liquidGlassCircle()
-                        .shadow(color: LeonidaTheme.cyanGlow.opacity(0.28), radius: 3)
-                    }
-                    .buttonStyle(.plain)
                 }
 
                 if controller.currentGame.hasOnDemand {

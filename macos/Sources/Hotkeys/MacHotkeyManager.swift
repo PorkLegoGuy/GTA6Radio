@@ -1,5 +1,6 @@
 import AppKit
 import Carbon
+import CoreGraphics
 import Foundation
 
 struct ParsedMacHotkey: Equatable {
@@ -17,6 +18,8 @@ final class MacHotkeyManager {
     private static let idPrevStation: UInt32 = 3
     private static let idPlayPause: UInt32 = 4
     private static let idSwitchStyle: UInt32 = 5
+    private static let idPrevGame: UInt32 = 6
+    private static let idNextGame: UInt32 = 7
 
     private var eventHandlerRef: EventHandlerRef?
     private var hotKeyRefs: [EventHotKeyRef?] = []
@@ -66,6 +69,14 @@ final class MacHotkeyManager {
 
         let pt = NSEvent.mouseLocation
         guard let scr = NSScreen.screens.first(where: { $0.frame.contains(pt) }) else {
+            topEdgeEnteredAt = nil
+            return
+        }
+        if cfg.targetScreen != "cursor", let targetScr = panel.resolvedTargetScreen(), scr != targetScr {
+            topEdgeEnteredAt = nil
+            return
+        }
+        if cfg.pauseInFullscreenExclusive && Self.isFullscreenAppActive(on: scr) {
             topEdgeEnteredAt = nil
             return
         }
@@ -134,7 +145,9 @@ final class MacHotkeyManager {
             (Self.idNextStation, cfg.hotkeyNextStation),
             (Self.idPrevStation, cfg.hotkeyPrevStation),
             (Self.idPlayPause, cfg.hotkeyPlayPause),
-            (Self.idSwitchStyle, cfg.hotkeySwitchStyle)
+            (Self.idSwitchStyle, cfg.hotkeySwitchStyle),
+            (Self.idPrevGame, cfg.hotkeyPrevGame),
+            (Self.idNextGame, cfg.hotkeyNextGame)
         ]
 
         for (id, spec) in mapping {
@@ -180,9 +193,46 @@ final class MacHotkeyManager {
             audio.updateConfig { $0.displayMode = next }
             syncTopEdgeTimer()
             if !panel.isHudVisible { panel.showHud(activate: true) }
+        case Self.idPrevGame where !isRelease:
+            if !panel.isHudVisible { panel.showHud(activate: false) }
+            audio.stepGame(delta: -1)
+        case Self.idNextGame where !isRelease:
+            if !panel.isHudVisible { panel.showHud(activate: false) }
+            audio.stepGame(delta: 1)
         default:
             break
         }
+    }
+
+    private static func isFullscreenAppActive(on screen: NSScreen) -> Bool {
+        guard let frontApp = NSWorkspace.shared.frontmostApplication,
+              frontApp.bundleIdentifier != Bundle.main.bundleIdentifier else {
+            return false
+        }
+        // In macOS native fullscreen Space or borderless fullscreen game, the menu bar auto-hides so visibleFrame reaches maxY
+        let menuBarHidden = abs(screen.visibleFrame.maxY - screen.frame.maxY) < 1.0
+            && abs(screen.visibleFrame.height - screen.frame.height) < 1.0
+        if menuBarHidden {
+            return true
+        }
+        // Also check CoreGraphics window bounds for frontmost PID covering >=98% of the screen
+        let pid = frontApp.processIdentifier
+        guard let infoList = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
+            return false
+        }
+        let screenArea = max(1.0, screen.frame.width * screen.frame.height)
+        for win in infoList {
+            guard let ownerPID = win[kCGWindowOwnerPID as String] as? pid_t, ownerPID == pid,
+                  let layer = win[kCGWindowLayer as String] as? Int, layer >= 0,
+                  let boundsDict = win[kCGWindowBounds as String] as? NSDictionary,
+                  let rect = CGRect(dictionaryRepresentation: boundsDict) else {
+                continue
+            }
+            if rect.width >= screen.frame.width * 0.98 && rect.height >= screen.frame.height * 0.98 && (rect.width * rect.height) >= screenArea * 0.96 {
+                return true
+            }
+        }
+        return false
     }
 
     nonisolated static func parseHotkey(_ spec: String) -> ParsedMacHotkey? {

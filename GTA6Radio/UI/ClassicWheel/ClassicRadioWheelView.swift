@@ -139,11 +139,35 @@ struct ClassicRadioWheelView: View {
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
 
-                SignalWaveformView(
-                    isActive: !controller.isRadioMuted,
-                    accentColor: Color(hex: displayedStation.accentHex),
-                    barCount: 8
-                )
+                if controller.isCustomStationControllable && !isDragging && displayedStation.id == controller.currentStation.id {
+                    HStack(spacing: 8) {
+                        Button { controller.stepCustomTrack(delta: -1) } label: {
+                            Image(systemName: "backward.fill")
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundStyle(.white)
+                                .padding(4)
+                        }
+                        .buttonStyle(.plain)
+
+                        Text("\(controller.customTrackIndex)/\(controller.customTrackCount)")
+                            .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                            .foregroundStyle(Color(hex: displayedStation.accentHex))
+
+                        Button { controller.stepCustomTrack(delta: 1) } label: {
+                            Image(systemName: "forward.fill")
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundStyle(.white)
+                                .padding(4)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                } else {
+                    SignalWaveformView(
+                        isActive: !controller.isRadioMuted,
+                        accentColor: Color(hex: displayedStation.accentHex),
+                        barCount: 8
+                    )
+                }
             }
             .padding(10)
             .frame(width: side * 0.46, height: side * 0.46)
@@ -230,6 +254,10 @@ struct ClassicRadioWheelView: View {
                     .font(.caption)
                     .foregroundStyle(LeonidaTheme.mutedIvory)
                     .lineLimit(1)
+            }
+
+            if controller.isCustomStationControllable && !isDragging && station.id == controller.currentStation.id {
+                SelfRadioTrackControlBar(controller: controller, accent: accent)
             }
 
             HStack {

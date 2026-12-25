@@ -133,14 +133,14 @@ object RadioCatalog {
         )
     )
 
-    fun loadGames(context: Context): List<GTAGame> {
+    fun loadGames(context: Context, customConfigs: List<CustomStationConfig> = emptyList()): List<GTAGame> {
         val viStations = loadStations(context)
         val parsed = runCatching {
             val raw = context.assets.open("gta_games_catalog.json").bufferedReader().use { it.readText() }
             parseGamesJson(raw, viStations)
         }.getOrElse { emptyList() }
 
-        return parsed.ifEmpty {
+        val baseGames = parsed.ifEmpty {
             listOf(
                 GTAGame(
                     id = "vi",
@@ -157,6 +157,58 @@ object RadioCatalog {
                 )
             )
         }
+        return mergeCustomStations(baseGames, customConfigs)
+    }
+
+    fun mergeCustomStations(baseGames: List<GTAGame>, customConfigs: List<CustomStationConfig>): List<GTAGame> {
+        val customStations = customConfigs.mapNotNull { cfg ->
+            val trimmedName = cfg.name.trim()
+            if (trimmedName.isEmpty()) return@mapNotNull null
+            val freq = cfg.frequency.trim().ifEmpty { "108.0 FM" }
+            RadioStation(
+                id = cfg.id,
+                name = trimmedName,
+                frequency = freq,
+                genre = "Self Radio",
+                hosts = "",
+                duration = 3600.0,
+                accentHex = "#00F5D4",
+                secondaryHex = "#FF4F7A",
+                isTalk = false,
+                isUnlockable = false,
+                logoFilename = "app-brand-mark.png",
+                timedTracks = emptyList(),
+                songList = emptyList(),
+                synthGenre = SynthGenre.SYNTH_POP,
+                defaultStreamUrl = null,
+                fallbackStreamUrl = null,
+                gameId = "custom",
+                logoAssetPath = "StationLogos/app-brand-mark.png",
+                isCustomStation = true,
+                shuffle = cfg.shuffle,
+                customLogoPath = cfg.logoPath?.takeIf { it.isNotBlank() }
+            )
+        }
+        if (customStations.isEmpty()) return baseGames
+
+        val updated = baseGames.map { g ->
+            if (g.id == "vi") g.copy(stations = g.stations + customStations) else g
+        }.toMutableList()
+        val viBackdrops = baseGames.firstOrNull { it.id == "vi" }?.backdropAssets.orEmpty()
+        updated += GTAGame(
+            id = "custom",
+            title = "Self Radio",
+            shortTitle = "Self FM",
+            chineseTitle = "自建本地电台",
+            year = 2026,
+            accentHex = "#00F5D4",
+            secondaryHex = "#FF4F7A",
+            logoAsset = "StationLogos/app-brand-mark.png",
+            backdropAssets = viBackdrops,
+            hasOnDemand = false,
+            stations = customStations
+        )
+        return updated
     }
 
     private fun parseGamesJson(rawJson: String, viStations: List<RadioStation>): List<GTAGame> {

@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -9,6 +10,8 @@ struct LibrarySettingsView: View {
 
     @State private var showPicker = false
     @State private var draftCustomURL: String = ""
+    @State private var showSelfRadioSheet = false
+    @State private var editingCustomStation: CustomStationConfig?
 
     var body: some View {
         NavigationStack {
@@ -44,6 +47,74 @@ struct LibrarySettingsView: View {
                     Toggle(l10n.isChinese ? "动态背景" : "Dynamic Backdrop", isOn: $controller.showBackdropSlideshow)
                 } header: {
                     Text(l10n.isChinese ? "播放设置" : "Playback")
+                }
+
+                Section {
+                    Button {
+                        editingCustomStation = nil
+                        showSelfRadioSheet = true
+                    } label: {
+                        Label(
+                            l10n.isChinese ? "新建自建本地电台" : "Create Self Radio Station",
+                            systemImage: "plus.circle.fill"
+                        )
+                    }
+
+                    ForEach(libraryManager.customStations) { cs in
+                        let count = libraryManager.customStationTrackCount(for: cs.id)
+                        HStack(spacing: 10) {
+                            if let lp = cs.logoPath, let img = StationLogoLoader.imageFromFilePath(lp, maxPixelSize: 120) {
+                                Image(uiImage: img)
+                                    .resizable()
+                                    .scaledToFill()
+                                    .frame(width: 34, height: 34)
+                                    .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                            } else {
+                                Image(systemName: "dot.radiowaves.left.and.right")
+                                    .foregroundStyle(LeonidaTheme.cyanGlow)
+                                    .frame(width: 34, height: 34)
+                            }
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(cs.name)
+                                    .font(.subheadline.weight(.semibold))
+                                Text("\(cs.frequency) • " + (l10n.isChinese ? "\(count) 首曲目" : "\(count) tracks"))
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Button(l10n.isChinese ? "播放" : "Play") {
+                                if let st = RadioCatalog.shared.station(id: cs.id) {
+                                    if let customGame = RadioCatalog.shared.game(id: "custom") {
+                                        controller.enterGame(customGame, autoPlay: false)
+                                    }
+                                    controller.tuneToStation(st, playStatic: true)
+                                    dismiss()
+                                }
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(LeonidaTheme.cyanGlow)
+                            .controlSize(.mini)
+
+                            Button(l10n.isChinese ? "编辑" : "Edit") {
+                                editingCustomStation = cs
+                                showSelfRadioSheet = true
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.mini)
+
+                            Button(role: .destructive) {
+                                libraryManager.deleteCustomStation(id: cs.id)
+                            } label: {
+                                Image(systemName: "trash")
+                                    .font(.caption)
+                            }
+                            .buttonStyle(.bordered)
+                            .tint(.red)
+                            .controlSize(.mini)
+                        }
+                    }
+                } header: {
+                    Text(l10n.isChinese ? "自建本地电台 (Self Radio)" : "Self Radio (Custom Stations)")
                 }
 
                 Section {
@@ -319,6 +390,17 @@ struct LibrarySettingsView: View {
                     }
                 }
             }
+            .sheet(isPresented: $showSelfRadioSheet) {
+                SelfRadioEditorSheet(
+                    libraryManager: libraryManager,
+                    existing: editingCustomStation,
+                    isChinese: l10n.isChinese
+                ) { saved in
+                    if let st = RadioCatalog.shared.station(id: saved.id) {
+                        controller.tuneToStation(st, playStatic: true)
+                    }
+                }
+            }
         }
         .preferredColorScheme(.dark)
     }
@@ -343,11 +425,140 @@ struct LibrarySettingsView: View {
     }
 }
 
+private struct SelfRadioEditorSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject var libraryManager: RadioLibraryManager
+    let existing: CustomStationConfig?
+    let isChinese: Bool
+    var onSaved: (CustomStationConfig) -> Void
+
+    @State private var name: String = ""
+    @State private var frequency: String = "108.0 FM"
+    @State private var shuffle: Bool = true
+    @State private var selectedPhotoItem: PhotosPickerItem?
+    @State private var logoData: Data?
+    @State private var pendingAudioURLs: [URL] = []
+    @State private var showAudioPicker = false
+    @State private var isSaving = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section(isChinese ? "电台信息" : "Station Info") {
+                    TextField(isChinese ? "电台名称（如 Self Radio）" : "Station Name", text: $name)
+                    TextField("108.0 FM", text: $frequency)
+                    Toggle(
+                        isChinese ? "24/7 随机轮播（关闭则顺序播放）" : "24/7 Radio Shuffle (Off = Sequential)",
+                        isOn: $shuffle
+                    )
+                }
+
+                Section(isChinese ? "自定义台标" : "Station Logo") {
+                    HStack(spacing: 12) {
+                        if let logoData, let img = UIImage(data: logoData) {
+                            Image(uiImage: img)
+                                .resizable()
+                                .scaledToFill()
+                                .frame(width: 52, height: 52)
+                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        } else if let lp = existing?.logoPath,
+                                  let img = StationLogoLoader.imageFromFilePath(lp, maxPixelSize: 160) {
+                            Image(uiImage: img)
+                                .resizable()
+                                .scaledToFill()
+                                .frame(width: 52, height: 52)
+                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        }
+                        PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
+                            Label(
+                                isChinese ? "从相册选择台标图片" : "Pick Logo from Photos",
+                                systemImage: "photo.on.rectangle"
+                            )
+                        }
+                    }
+                }
+
+                Section(isChinese ? "本地音乐曲库" : "Local Music Files") {
+                    Button {
+                        showAudioPicker = true
+                    } label: {
+                        Label(
+                            isChinese ? "选择音乐文件夹或多首音频文件" : "Pick Music Folder or Audio Files",
+                            systemImage: "folder.badge.plus"
+                        )
+                    }
+                    if !pendingAudioURLs.isEmpty {
+                        Text(isChinese ? "待导入 \(pendingAudioURLs.count) 项音频/目录" : "\(pendingAudioURLs.count) item(s) queued for import")
+                            .font(.caption)
+                            .foregroundStyle(LeonidaTheme.cyanGlow)
+                    } else if let existing {
+                        let count = libraryManager.customStationTrackCount(for: existing.id)
+                        Text(isChinese ? "当前已收录 \(count) 首曲目（支持追加导入）" : "Currently \(count) track(s) imported")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Text(isChinese ? "支持 MP3 / FLAC / M4A / WAV / AAC 及内嵌专辑封面" : "Supports MP3 / FLAC / M4A / WAV / AAC & embedded cover art")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .navigationTitle(existing == nil ? (isChinese ? "新建自建电台" : "New Self Radio") : (isChinese ? "编辑自建电台" : "Edit Self Radio"))
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(isChinese ? "取消" : "Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(isChinese ? "保存" : "Save") {
+                        isSaving = true
+                        Task {
+                            if let saved = await libraryManager.saveCustomStation(
+                                existingID: existing?.id,
+                                name: name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Self Radio" : name,
+                                frequency: frequency,
+                                shuffle: shuffle,
+                                logoImageData: logoData,
+                                importedURLs: pendingAudioURLs
+                            ) {
+                                onSaved(saved)
+                            }
+                            isSaving = false
+                            dismiss()
+                        }
+                    }
+                    .disabled(isSaving)
+                }
+            }
+            .onAppear {
+                if let existing {
+                    name = existing.name
+                    frequency = existing.frequency
+                    shuffle = existing.shuffle
+                }
+            }
+            .onChange(of: selectedPhotoItem) { _, item in
+                guard let item else { return }
+                Task {
+                    if let data = try? await item.loadTransferable(type: Data.self) {
+                        await MainActor.run { logoData = data }
+                    }
+                }
+            }
+            .sheet(isPresented: $showAudioPicker) {
+                DocumentLibraryPicker { urls in
+                    pendingAudioURLs.append(contentsOf: urls)
+                }
+            }
+        }
+        .preferredColorScheme(.dark)
+    }
+}
+
 private struct DocumentLibraryPicker: UIViewControllerRepresentable {
     let onPick: ([URL]) -> Void
 
     func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
-        let types: [UTType] = [.folder, .audio, .mpeg4Audio, .mp3]
+        let types: [UTType] = [.folder, .audio, .mpeg4Audio, .mp3, .wav, .aiff]
         let picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: false)
         picker.allowsMultipleSelection = true
         picker.delegate = context.coordinator

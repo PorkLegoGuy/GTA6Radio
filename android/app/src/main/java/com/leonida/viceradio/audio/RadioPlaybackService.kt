@@ -3,7 +3,10 @@ package com.leonida.viceradio.audio
 import android.app.PendingIntent
 import android.content.Intent
 import androidx.annotation.OptIn
+import androidx.media3.common.FlagSet
 import androidx.media3.common.ForwardingPlayer
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.DefaultMediaNotificationProvider
@@ -11,9 +14,17 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.leonida.viceradio.MainActivity
 import com.leonida.viceradio.R
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
+import java.util.concurrent.CopyOnWriteArraySet
 
 class RadioPlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     @OptIn(UnstableApi::class)
     override fun onCreate() {
@@ -26,7 +37,37 @@ class RadioPlaybackService : MediaSessionService() {
         setMediaNotificationProvider(notificationProvider)
 
         val controller = RadioController.getInstance(this)
+        val sessionListeners = CopyOnWriteArraySet<Player.Listener>()
+
         val wrappedPlayer = object : ForwardingPlayer(controller.primaryPlayer) {
+            override fun addListener(listener: Player.Listener) {
+                sessionListeners.add(listener)
+                super.addListener(listener)
+            }
+
+            override fun removeListener(listener: Player.Listener) {
+                sessionListeners.remove(listener)
+                super.removeListener(listener)
+            }
+
+            override fun getMediaMetadata(): MediaMetadata {
+                val liveMeta = controller.sessionMediaMetadata.value
+                return if (liveMeta.title != null || liveMeta.artist != null) {
+                    liveMeta
+                } else {
+                    super.getMediaMetadata()
+                }
+            }
+
+            override fun getCurrentMediaItem(): MediaItem? {
+                val base = super.getCurrentMediaItem()
+                val liveMeta = controller.sessionMediaMetadata.value
+                if (liveMeta.title == null && liveMeta.artist == null) return base
+                return (base?.buildUpon() ?: MediaItem.Builder().setMediaId("vice_radio_live"))
+                    .setMediaMetadata(liveMeta)
+                    .build()
+            }
+
             override fun getAvailableCommands(): Player.Commands {
                 return super.getAvailableCommands()
                     .buildUpon()
@@ -106,6 +147,26 @@ class RadioPlaybackService : MediaSessionService() {
         mediaSession = MediaSession.Builder(this, wrappedPlayer)
             .setSessionActivity(activityIntent)
             .build()
+
+        serviceScope.launch {
+            controller.sessionMediaMetadata.drop(1).collect { meta ->
+                if (meta.title == null && meta.artist == null) return@collect
+                val events = Player.Events(
+                    FlagSet.Builder()
+                        .add(Player.EVENT_MEDIA_METADATA_CHANGED)
+                        .add(Player.EVENT_MEDIA_ITEM_TRANSITION)
+                        .build()
+                )
+                val updatedItem = wrappedPlayer.currentMediaItem
+                for (listener in sessionListeners) {
+                    listener.onMediaMetadataChanged(meta)
+                    if (updatedItem != null) {
+                        listener.onMediaItemTransition(updatedItem, Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED)
+                    }
+                    listener.onEvents(wrappedPlayer, events)
+                }
+            }
+        }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
@@ -118,6 +179,7 @@ class RadioPlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        serviceScope.cancel()
         mediaSession?.run {
             release()
         }

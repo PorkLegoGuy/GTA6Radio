@@ -4,30 +4,39 @@ struct ResolvedBroadcastSegment: Sendable {
     let clip: AudioClip?
     let title: String
     let artist: String
+    let album: String
+    let year: String
     let kind: BroadcastSegmentKind
     let offsetInSegment: TimeInterval
     let segmentDuration: TimeInterval
     let isContinuousRecording: Bool
     let scheduleIndex: Int?
+    let totalTracks: Int
 
     init(
         clip: AudioClip?,
         title: String,
         artist: String,
+        album: String = "",
+        year: String = "",
         kind: BroadcastSegmentKind,
         offsetInSegment: TimeInterval,
         segmentDuration: TimeInterval,
         isContinuousRecording: Bool,
-        scheduleIndex: Int? = nil
+        scheduleIndex: Int? = nil,
+        totalTracks: Int = 0
     ) {
         self.clip = clip
         self.title = title
         self.artist = artist
+        self.album = album
+        self.year = year
         self.kind = kind
         self.offsetInSegment = offsetInSegment
         self.segmentDuration = segmentDuration
         self.isContinuousRecording = isContinuousRecording
         self.scheduleIndex = scheduleIndex
+        self.totalTracks = totalTracks
     }
 }
 
@@ -151,11 +160,14 @@ enum BroadcastTimelineEngine {
                         clip: clip,
                         title: clip.title,
                         artist: clip.artist.isEmpty ? station.name : clip.artist,
+                        album: clip.album,
+                        year: clip.year,
                         kind: clip.kind,
                         offsetInSegment: max(0.0, cursor - segStart),
                         segmentDuration: dur,
                         isContinuousRecording: false,
-                        scheduleIndex: idx
+                        scheduleIndex: idx,
+                        totalTracks: cached.clips.count
                     )
                 }
             }
@@ -224,11 +236,14 @@ enum BroadcastTimelineEngine {
             clip: clip,
             title: clip.title,
             artist: clip.artist.isEmpty ? station.name : clip.artist,
+            album: clip.album,
+            year: clip.year,
             kind: clip.kind,
             offsetInSegment: 0,
             segmentDuration: max(1.0, clip.duration),
             isContinuousRecording: false,
-            scheduleIndex: nextIdx
+            scheduleIndex: nextIdx,
+            totalTracks: cached.clips.count
         )
     }
 
@@ -251,11 +266,14 @@ enum BroadcastTimelineEngine {
             clip: clip,
             title: clip.title,
             artist: clip.artist.isEmpty ? station.name : clip.artist,
+            album: clip.album,
+            year: clip.year,
             kind: clip.kind,
             offsetInSegment: 0,
             segmentDuration: max(1.0, clip.duration),
             isContinuousRecording: false,
-            scheduleIndex: wrapped
+            scheduleIndex: wrapped,
+            totalTracks: cached.clips.count
         )
     }
 
@@ -338,7 +356,7 @@ enum BroadcastTimelineEngine {
     ) -> [AudioClip] {
         var rng = SeededGenerator(seed: stableSeed(for: station.id))
 
-        let tracks = deterministicShuffle(library.tracks, using: &rng)
+        let tracks = station.shuffle ? deterministicShuffle(library.tracks, using: &rng) : library.tracks
         let allDJs = deterministicShuffle(library.djClips, using: &rng)
         let allAds = deterministicShuffle(library.ads, using: &rng)
         let idents = deterministicShuffle(library.idents, using: &rng)
@@ -545,7 +563,7 @@ enum BroadcastTimelineEngine {
         library: StationAudioLibrary,
         cadence: DJCadence
     ) -> CachedSchedule {
-        let key = "\(station.id)|\(cadence.rawValue)"
+        let key = "\(station.id)|\(cadence.rawValue)|\(station.shuffle ? 1 : 0)"
         let signature = "\(library.tracks.count):\(library.djClips.count):\(library.ads.count):\(library.idents.count):\(library.news.count):\(library.tracks.first?.id ?? ""):\(library.tracks.last?.id ?? "")"
 
         scheduleLock.lock()

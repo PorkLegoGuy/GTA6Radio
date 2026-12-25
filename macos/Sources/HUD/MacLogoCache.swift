@@ -48,12 +48,37 @@ final class MacLogoCache {
 
     func image(for station: RadioStation) -> NSImage? {
         guard !station.isRadioOff else { return nil }
+        if let customLogo = station.customLogoPath, !customLogo.isEmpty,
+           let img = imageFromFilePath(customLogo) {
+            return img
+        }
         if let assetPath = station.logoAssetPath, !assetPath.isEmpty,
            let img = image(atAssetPath: assetPath) {
             return img
         }
         let stem = (station.logoFilename as NSString?)?.deletingPathExtension ?? station.id
         return image(named: stem) ?? image(named: station.id)
+    }
+
+    func imageFromFilePath(_ filePath: String?, maxPixelSize: Int = 360) -> NSImage? {
+        guard let filePath, !filePath.isEmpty else { return nil }
+        let cacheKey = "file:\(filePath)@\(maxPixelSize)" as NSString
+        if let hit = thumbCache.object(forKey: cacheKey) {
+            return hit
+        }
+        let url = URL(fileURLWithPath: filePath)
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        let img = downsampleImage(at: url, maxPixelSize: CGFloat(maxPixelSize)) ?? NSImage(contentsOf: url)
+        if let img {
+            thumbCache.setObject(img, forKey: cacheKey)
+        }
+        return img
+    }
+
+    func invalidateFileCache(for filePath: String?) {
+        guard let filePath, !filePath.isEmpty else { return }
+        thumbCache.removeObject(forKey: "file:\(filePath)@360" as NSString)
+        thumbCache.removeObject(forKey: "file:\(filePath)@240" as NSString)
     }
 
     func image(atAssetPath rawPath: String?, maxPixelSize: Int = 240) -> NSImage? {
@@ -77,6 +102,13 @@ final class MacLogoCache {
 
     func image(named rawName: String?) -> NSImage? {
         guard let rawName, !rawName.isEmpty else { return nil }
+        if rawName.hasPrefix("file:") {
+            let path = String(rawName.dropFirst(5))
+            return imageFromFilePath(path)
+        }
+        if rawName.hasPrefix("/") {
+            return imageFromFilePath(rawName)
+        }
         if rawName.contains("/") {
             return image(atAssetPath: rawName)
         }
@@ -96,6 +128,10 @@ final class MacLogoCache {
     }
 
     func nowPlayingArtwork(for station: RadioStation) -> MPMediaItemArtwork? {
+        if let customLogo = station.customLogoPath, !customLogo.isEmpty,
+           let img = imageFromFilePath(customLogo) {
+            return MPMediaItemArtwork(boundsSize: CGSize(width: 360, height: 360)) { _ in img }
+        }
         let stem = (station.logoFilename as NSString?)?.deletingPathExtension ?? station.id
         return cachedArtwork(named: stem)
     }

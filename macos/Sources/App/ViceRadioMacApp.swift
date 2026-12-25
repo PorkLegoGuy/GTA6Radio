@@ -12,6 +12,7 @@ final class ViceRadioMacAppDelegate: NSObject, NSApplicationDelegate {
     private var menuNextItem: NSMenuItem?
     private var menuStyleGta6Item: NSMenuItem?
     private var menuStyleGta5Item: NSMenuItem?
+    private var menuMonitorItem: NSMenuItem?
     private var menuSleepTimerItem: NSMenuItem?
     private var menuSleepCancelItem: NSMenuItem?
     private var menuStartupItem: NSMenuItem?
@@ -107,6 +108,10 @@ final class ViceRadioMacAppDelegate: NSObject, NSApplicationDelegate {
         miGta5.target = self
         menuStyleGta5Item = miGta5
 
+        let miMonitor = NSMenuItem(title: "Display Monitor", action: nil, keyEquivalent: "")
+        miMonitor.submenu = NSMenu()
+        menuMonitorItem = miMonitor
+
         let miSleep = NSMenuItem(title: "Sleep Timer", action: nil, keyEquivalent: "")
         let sleepMenu = NSMenu()
         for mins in [15, 30, 45, 60, 90] {
@@ -143,6 +148,7 @@ final class ViceRadioMacAppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(.separator())
         menu.addItem(miGta6)
         menu.addItem(miGta5)
+        menu.addItem(miMonitor)
         menu.addItem(miSleep)
         menu.addItem(.separator())
         menu.addItem(miStartup)
@@ -191,6 +197,22 @@ final class ViceRadioMacAppDelegate: NSObject, NSApplicationDelegate {
         menuStyleGta5Item?.title = zh ? "GTA V 全屏轮盘" : "GTA V Fullscreen Wheel"
         menuStyleGta5Item?.state = cfg.displayMode == "gta5" ? .on : .off
 
+        menuMonitorItem?.title = zh ? "呼出显示器" : "Target Display"
+        if let monSub = menuMonitorItem?.submenu {
+            monSub.removeAllItems()
+            let choices: [(String, String)] = [
+                ("primary", zh ? "主显示器（默认）" : "Primary Display"),
+                ("cursor", zh ? "跟随鼠标所在屏幕" : "Follow Mouse Cursor")
+            ] + OverlayPanelController.availableScreens().map { ($0.id, $0.title) }
+            for (val, label) in choices {
+                let it = NSMenuItem(title: label, action: #selector(selectTargetMonitor(_:)), keyEquivalent: "")
+                it.representedObject = val
+                it.target = self
+                it.state = (cfg.targetScreen == val || (cfg.targetScreen.isEmpty && val == "primary")) ? .on : .off
+                monSub.addItem(it)
+            }
+        }
+
         if let rem = audio.sleepTimerRemainingSeconds {
             let mmss = String(format: "%d:%02d", rem / 60, rem % 60)
             menuSleepTimerItem?.title = zh ? "定时关闭（\(mmss)）" : "Sleep Timer (\(mmss))"
@@ -233,6 +255,11 @@ final class ViceRadioMacAppDelegate: NSObject, NSApplicationDelegate {
     @objc private func switchToGta5() {
         MacAudioController.shared.updateConfig { $0.displayMode = "gta5" }
         MacHotkeyManager.shared.syncTopEdgeTimer()
+    }
+    @objc private func selectTargetMonitor(_ sender: NSMenuItem) {
+        guard let val = sender.representedObject as? String else { return }
+        MacAudioController.shared.updateConfig { $0.targetScreen = val }
+        OverlayPanelController.shared.resizeToActiveScreen()
     }
     @objc private func selectSleepPreset(_ sender: NSMenuItem) {
         MacAudioController.shared.setSleepTimer(minutes: sender.tag)

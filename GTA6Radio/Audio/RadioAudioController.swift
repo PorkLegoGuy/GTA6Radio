@@ -21,8 +21,21 @@ final class RadioAudioController: ObservableObject {
 
     @Published private(set) var currentTrackTitle: String = LocalizationManager.t("点击播放开始调频", "Press Play to Tune")
     @Published private(set) var currentArtist: String = ""
+    @Published private(set) var currentAlbum: String = ""
+    @Published private(set) var currentYear: String = ""
+    @Published private(set) var currentTrackArtworkImage: UIImage?
+    @Published private(set) var isCustomStationControllable: Bool = false
+    @Published private(set) var isCustomPaused: Bool = false
+    @Published private(set) var customTrackElapsed: TimeInterval = 0
+    @Published private(set) var customTrackDuration: TimeInterval = 0
+    @Published private(set) var customTrackIndex: Int = 0
+    @Published private(set) var customTrackCount: Int = 0
     @Published private(set) var currentSegmentKind: BroadcastSegmentKind = .off
     @Published private(set) var currentSourceStatus: StationSourceStatus = .builtInDemo
+
+    var games: [GTAGame] {
+        catalog.games
+    }
 
     var isRadioMuted: Bool {
         !isPlaying || currentStation.isRadioOff
@@ -202,6 +215,17 @@ final class RadioAudioController: ObservableObject {
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
                 guard let self else { return }
+                if let refreshedGame = self.catalog.game(id: self.currentGame.id) {
+                    self.currentGame = refreshedGame
+                } else {
+                    self.currentGame = self.catalog.defaultGame
+                }
+                if let refreshedStation = self.catalog.station(id: self.currentStation.id) {
+                    self.currentStation = refreshedStation
+                } else if let fallbackStation = self.currentGame.stations.first {
+                    self.currentStation = fallbackStation
+                }
+                self.objectWillChange.send()
                 guard self.isPlaying,
                       self.activeTier == .liveRadio,
                       !self.currentStation.isRadioOff else {
@@ -273,6 +297,23 @@ final class RadioAudioController: ObservableObject {
     }
 
     func togglePlayPause() {
+        if activeTier == .liveRadio && isCustomStationControllable {
+            if isPlaying {
+                isCustomPaused = true
+                pausePlayback()
+            } else if isCustomPaused, player.currentItem != nil {
+                activateAudioSessionForPlayback()
+                isCustomPaused = false
+                isPlaying = true
+                player.playImmediately(atRate: 1.0)
+                updateNowPlayingInfo()
+                NotificationCenter.default.post(name: .gta6RadioStateDidChange, object: nil)
+            } else {
+                isCustomPaused = false
+                tuneToStation(currentStation, playStatic: true)
+            }
+            return
+        }
         if isRadioMuted {
             let target = currentStation.isRadioOff
                 ? (currentGame.stations.first(where: { $0.id == lastPlayableStationID }) ?? currentGame.stations.first ?? .radioOff)
@@ -288,6 +329,35 @@ final class RadioAudioController: ObservableObject {
         } else {
             turnRadioOff()
         }
+    }
+
+    func stepCustomTrack(delta: Int) {
+        guard activeTier == .liveRadio, isCustomStationControllable, !currentStation.isRadioOff else { return }
+        let library = libraryManager.library(for: currentStation.id)
+        let baseIdx = activeScheduleIndex
+            ?? BroadcastTimelineEngine.currentSegment(for: currentStation, library: library, cadence: djCadence).scheduleIndex
+            ?? 0
+        guard let nextSeg = BroadcastTimelineEngine.segment(
+            for: currentStation,
+            library: library,
+            cadence: djCadence,
+            atIndex: baseIdx + delta
+        ) else { return }
+        isCustomPaused = false
+        HapticManager.shared.detent()
+        startLiveSegment(nextSeg, library: library, playStatic: false, initialVolume: 1.0)
+    }
+
+    func seekCustomTrack(to seconds: TimeInterval) {
+        guard activeTier == .liveRadio, isCustomStationControllable else { return }
+        let maxDur = max(1.0, customTrackDuration)
+        let clamped = max(0, min(seconds, maxDur))
+        customTrackElapsed = clamped
+        if player.currentItem != nil {
+            let cm = CMTime(seconds: clamped, preferredTimescale: 600)
+            player.seek(to: cm, toleranceBefore: .zero, toleranceAfter: .zero)
+        }
+        updateNowPlayingInfo()
     }
 
     func setSleepTimer(minutes: Int) {
@@ -327,8 +397,12 @@ final class RadioAudioController: ObservableObject {
             lastPlayableStationID = currentStation.id
         }
         isPlaying = false
+        isCustomPaused = false
         currentTrackTitle = LocalizationManager.t("电台已关闭", "Radio Off")
         currentArtist = LocalizationManager.t("车内广播已静音", "Leonida Audio Muted")
+        currentAlbum = ""
+        currentYear = ""
+        currentTrackArtworkImage = nil
         currentSegmentKind = .off
         currentSourceStatus = .builtInDemo
         updateNowPlayingInfo()
@@ -393,8 +467,17 @@ final class RadioAudioController: ObservableObject {
         activeSegment = segment
         activeScheduleIndex = segment.scheduleIndex
         overlapTriggeredForCurrentSegment = false
+        isCustomPaused = false
         currentTrackTitle = segment.title
         currentArtist = segment.artist
+        currentAlbum = segment.album
+        currentYear = segment.year
+        currentTrackArtworkImage = Self.resolveClipArtworkImage(segment.clip)
+        isCustomStationControllable = currentStation.isCustomStation && !segment.isContinuousRecording && segment.totalTracks > 0
+        customTrackElapsed = segment.offsetInSegment
+        customTrackDuration = segment.segmentDuration
+        customTrackIndex = (segment.scheduleIndex ?? 0) + 1
+        customTrackCount = segment.totalTracks
         currentSegmentKind = segment.kind
         currentSourceStatus = library?.sourceStatus ?? .builtInDemo
         isPlaying = true
@@ -461,6 +544,11 @@ final class RadioAudioController: ObservableObject {
     func playEpisode(_ episode: OnDemandEpisode) {
         activeTier = .onDemand
         currentEpisode = episode
+        isCustomStationControllable = false
+        isCustomPaused = false
+        currentAlbum = ""
+        currentYear = ""
+        currentTrackArtworkImage = nil
         activateAudioSessionForPlayback()
         episodeElapsed = 0
         episodeDuration = episode.duration
@@ -708,6 +796,11 @@ final class RadioAudioController: ObservableObject {
             } else {
                 playEpisode(list[0])
             }
+            return
+        }
+
+        if isCustomStationControllable {
+            stepCustomTrack(delta: delta)
             return
         }
 
@@ -1482,6 +1575,14 @@ final class RadioAudioController: ObservableObject {
         let segment = BroadcastTimelineEngine.currentSegment(for: currentStation, library: library, cadence: djCadence)
         currentTrackTitle = segment.title
         currentArtist = segment.artist
+        currentAlbum = segment.album
+        currentYear = segment.year
+        currentTrackArtworkImage = Self.resolveClipArtworkImage(segment.clip)
+        isCustomStationControllable = currentStation.isCustomStation && !segment.isContinuousRecording && segment.totalTracks > 0
+        customTrackElapsed = segment.offsetInSegment
+        customTrackDuration = segment.segmentDuration
+        customTrackIndex = (segment.scheduleIndex ?? 0) + 1
+        customTrackCount = segment.totalTracks
         currentSegmentKind = segment.kind
         currentSourceStatus = library?.sourceStatus ?? .builtInDemo
     }
@@ -1515,12 +1616,29 @@ final class RadioAudioController: ObservableObject {
         if !sleepFadeTriggered {
             enforcePrimaryVolumeInvariant()
         }
+        if isCustomStationControllable {
+            if let item = player.currentItem {
+                let sec = CMTimeGetSeconds(player.currentTime())
+                if sec.isFinite && sec >= 0 { customTrackElapsed = sec }
+                let dur = CMTimeGetSeconds(item.duration)
+                if dur.isFinite && dur > 1 { customTrackDuration = dur }
+            }
+            return
+        }
         let library = libraryManager.library(for: currentStation.id)
-        let latest = BroadcastTimelineEngine.currentSegment(for: currentStation, library: library, cadence: djCadence)
+        let latest: ResolvedBroadcastSegment = {
+            if let seg = activeSegment, !seg.isContinuousRecording {
+                return seg
+            }
+            return BroadcastTimelineEngine.currentSegment(for: currentStation, library: library, cadence: djCadence)
+        }()
 
         if latest.title != currentTrackTitle || latest.artist != currentArtist || latest.kind != currentSegmentKind {
             currentTrackTitle = latest.title
             currentArtist = latest.artist
+            currentAlbum = latest.album
+            currentYear = latest.year
+            currentTrackArtworkImage = Self.resolveClipArtworkImage(latest.clip)
             currentSegmentKind = latest.kind
             updateNowPlayingInfo()
             NotificationCenter.default.post(name: .gta6RadioStateDidChange, object: nil)
@@ -1598,9 +1716,26 @@ final class RadioAudioController: ObservableObject {
             info[MPMediaItemPropertyArtist] = isRadioMuted
                 ? "Leonida Radio"
                 : "\(station.name) (\(station.frequency)) • \(currentArtist)"
-            info[MPMediaItemPropertyAlbumTitle] = isRadioMuted ? "Vice Radio" : station.name
-            info[MPNowPlayingInfoPropertyIsLiveStream] = true
-            if let artwork = CarPlayArtworkRenderer.shared.cachedNowPlayingArtwork(for: station) {
+            info[MPMediaItemPropertyAlbumTitle] = isRadioMuted
+                ? "Vice Radio"
+                : (currentAlbum.isEmpty ? station.name : "\(currentAlbum) • \(station.name)")
+            if isCustomStationControllable {
+                info[MPNowPlayingInfoPropertyIsLiveStream] = false
+                info[MPMediaItemPropertyPlaybackDuration] = max(1, customTrackDuration)
+                info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = customTrackElapsed
+            } else {
+                info[MPNowPlayingInfoPropertyIsLiveStream] = true
+            }
+            if let trackImg = currentTrackArtworkImage {
+                let art = MPMediaItemArtwork(boundsSize: trackImg.size) { _ in trackImg }
+                info[MPMediaItemPropertyArtwork] = art
+                center.nowPlayingInfo = info
+            } else if let customLogo = station.customLogoPath,
+                      let customImg = StationLogoLoader.imageFromFilePath(customLogo, maxPixelSize: 512) {
+                let art = MPMediaItemArtwork(boundsSize: customImg.size) { _ in customImg }
+                info[MPMediaItemPropertyArtwork] = art
+                center.nowPlayingInfo = info
+            } else if let artwork = CarPlayArtworkRenderer.shared.cachedNowPlayingArtwork(for: station) {
                 info[MPMediaItemPropertyArtwork] = artwork
                 center.nowPlayingInfo = info
             } else {
@@ -1617,5 +1752,16 @@ final class RadioAudioController: ObservableObject {
                 }
             }
         }
+    }
+
+    private static func resolveClipArtworkImage(_ clip: AudioClip?) -> UIImage? {
+        guard let clip else { return nil }
+        if let data = clip.embeddedArtworkData, !data.isEmpty, let img = UIImage(data: data) {
+            return img
+        }
+        if let url = clip.artworkURL {
+            return StationLogoLoader.imageFromFilePath(url.path, maxPixelSize: 512)
+        }
+        return nil
     }
 }

@@ -12,8 +12,8 @@ android {
         applicationId = "com.leonida.viceradio"
         minSdk = 26
         targetSdk = 35
-        versionCode = 22
-        versionName = "1.0.17"
+        versionCode = 23
+        versionName = "1.0.18"
         val scannerHost = (project.findProperty("VICE_SCANNER_HOST") as? String)?.trim().orEmpty()
         buildConfigField("String", "VICE_SCANNER_HOST", "\"$scannerHost\"")
         val modelManifestUrl = (project.findProperty("VICE_MODEL_MANIFEST_URL") as? String)?.trim().orEmpty()

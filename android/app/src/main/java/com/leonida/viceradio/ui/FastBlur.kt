@@ -89,8 +89,8 @@ data class AssetBitmapPair(
 
 object AssetImageCache {
     private val logoCache = LruCache<String, AssetBitmapPair>(64)
-    private val rawAssetCache = LruCache<String, ImageBitmap>(48)
-    private val backdropCache = LruCache<String, AssetBitmapPair>(12)
+    private val rawAssetCache = LruCache<String, ImageBitmap>(32)
+    private val backdropCache = LruCache<String, AssetBitmapPair>(8)
     private var badgeBitmap: ImageBitmap? = null
     private var brandMarkBitmap: ImageBitmap? = null
     private var landscapeNames: List<String>? = null
@@ -128,7 +128,46 @@ object AssetImageCache {
         return bmp
     }
 
+    fun fileImageBitmap(filePath: String?, maxSide: Int = 512): ImageBitmap? {
+        if (filePath.isNullOrBlank()) return null
+        val key = "file:$filePath:$maxSide"
+        rawAssetCache.get(key)?.let { return it }
+        val bmp = runCatching {
+            val f = java.io.File(filePath)
+            if (!f.exists()) return null
+            val raw = BitmapFactory.decodeFile(f.absolutePath) ?: return null
+            val scaled = if (raw.width > maxSide || raw.height > maxSide) {
+                val r = maxSide.toFloat() / maxOf(raw.width, raw.height)
+                Bitmap.createScaledBitmap(raw, maxOf(1, (raw.width * r).toInt()), maxOf(1, (raw.height * r).toInt()), true)
+            } else raw
+            scaled.asImageBitmap()
+        }.getOrNull() ?: return null
+        rawAssetCache.put(key, bmp)
+        return bmp
+    }
+
+    fun invalidateFileCache(filePath: String?) {
+        if (filePath.isNullOrBlank()) return
+        logoCache.remove("custom:$filePath")
+        rawAssetCache.remove("file:$filePath:512")
+    }
+
     fun stationLogo(context: Context, station: com.leonida.viceradio.model.RadioStation): AssetBitmapPair? {
+        val customFile = station.customLogoPath
+        if (!customFile.isNullOrBlank()) {
+            val cKey = "custom:$customFile"
+            logoCache.get(cKey)?.let { return it }
+            val bmp = runCatching {
+                val f = java.io.File(customFile)
+                if (f.exists()) BitmapFactory.decodeFile(f.absolutePath) else null
+            }.getOrNull()
+            if (bmp != null) {
+                val blurred = FastBlur.blurBitmap(bmp, radius = 8, scaleDown = 0.45f)
+                val pair = AssetBitmapPair(bmp.asImageBitmap(), blurred.asImageBitmap())
+                logoCache.put(cKey, pair)
+                return pair
+            }
+        }
         val path = station.logoAssetPath
         if (!path.isNullOrBlank()) {
             logoCache.get(path)?.let { return it }
@@ -193,7 +232,7 @@ object AssetImageCache {
         backdropCache.get(key)?.let { return it }
 
         val bmp = runCatching {
-            val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
+            val opts = BitmapFactory.Options().apply { inSampleSize = 1 }
             context.assets.open("Backdrops/$key").use { BitmapFactory.decodeStream(it, null, opts) }
         }.getOrNull() ?: return null
 

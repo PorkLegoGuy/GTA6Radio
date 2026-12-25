@@ -1,7 +1,12 @@
 package com.leonida.viceradio.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,6 +35,7 @@ import androidx.compose.material3.Text
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.delay
@@ -355,6 +361,86 @@ private fun CenteredMetadataStack(
                 overflow = TextOverflow.Ellipsis
             )
         }
+        if (!isMuted && (state.currentAlbum.isNotEmpty() || state.currentYear.isNotEmpty())) {
+            val sub = listOf(state.currentAlbum, state.currentYear).filter { it.isNotBlank() }.joinToString(" · ")
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = sub,
+                color = LeonidaTheme.mutedIvory,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+fun SelfRadioTrackControlsRow(
+    controller: RadioController,
+    state: RadioUiState,
+    accent: Color,
+    compact: Boolean = false
+) {
+    if (!state.isCustomStationControllable) return
+    val context = LocalContext.current
+    val coverBmp = remember(state.currentTrackArtworkPath) {
+        AssetImageCache.fileImageBitmap(state.currentTrackArtworkPath, 180)
+    }
+    val total = maxOf(1.0, state.customTrackDuration)
+    val elapsed = state.customTrackElapsed.coerceIn(0.0, total)
+    fun fmt(sec: Double): String {
+        val s = sec.toInt().coerceAtLeast(0)
+        return "%d:%02d".format(s / 60, s % 60)
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (coverBmp != null) {
+                Image(
+                    bitmap = coverBmp,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(if (compact) 30.dp else 38.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                )
+            }
+            Text(
+                text = "${state.customTrackIndex}/${state.customTrackCount}",
+                color = accent,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Black,
+                fontFamily = FontFamily.Monospace
+            )
+            Spacer(Modifier.weight(1f))
+            KeycapLabel("⏮", enabled = true) { controller.stepCustomTrack(-1) }
+            KeycapLabel(if (state.isPlaying) "⏸" else "▶", enabled = true) { controller.togglePlayPause() }
+            KeycapLabel("⏭", enabled = true) { controller.stepCustomTrack(+1) }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(fmt(elapsed), color = LeonidaTheme.mutedIvory, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+            Slider(
+                value = elapsed.toFloat(),
+                onValueChange = { controller.seekCustomTrack(it.toDouble()) },
+                valueRange = 0f..total.toFloat(),
+                colors = SliderDefaults.colors(
+                    thumbColor = Color.White,
+                    activeTrackColor = accent,
+                    inactiveTrackColor = Color.White.copy(alpha = 0.2f)
+                ),
+                modifier = Modifier.weight(1f).height(22.dp)
+            )
+            Text(fmt(total), color = LeonidaTheme.mutedIvory, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+        }
     }
 }
 
@@ -424,6 +510,10 @@ private fun SecondaryStatusCard(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
+            }
+
+            if (state.isCustomStationControllable) {
+                SelfRadioTrackControlsRow(controller = controller, state = state, accent = accent)
             }
 
             SignalWaveformView(

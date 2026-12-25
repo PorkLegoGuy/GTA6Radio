@@ -138,6 +138,7 @@ struct MacGameSelectorBar: View {
         case "ctw": return "CTW"
         case "v": return "GTA V"
         case "vi": return "GTA VI"
+        case "custom": return controller.config.isChinese ? "自建台" : "Self FM"
         default: return game.shortTitle
         }
     }
