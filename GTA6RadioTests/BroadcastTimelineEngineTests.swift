@@ -838,6 +838,53 @@ final class BroadcastTimelineEngineTests: XCTestCase {
             XCTAssertNotNil(StationLogoLoader.image(named: ep.artworkName), "Missing artwork for \(ep.id)")
         }
     }
+
+    func testSelfRadioSequentialVsShuffledScheduleAndVisionAPINormalization() {
+        defer { RadioCatalog.shared.applyCustomStations([]) }
+
+        let tracks = (1...5).map { i in
+            AudioClip(
+                id: "self-\(i)",
+                title: "Song \(i)",
+                artist: "My Band",
+                album: "Vice Tape",
+                year: "2026",
+                kind: .music,
+                duration: 200,
+                localURL: nil,
+                remoteURL: nil,
+                relativePath: "0\(i).mp3",
+                byteSize: 100
+            )
+        }
+        let lib = StationAudioLibrary(stationId: "custom-seq", tracks: tracks, sourceStatus: .localFiles)
+
+        let seqConfig = CustomStationConfig(id: "custom-seq", name: "My Tape", frequency: "108.0 FM", shuffle: false)
+        RadioCatalog.shared.applyCustomStations([seqConfig])
+        XCTAssertNotNil(RadioCatalog.shared.game(id: "custom"))
+        let seqStation = RadioCatalog.shared.station(id: "custom-seq")!
+        XCTAssertTrue(seqStation.isCustomStation)
+        XCTAssertFalse(seqStation.shuffle)
+
+        let seqSchedule = BroadcastTimelineEngine.buildDynamicSchedule(for: seqStation, library: lib, cadence: .musicOnly)
+        XCTAssertEqual(seqSchedule.map(\.id), ["self-1", "self-2", "self-3", "self-4", "self-5"])
+
+        let seg0 = BroadcastTimelineEngine.segment(for: seqStation, library: lib, cadence: .musicOnly, atIndex: 0)
+        XCTAssertEqual(seg0?.album, "Vice Tape")
+        XCTAssertEqual(seg0?.year, "2026")
+        XCTAssertEqual(seg0?.totalTracks, 5)
+
+        XCTAssertEqual(
+            ScannerSettingsStore.normalizeVisionChatURL(from: "https://api.openai.com/v1"),
+            "https://api.openai.com/v1/chat/completions"
+        )
+        XCTAssertEqual(
+            ScannerSettingsStore.normalizeVisionChatURL(from: "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions"),
+            "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions"
+        )
+        let prompt = ScannerSettingsStore.defaultVisionPrompt(isChinese: true, currency: .cny)
+        XCTAssertTrue(prompt.contains("\"mk\""))
+    }
 }
 
 private enum ListTrackHelper {

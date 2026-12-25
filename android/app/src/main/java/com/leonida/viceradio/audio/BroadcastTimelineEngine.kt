@@ -18,7 +18,10 @@ data class ResolvedBroadcastSegment(
     val offsetInSegment: Double,
     val segmentDuration: Double,
     val isContinuousRecording: Boolean,
-    val scheduleIndex: Int? = null
+    val scheduleIndex: Int? = null,
+    val album: String = "",
+    val year: String = "",
+    val totalTracks: Int = 0
 )
 
 data class RadioMixCue(
@@ -138,7 +141,10 @@ object BroadcastTimelineEngine {
                         offsetInSegment = max(0.0, cursor - segStart),
                         segmentDuration = dur,
                         isContinuousRecording = false,
-                        scheduleIndex = idx
+                        scheduleIndex = idx,
+                        album = clip.album,
+                        year = clip.year,
+                        totalTracks = cached.clips.size
                     )
                 }
             }
@@ -208,7 +214,10 @@ object BroadcastTimelineEngine {
             offsetInSegment = 0.0,
             segmentDuration = max(1.0, clip.duration),
             isContinuousRecording = false,
-            scheduleIndex = nextIdx
+            scheduleIndex = nextIdx,
+            album = clip.album,
+            year = clip.year,
+            totalTracks = cached.clips.size
         )
     }
 
@@ -232,7 +241,10 @@ object BroadcastTimelineEngine {
             offsetInSegment = 0.0,
             segmentDuration = max(1.0, clip.duration),
             isContinuousRecording = false,
-            scheduleIndex = wrapped
+            scheduleIndex = wrapped,
+            album = clip.album,
+            year = clip.year,
+            totalTracks = cached.clips.size
         )
     }
 
@@ -315,7 +327,7 @@ object BroadcastTimelineEngine {
     ): List<AudioClip> {
         val rng = SeededGenerator(stableSeed(station.id))
 
-        val tracks = deterministicShuffle(library.tracks, rng)
+        val tracks = if (station.shuffle) deterministicShuffle(library.tracks, rng) else library.tracks
         val allDJs = deterministicShuffle(library.djClips, rng)
         val allAds = deterministicShuffle(library.ads, rng)
         val idents = deterministicShuffle(library.idents, rng)
@@ -426,7 +438,7 @@ object BroadcastTimelineEngine {
         library: StationAudioLibrary,
         cadence: DJCadence
     ): CachedSchedule {
-        val key = "${station.id}|${cadence.key}"
+        val key = "${station.id}|${cadence.key}|${if (station.shuffle) 1 else 0}"
         val sig = "${library.tracks.size}:${library.djClips.size}:${library.ads.size}:${library.idents.size}:${library.news.size}:${library.tracks.firstOrNull()?.id.orEmpty()}:${library.tracks.lastOrNull()?.id.orEmpty()}"
         scheduleCache[key]?.let { if (it.signature == sig) return it }
 

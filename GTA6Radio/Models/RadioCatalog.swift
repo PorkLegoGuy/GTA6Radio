@@ -70,11 +70,15 @@ private struct StationStyling {
 final class RadioCatalog {
     static let shared = RadioCatalog()
 
-    let games: [GTAGame]
-    let defaultGame: GTAGame
-    let playableStations: [RadioStation]
-    let allPlayableStations: [RadioStation]
-    let allStationsWithOff: [RadioStation]
+    private let baseGames: [GTAGame]
+    private let baseVIStations: [RadioStation]
+    private(set) var games: [GTAGame]
+    var defaultGame: GTAGame {
+        games.first(where: { $0.id == "vi" }) ?? games.last!
+    }
+    private(set) var playableStations: [RadioStation]
+    private(set) var allPlayableStations: [RadioStation]
+    private(set) var allStationsWithOff: [RadioStation]
     let quickCarPlayStationIDs: [String] = [
         "flash-fm",
         "vice-city-fm",
@@ -223,8 +227,9 @@ final class RadioCatalog {
             ]
         }
 
+        self.baseGames = loadedGames
+        self.baseVIStations = loaded
         self.games = loadedGames
-        self.defaultGame = loadedGames.first(where: { $0.id == "vi" }) ?? loadedGames.last!
         self.playableStations = loaded
         self.allPlayableStations = loadedGames.flatMap(\.stations)
         self.allStationsWithOff = [.radioOff] + self.allPlayableStations
@@ -322,6 +327,85 @@ final class RadioCatalog {
                 synthGenre: .rockMetal
             )
         ]
+    }
+
+    func applyCustomStations(_ configs: [CustomStationConfig]) {
+        let customStations: [RadioStation] = configs.compactMap { cfg in
+            let trimmedName = cfg.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmedName.isEmpty else { return nil }
+            let trimmedFreq = cfg.frequency.trimmingCharacters(in: .whitespacesAndNewlines)
+            let trimmedLogo = cfg.logoPath?.trimmingCharacters(in: .whitespacesAndNewlines)
+            return RadioStation(
+                id: cfg.id,
+                gameID: "custom",
+                name: trimmedName,
+                frequency: trimmedFreq.isEmpty ? "108.0 FM" : trimmedFreq,
+                genre: "Self Radio",
+                hosts: "",
+                duration: 3600,
+                accentHex: "#00F5D4",
+                secondaryHex: "#FF4F7A",
+                isTalk: false,
+                isUnlockable: false,
+                isRadioOff: false,
+                logoFilename: nil,
+                logoAssetPath: "StationLogos/app-brand-mark.png",
+                timedTracks: [],
+                songList: [],
+                synthGenre: .synthPop,
+                defaultStreamURL: nil,
+                fallbackStreamURL: nil,
+                isCustomStation: true,
+                shuffle: cfg.shuffle,
+                customLogoPath: (trimmedLogo?.isEmpty == false) ? trimmedLogo : nil
+            )
+        }
+
+        var updatedGames: [GTAGame] = baseGames.map { g in
+            guard g.id == "vi" else { return g }
+            return GTAGame(
+                id: g.id,
+                title: g.title,
+                shortTitle: g.shortTitle,
+                chineseTitle: g.chineseTitle,
+                year: g.year,
+                accentHex: g.accentHex,
+                secondaryHex: g.secondaryHex,
+                logoAsset: g.logoAsset,
+                backdropAssets: g.backdropAssets,
+                hasOnDemand: g.hasOnDemand,
+                stations: baseVIStations + customStations
+            )
+        }
+
+        if !customStations.isEmpty {
+            let viBackdrops = baseGames.first(where: { $0.id == "vi" })?.backdropAssets ?? []
+            updatedGames.append(
+                GTAGame(
+                    id: "custom",
+                    title: "Self Radio",
+                    shortTitle: "Self FM",
+                    chineseTitle: "自建本地电台",
+                    year: 2026,
+                    accentHex: "#00F5D4",
+                    secondaryHex: "#FF4F7A",
+                    logoAsset: "StationLogos/app-brand-mark.png",
+                    backdropAssets: viBackdrops,
+                    hasOnDemand: false,
+                    stations: customStations
+                )
+            )
+        }
+
+        self.games = updatedGames
+        self.playableStations = baseVIStations + customStations
+        var seen = Set<String>()
+        var dedupedAll: [RadioStation] = []
+        for st in updatedGames.flatMap(\.stations) where seen.insert(st.id).inserted {
+            dedupedAll.append(st)
+        }
+        self.allPlayableStations = dedupedAll
+        self.allStationsWithOff = [.radioOff] + dedupedAll
     }
 
     func game(id: String) -> GTAGame? {

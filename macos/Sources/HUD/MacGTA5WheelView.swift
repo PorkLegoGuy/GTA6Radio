@@ -139,31 +139,72 @@ struct MacGTA5WheelView: View {
             artist = ""
         }
 
-        return Button {
-            controller.togglePlayPause()
-        } label: {
-            VStack(spacing: 4) {
-                Text(title)
-                    .font(.system(size: max(18, side * 0.036), weight: .bold))
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-                Text(track)
-                    .font(.system(size: max(13, side * 0.022), weight: .semibold))
-                    .foregroundStyle(.white)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.center)
-                if !artist.isEmpty {
-                    Text(artist)
-                        .font(.system(size: max(11.5, side * 0.019), weight: .medium))
-                        .foregroundStyle(Color.white.opacity(0.86))
+        return VStack(spacing: 6) {
+            Button {
+                controller.togglePlayPause()
+            } label: {
+                VStack(spacing: 4) {
+                    if !isPreviewing, let art = controller.currentTrackArtwork, controller.isCustomStationControllable {
+                        Image(nsImage: art)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: 44, height: 44)
+                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    }
+                    Text(title)
+                        .font(.system(size: max(18, side * 0.036), weight: .bold))
+                        .foregroundStyle(.white)
                         .lineLimit(1)
+                    Text(track)
+                        .font(.system(size: max(13, side * 0.022), weight: .semibold))
+                        .foregroundStyle(.white)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.center)
+                    if !artist.isEmpty {
+                        Text(artist)
+                            .font(.system(size: max(11.5, side * 0.019), weight: .medium))
+                            .foregroundStyle(Color.white.opacity(0.86))
+                            .lineLimit(1)
+                    }
+                    if !isPreviewing && !isMuted && (!controller.currentAlbum.isEmpty || !controller.currentYear.isEmpty) {
+                        let sub = [controller.currentAlbum, controller.currentYear].filter { !$0.isEmpty }.joined(separator: " · ")
+                        Text(sub)
+                            .font(.system(size: 11, weight: .regular))
+                            .foregroundStyle(Color.white.opacity(0.70))
+                            .lineLimit(1)
+                    }
                 }
+                .shadow(color: .black.opacity(0.95), radius: 10, y: 2)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .frame(width: side * 0.44)
             }
-            .shadow(color: .black.opacity(0.95), radius: 10, y: 2)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-            .frame(width: side * 0.44)
+            .buttonStyle(.plain)
+
+            if !isPreviewing && controller.isCustomStationControllable {
+                HStack(spacing: 10) {
+                    Button { controller.stepCustomTrack(delta: -1) } label: {
+                        Image(systemName: "backward.fill")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(.white)
+                    }
+                    .buttonStyle(.plain)
+
+                    Text("\(controller.customTrackIndex)/\(controller.customTrackCount)")
+                        .font(.system(size: 11, weight: .bold, design: .monospaced))
+                        .foregroundStyle(Color.cyan)
+
+                    Button { controller.stepCustomTrack(delta: 1) } label: {
+                        Image(systemName: "forward.fill")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(.white)
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 5)
+                .macLiquidGlassCapsule(interactive: true)
+            }
         }
-        .buttonStyle(.plain)
     }
 }

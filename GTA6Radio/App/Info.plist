@@ -22,9 +22,9 @@
 	<key>CFBundlePackageType</key>
 	<string>$(PRODUCT_BUNDLE_PACKAGE_TYPE)</string>
         <key>CFBundleShortVersionString</key>
-        <string>1.0.17</string>
+        <string>1.0.18</string>
         <key>CFBundleVersion</key>
-        <string>22</string>
+        <string>23</string>
         <key>ViceScannerHost</key>
         <string>$(VICE_SCANNER_HOST)</string>
         <key>ViceModelManifestURL</key>

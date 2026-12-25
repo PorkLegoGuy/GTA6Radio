@@ -66,15 +66,50 @@ data class VehicleScanResult(
     val isFullFrameImage: Boolean = false
 )
 
+enum class ScannerBackendMode(val code: String, val labelZh: String, val labelEn: String) {
+    WORKER("worker", "自建 Worker", "Self-Hosted Worker"),
+    VISION_API("visionAPI", "自定义视觉 API", "Custom Vision API");
+
+    companion object {
+        fun fromCode(code: String?): ScannerBackendMode =
+            entries.firstOrNull { it.code.equals(code, ignoreCase = true) } ?: WORKER
+    }
+}
+
 class ScannerSettingsStore(context: Context) {
     private val prefs = context.getSharedPreferences("vice_scanner_prefs", Context.MODE_PRIVATE)
 
     val deviceId: String = prefs.getString("scanner.deviceID", null)?.takeIf { it.isNotBlank() }
         ?: UUID.randomUUID().toString().also { prefs.edit().putString("scanner.deviceID", it).apply() }
 
+    var backendMode: ScannerBackendMode
+        get() = ScannerBackendMode.fromCode(prefs.getString("scanner.backendMode", null))
+        set(v) = prefs.edit().putString("scanner.backendMode", v.code).apply()
+
     var customEndpoint: String
         get() = prefs.getString("scanner.customEndpoint", "") ?: ""
         set(v) = prefs.edit().putString("scanner.customEndpoint", v).apply()
+
+    var workerAuthToken: String
+        get() = prefs.getString("scanner.workerAuthToken", "") ?: ""
+        set(v) = prefs.edit().putString("scanner.workerAuthToken", v).apply()
+
+    var visionApiEndpoint: String
+        get() = prefs.getString("scanner.visionAPIEndpoint", "") ?: ""
+        set(v) = prefs.edit().putString("scanner.visionAPIEndpoint", v).apply()
+
+    var visionApiKey: String
+        get() = prefs.getString("scanner.visionAPIKey", "") ?: ""
+        set(v) = prefs.edit().putString("scanner.visionAPIKey", v).apply()
+
+    var visionModelName: String
+        get() = prefs.getString("scanner.visionModelName", DEFAULT_VISION_MODEL)
+            ?.trim()?.ifEmpty { DEFAULT_VISION_MODEL } ?: DEFAULT_VISION_MODEL
+        set(v) = prefs.edit().putString("scanner.visionModelName", v.trim().ifEmpty { DEFAULT_VISION_MODEL }).apply()
+
+    var visionCustomPrompt: String
+        get() = prefs.getString("scanner.visionCustomPrompt", "") ?: ""
+        set(v) = prefs.edit().putString("scanner.visionCustomPrompt", v).apply()
 
     var modelManifestUrl: String
         get() = prefs.getString("scanner.modelManifestUrl", "") ?: ""
@@ -101,17 +136,58 @@ class ScannerSettingsStore(context: Context) {
     val effectiveModelManifestUrl: String
         get() = modelManifestUrl.trim().ifEmpty { bundledModelManifestUrl }
 
-    val effectiveEndpoint: String
+    val effectiveWorkerEndpoint: String
         get() {
             val custom = normalizeIdentifyUrl(customEndpoint)
             if (custom.isNotEmpty()) return custom
             return bundledSharedEndpoint
         }
 
+    val effectiveVisionEndpoint: String
+        get() = normalizeVisionChatUrl(visionApiEndpoint)
+
+    val effectiveEndpoint: String
+        get() = if (backendMode == ScannerBackendMode.VISION_API) effectiveVisionEndpoint else effectiveWorkerEndpoint
+
+    fun resolvedVisionPrompt(isChinese: Boolean): String {
+        val custom = visionCustomPrompt.trim()
+        if (custom.isNotEmpty()) return custom
+        return defaultVisionPrompt(isChinese, currency)
+    }
+
     val isBackendReady: Boolean
-        get() = effectiveEndpoint.isNotEmpty()
+        get() = when (backendMode) {
+            ScannerBackendMode.WORKER -> effectiveWorkerEndpoint.isNotEmpty()
+            ScannerBackendMode.VISION_API -> effectiveVisionEndpoint.isNotEmpty() && visionModelName.isNotBlank()
+        }
 
     companion object {
+        const val SCANNER_GUIDE_URL = "https://github.com/PorkLegoGuy/GTA6Radio/blob/main/docs/WAINK_SCANNER_GUIDE.md"
+        const val DEFAULT_VISION_MODEL = "gpt-4o-mini"
+
+        fun currencySymbol(currency: ScannerCurrency): String = when (currency) {
+            ScannerCurrency.TWD -> "NT$"
+            ScannerCurrency.USD -> "$"
+            ScannerCurrency.CNY -> "¥"
+        }
+
+        fun defaultVisionPrompt(isChinese: Boolean, currency: ScannerCurrency): String {
+            val sym = currencySymbol(currency)
+            val langLabel = if (isChinese) "Simplified Chinese" else "concise English"
+            val notVehReason = if (isChinese) "未检测到车辆 · 请将准星对准真车或车模" else "No vehicle detected"
+            return listOf(
+                "Inspect whether the main subject clearly shows a real vehicle or scale/die-cast/LEGO car model.",
+                "If it does NOT show a vehicle or toy car (e.g. keyboard, desk, charger, person, cup, food, dark/blank screen), return ONLY: {\"v\":0,\"reason\":\"$notVehReason\"}",
+                "If vehicle/toy car, return ONE-LINE raw JSON (no markdown) with exact schema:",
+                "{\"v\":1,\"l\":0,\"mk\":\"OEM_BRAND_UPPERCASE\",\"md\":\"MODEL_UPPERCASE\",\"ch\":\"CHASSIS_OR_SPEC\",\"yr\":\"YYYY-YYYY\",\"sc\":1,\"tr\":1,\"pr\":\"${sym}280,000\",\"ft\":\"4-8 word feature in $langLabel\",\"cl\":\"body style in $langLabel\"}",
+                "Rules:",
+                "- l: 1 if ANY headlight, LED DRL, taillight, lightbar, or brake light is glowing/lit; 0 if all lamps are unlit/dark.",
+                "- sc: 0=pre-1998 classic/economy/bike, 1=1998-2017 mainstream, 2=2018+ EV/luxury/sports.",
+                "- tr: 0=pre-1998/economy/bike/toy, 1=mainstream, 2=EV/luxury/flagship.",
+                "- pr: realistic full-size vehicle price formatted in ${currency.code} with $sym."
+            ).joinToString("\n")
+        }
+
         fun normalizeIdentifyUrl(rawHostOrUrl: String): String {
             val trimmed = rawHostOrUrl.trim()
             if (trimmed.isEmpty()) return ""
@@ -122,6 +198,25 @@ class ScannerSettingsStore(context: Context) {
             } else {
                 "https://${trimmed.trimEnd('/')}/api/v2/identify"
             }
+        }
+
+        fun normalizeVisionChatUrl(rawUrl: String): String {
+            val trimmed = rawUrl.trim()
+            if (trimmed.isEmpty()) return ""
+            val withScheme = if (trimmed.startsWith("http://", true) || trimmed.startsWith("https://", true)) {
+                trimmed
+            } else {
+                "https://$trimmed"
+            }
+            val clean = withScheme.trimEnd('/')
+            val lower = clean.lowercase()
+            if (lower.endsWith("/chat/completions") || lower.contains(":generatecontent")) {
+                return clean
+            }
+            if (lower.endsWith("/v1") || lower.endsWith("/v1beta/openai") || lower.endsWith("/v4") || lower.endsWith("/compatible-mode/v1")) {
+                return "$clean/chat/completions"
+            }
+            return "$clean/v1/chat/completions"
         }
     }
 }

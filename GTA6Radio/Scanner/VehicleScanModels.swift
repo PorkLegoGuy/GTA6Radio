@@ -110,12 +110,61 @@ struct VehicleScanResult: Identifiable, Codable, Hashable {
     }
 }
 
+enum ScannerBackendMode: String, CaseIterable, Identifiable, Codable {
+    case worker = "worker"
+    case customVisionAPI = "visionAPI"
+
+    var id: String { rawValue }
+}
+
 @MainActor
 final class ScannerSettingsStore: ObservableObject {
     static let shared = ScannerSettingsStore()
+    static let scannerGuideURL = "https://github.com/PorkLegoGuy/GTA6Radio/blob/main/docs/WAINK_SCANNER_GUIDE.md"
+    static let defaultVisionModel = "gpt-4o-mini"
+
+    nonisolated static func defaultVisionPrompt(isChinese: Bool, currency: ScannerCurrency) -> String {
+        let sym = currency.symbol
+        let langLabel = isChinese ? "Simplified Chinese" : "concise English"
+        return [
+            "Inspect whether the main subject clearly shows a real vehicle or scale/die-cast/LEGO car model.",
+            "If it does NOT show a vehicle or toy car (e.g. keyboard, desk, charger, person, cup, food, dark/blank screen), return ONLY: {\"v\":0,\"reason\":\"\(isChinese ? "未检测到车辆 · 请将准星对准真车或车模" : "No vehicle detected")\"}",
+            "If vehicle/toy car, return ONE-LINE raw JSON (no markdown) with exact schema:",
+            "{\"v\":1,\"l\":0,\"mk\":\"OEM_BRAND_UPPERCASE\",\"md\":\"MODEL_UPPERCASE\",\"ch\":\"CHASSIS_OR_SPEC\",\"yr\":\"YYYY-YYYY\",\"sc\":1,\"tr\":1,\"pr\":\"\(sym)280,000\",\"ft\":\"4-8 word feature in \(langLabel)\",\"cl\":\"body style in \(langLabel)\"}",
+            "Rules:",
+            "- l: 1 if ANY headlight, LED DRL, taillight, lightbar, or brake light is glowing/lit; 0 if all lamps are unlit/dark.",
+            "- sc: 0=pre-1998 classic/economy/bike, 1=1998-2017 mainstream, 2=2018+ EV/luxury/sports.",
+            "- tr: 0=pre-1998/economy/bike/toy, 1=mainstream, 2=EV/luxury/flagship.",
+            "- pr: realistic full-size vehicle price formatted in \(currency.rawValue) with \(sym)."
+        ].joined(separator: "\n")
+    }
+
+    @Published var backendMode: ScannerBackendMode {
+        didSet { UserDefaults.standard.set(backendMode.rawValue, forKey: "scanner.backendMode") }
+    }
 
     @Published var customEndpoint: String {
         didSet { UserDefaults.standard.set(customEndpoint, forKey: "scanner.customEndpoint") }
+    }
+
+    @Published var workerAuthToken: String {
+        didSet { UserDefaults.standard.set(workerAuthToken, forKey: "scanner.workerAuthToken") }
+    }
+
+    @Published var visionAPIEndpoint: String {
+        didSet { UserDefaults.standard.set(visionAPIEndpoint, forKey: "scanner.visionAPIEndpoint") }
+    }
+
+    @Published var visionAPIKey: String {
+        didSet { UserDefaults.standard.set(visionAPIKey, forKey: "scanner.visionAPIKey") }
+    }
+
+    @Published var visionModelName: String {
+        didSet { UserDefaults.standard.set(visionModelName, forKey: "scanner.visionModelName") }
+    }
+
+    @Published var visionCustomPrompt: String {
+        didSet { UserDefaults.standard.set(visionCustomPrompt, forKey: "scanner.visionCustomPrompt") }
     }
 
     @Published var discoveredWorkerEndpoint: String {
@@ -138,7 +187,14 @@ final class ScannerSettingsStore: ObservableObject {
 
     private init() {
         let d = UserDefaults.standard
+        self.backendMode = ScannerBackendMode(rawValue: d.string(forKey: "scanner.backendMode") ?? "") ?? .worker
         self.customEndpoint = d.string(forKey: "scanner.customEndpoint") ?? ""
+        self.workerAuthToken = d.string(forKey: "scanner.workerAuthToken") ?? ""
+        self.visionAPIEndpoint = d.string(forKey: "scanner.visionAPIEndpoint") ?? ""
+        self.visionAPIKey = d.string(forKey: "scanner.visionAPIKey") ?? ""
+        let savedModel = d.string(forKey: "scanner.visionModelName")?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        self.visionModelName = savedModel.isEmpty ? Self.defaultVisionModel : savedModel
+        self.visionCustomPrompt = d.string(forKey: "scanner.visionCustomPrompt") ?? ""
         self.discoveredWorkerEndpoint = d.string(forKey: "scanner.discoveredEndpoint") ?? ""
         self.soundEffectsEnabled = d.object(forKey: "scanner.sfxEnabled") as? Bool ?? true
         self.currency = ScannerCurrency(rawValue: d.string(forKey: "scanner.currency") ?? "") ?? .cny
@@ -166,12 +222,32 @@ final class ScannerSettingsStore: ObservableObject {
         return "https://\(cleanHost)/api/v2/identify"
     }
 
+    nonisolated static func normalizeVisionChatURL(from rawURL: String) -> String {
+        let trimmed = rawURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "" }
+        let withScheme: String
+        if trimmed.lowercased().hasPrefix("http://") || trimmed.lowercased().hasPrefix("https://") {
+            withScheme = trimmed
+        } else {
+            withScheme = "https://\(trimmed)"
+        }
+        let clean = withScheme.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let lower = clean.lowercased()
+        if lower.hasSuffix("/chat/completions") || lower.contains(":generatecontent") {
+            return clean
+        }
+        if lower.hasSuffix("/v1") || lower.hasSuffix("/v1beta/openai") || lower.hasSuffix("/v4") || lower.hasSuffix("/compatible-mode/v1") {
+            return "\(clean)/chat/completions"
+        }
+        return "\(clean)/v1/chat/completions"
+    }
+
     var bundledSharedEndpoint: String {
         let host = Bundle.main.object(forInfoDictionaryKey: "ViceScannerHost") as? String ?? ""
         return Self.normalizeIdentifyURL(from: host)
     }
 
-    var effectiveEndpoint: String {
+    var effectiveWorkerEndpoint: String {
         let custom = Self.normalizeIdentifyURL(from: customEndpoint)
         if !custom.isEmpty { return custom }
         let bundled = bundledSharedEndpoint
@@ -179,8 +255,29 @@ final class ScannerSettingsStore: ObservableObject {
         return Self.normalizeIdentifyURL(from: discoveredWorkerEndpoint)
     }
 
+    var effectiveVisionEndpoint: String {
+        Self.normalizeVisionChatURL(from: visionAPIEndpoint)
+    }
+
+    var effectiveEndpoint: String {
+        backendMode == .customVisionAPI ? effectiveVisionEndpoint : effectiveWorkerEndpoint
+    }
+
+    func resolvedVisionPrompt(isChinese: Bool) -> String {
+        let trimmed = visionCustomPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty {
+            return trimmed
+        }
+        return Self.defaultVisionPrompt(isChinese: isChinese, currency: currency)
+    }
+
     var isBackendReady: Bool {
-        !effectiveEndpoint.isEmpty
+        switch backendMode {
+        case .worker:
+            return !effectiveWorkerEndpoint.isEmpty
+        case .customVisionAPI:
+            return !effectiveVisionEndpoint.isEmpty && !visionModelName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
     }
 }
 

@@ -129,7 +129,7 @@ final class OverlayPanelController: ObservableObject {
     }
 
     private func makePanel() -> OverlayPanel {
-        let initialFrame = activeMouseScreen()?.frame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
+        let initialFrame = resolvedTargetScreen()?.frame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
         let p = OverlayPanel(
             contentRect: initialFrame,
             styleMask: [.borderless, .nonactivatingPanel],
@@ -156,16 +156,48 @@ final class OverlayPanelController: ObservableObject {
         return p
     }
 
-    private func resizeToActiveScreen() {
-        guard let scr = activeMouseScreen() else { return }
+    func resizeToActiveScreen() {
+        guard let scr = resolvedTargetScreen() else { return }
         if panel.frame != scr.frame {
             panel.setFrame(scr.frame, display: true)
         }
     }
 
-    private func activeMouseScreen() -> NSScreen? {
-        let mouse = NSEvent.mouseLocation
-        return NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main ?? NSScreen.screens.first
+    static func screenID(for screen: NSScreen) -> String {
+        if let num = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber {
+            return "display-\(num.uint32Value)"
+        }
+        return "name-\(screen.localizedName)"
+    }
+
+    static func availableScreens() -> [(id: String, title: String, screen: NSScreen)] {
+        let screens = NSScreen.screens
+        let primary = screens.first
+        return screens.enumerated().map { idx, scr in
+            let id = screenID(for: scr)
+            let w = Int(scr.frame.width)
+            let h = Int(scr.frame.height)
+            let badge = (scr == primary) ? " ★" : ""
+            return (id, "\(idx + 1): \(scr.localizedName) (\(w)×\(h))\(badge)", scr)
+        }
+    }
+
+    func resolvedTargetScreen() -> NSScreen? {
+        let screens = NSScreen.screens
+        guard !screens.isEmpty else { return nil }
+        let pref = MacAudioController.shared.config.targetScreen
+        switch pref {
+        case "cursor":
+            let mouse = NSEvent.mouseLocation
+            return screens.first(where: { $0.frame.contains(mouse) }) ?? screens.first
+        case "", "primary":
+            return screens.first
+        default:
+            if let matched = screens.first(where: { Self.screenID(for: $0) == pref || $0.localizedName == pref }) {
+                return matched
+            }
+            return screens.first
+        }
     }
 
     private func startAutoHideTimer() {
@@ -334,7 +366,7 @@ private struct MacHudRootView: View {
             }
 
             let dockClearance: CGFloat = {
-                guard let screen = NSScreen.main else { return 92 }
+                guard let screen = overlayState.resolvedTargetScreen() ?? NSScreen.main else { return 92 }
                 let dockHeight = max(0, screen.visibleFrame.minY - screen.frame.minY)
                 return max(88, dockHeight + 18)
             }()

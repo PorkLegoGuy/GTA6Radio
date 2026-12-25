@@ -115,6 +115,16 @@ data class GTAGame(
     fun localizedTitle(isChinese: Boolean): String = if (isChinese) chineseTitle else title
 }
 
+data class CustomStationConfig(
+    val id: String,
+    val name: String,
+    val frequency: String = "108.0 FM",
+    val treeUri: String? = null,
+    val fileUris: List<String> = emptyList(),
+    val logoPath: String? = null,
+    val shuffle: Boolean = true
+)
+
 data class RadioStation(
     val id: String,
     val name: String,
@@ -133,7 +143,10 @@ data class RadioStation(
     val defaultStreamUrl: String?,
     val fallbackStreamUrl: String? = null,
     val gameId: String = "vi",
-    val logoAssetPath: String? = null
+    val logoAssetPath: String? = null,
+    val isCustomStation: Boolean = false,
+    val shuffle: Boolean = true,
+    val customLogoPath: String? = null
 )
 
 data class AudioClip(
@@ -145,12 +158,16 @@ data class AudioClip(
     val localPath: String?,
     val remoteUrl: String?,
     val relativePath: String,
-    val byteSize: Long = 0L
+    val byteSize: Long = 0L,
+    val album: String = "",
+    val year: String = "",
+    val contentUri: String? = null,
+    val artworkPath: String? = null
 ) {
     fun withLocalPath(newPath: String?): AudioClip = copy(localPath = newPath)
 
     val playbackUri: String?
-        get() = localPath?.let { "file://$it" } ?: remoteUrl
+        get() = contentUri ?: localPath?.let { "file://$it" } ?: remoteUrl
 }
 
 data class StationAudioLibrary(

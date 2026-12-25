@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 
 private enum SettingsTab: String, CaseIterable, Identifiable {
     case general
+    case selfRadio
     case pack
     case keys
     case sources
@@ -14,6 +15,7 @@ private enum SettingsTab: String, CaseIterable, Identifiable {
     func title(zh: Bool) -> String {
         switch self {
         case .general: return zh ? "常规与外观" : "General"
+        case .selfRadio: return zh ? "自建本地电台" : "Self Radio"
         case .pack: return zh ? "本地音频包" : "Audio Packs"
         case .keys: return zh ? "快捷键" : "Shortcuts"
         case .sources: return zh ? "音源与缓存" : "Sources & Cache"
@@ -24,6 +26,7 @@ private enum SettingsTab: String, CaseIterable, Identifiable {
     var icon: String {
         switch self {
         case .general: return "slider.horizontal.3"
+        case .selfRadio: return "music.note.house.fill"
         case .pack: return "folder.fill"
         case .keys: return "keyboard"
         case .sources: return "antenna.radiowaves.left.and.right"
@@ -73,6 +76,14 @@ private struct MacSettingsView: View {
     @State private var remoteURLDraft: String = ""
     @State private var customSleepMinutes: String = ""
 
+    // Self Radio editor state
+    @State private var editingCustomID: String?
+    @State private var customNameDraft: String = ""
+    @State private var customFreqDraft: String = "108.0 FM"
+    @State private var customFolderDraft: String = ""
+    @State private var customLogoDraft: String = ""
+    @State private var customShuffleDraft: Bool = true
+
     private var zh: Bool { controller.config.isChinese }
 
     var body: some View {
@@ -87,6 +98,7 @@ private struct MacSettingsView: View {
                 VStack(alignment: .leading, spacing: 18) {
                     switch selectedTab {
                     case .general: generalTab
+                    case .selfRadio: selfRadioTab
                     case .pack: packTab
                     case .keys: keysTab
                     case .sources: sourcesTab
@@ -136,6 +148,29 @@ private struct MacSettingsView: View {
 
                     Divider()
 
+                    HStack(spacing: 10) {
+                        Picker(zh ? "呼出显示器" : "Target Display", selection: Binding(
+                            get: { cfg.targetScreen.isEmpty ? "primary" : cfg.targetScreen },
+                            set: { val in
+                                controller.updateConfig { $0.targetScreen = val }
+                                OverlayPanelController.shared.resizeToActiveScreen()
+                            }
+                        )) {
+                            Text(zh ? "主显示器（默认）" : "Primary Display").tag("primary")
+                            Text(zh ? "跟随鼠标所在屏幕" : "Follow Mouse Cursor").tag("cursor")
+                            ForEach(OverlayPanelController.availableScreens(), id: \.id) { item in
+                                Text(item.title).tag(item.id)
+                            }
+                        }
+
+                        Button(zh ? "预览" : "Preview") {
+                            OverlayPanelController.shared.showHud(activate: true)
+                        }
+                        .buttonStyle(.bordered)
+                    }
+
+                    Divider()
+
                     Picker(zh ? "快捷键呼出" : "Hotkey Behavior", selection: Binding(
                         get: { cfg.holdToShowHotkey },
                         set: { val in controller.updateConfig { $0.holdToShowHotkey = val } }
@@ -152,6 +187,11 @@ private struct MacSettingsView: View {
                             controller.updateConfig { $0.topEdgeTriggerEnabled = val }
                             MacHotkeyManager.shared.syncTopEdgeTimer()
                         }
+                    ))
+
+                    Toggle(zh ? "全屏应用 / 游戏时暂停边缘呼出" : "Pause Top-Edge in Fullscreen Apps", isOn: Binding(
+                        get: { cfg.pauseInFullscreenExclusive },
+                        set: { val in controller.updateConfig { $0.pauseInFullscreenExclusive = val } }
                     ))
 
                     Toggle(zh ? "鼠标离开自动隐藏" : "Auto-Hide HUD", isOn: Binding(
@@ -254,6 +294,194 @@ private struct MacSettingsView: View {
                 .padding(8)
             }
         }
+    }
+
+    // MARK: - 1b. Self Radio Custom Stations
+
+    private var selfRadioTab: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text(zh ? "自建本地电台 (Self Radio)" : "Self Radio (Custom Stations)")
+                .font(.title2.bold())
+
+            GroupBox {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(editingCustomID == nil
+                         ? (zh ? "新建本地电台" : "Create Custom Station")
+                         : (zh ? "编辑本地电台" : "Edit Custom Station"))
+                        .font(.headline)
+
+                    HStack(spacing: 10) {
+                        TextField(zh ? "电台名称（如 Self Radio）" : "Station Name", text: $customNameDraft)
+                            .textFieldStyle(.roundedBorder)
+                        TextField("108.0 FM", text: $customFreqDraft)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 110)
+                    }
+
+                    HStack(spacing: 8) {
+                        TextField(zh ? "音乐文件夹路径（直接扫描，零拷贝）" : "Music folder path (zero-copy scan)", text: $customFolderDraft)
+                            .textFieldStyle(.roundedBorder)
+                        Button(zh ? "选文件夹…" : "Pick Folder…") {
+                            let panel = NSOpenPanel()
+                            panel.canChooseFiles = false
+                            panel.canChooseDirectories = true
+                            panel.allowsMultipleSelection = false
+                            if panel.runModal() == .OK, let u = panel.url {
+                                customFolderDraft = u.path
+                                if customNameDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                    customNameDraft = u.lastPathComponent
+                                }
+                            }
+                        }
+                    }
+
+                    HStack(spacing: 8) {
+                        TextField(zh ? "自定义台标图片路径（可选）" : "Custom station logo image (optional)", text: $customLogoDraft)
+                            .textFieldStyle(.roundedBorder)
+                        Button(zh ? "选台标…" : "Pick Logo…") {
+                            let panel = NSOpenPanel()
+                            panel.canChooseFiles = true
+                            panel.canChooseDirectories = false
+                            panel.allowsMultipleSelection = false
+                            panel.allowedContentTypes = [.image]
+                            if panel.runModal() == .OK, let u = panel.url {
+                                customLogoDraft = u.path
+                            }
+                        }
+                    }
+
+                    Toggle(
+                        zh ? "24/7 电台随机轮播（关闭则按曲目顺序播放）" : "24/7 Radio Shuffle (Off = Sequential Order)",
+                        isOn: $customShuffleDraft
+                    )
+
+                    HStack(spacing: 10) {
+                        Button(editingCustomID == nil ? (zh ? "添加自建电台" : "Add Station") : (zh ? "保存修改" : "Save Changes")) {
+                            saveSelfRadioDraft()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(customFolderDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+                        if editingCustomID != nil {
+                            Button(zh ? "取消编辑" : "Cancel") {
+                                resetSelfRadioDraft()
+                            }
+                        }
+                    }
+
+                    Text(zh ? "支持 MP3 / FLAC / M4A / OGG / WAV / AAC，自动解析内嵌封面、歌手、专辑与年份。" : "Supports MP3 / FLAC / M4A / OGG / WAV / AAC with embedded cover art, artist, album & year.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(8)
+            }
+
+            if !controller.config.customStations.isEmpty {
+                Text(zh ? "已创建电台（\(controller.config.customStations.count) 台）" : "Created Stations (\(controller.config.customStations.count))")
+                    .font(.headline)
+
+                GroupBox {
+                    VStack(spacing: 8) {
+                        ForEach(controller.config.customStations) { cs in
+                            let trackCount = controller.scanResult.libraries[cs.id]?.tracks.count ?? 0
+                            HStack(spacing: 10) {
+                                if let lp = cs.logoPath, let img = MacLogoCache.shared.imageFromFilePath(lp) {
+                                    Image(nsImage: img)
+                                        .resizable()
+                                        .scaledToFill()
+                                        .frame(width: 36, height: 36)
+                                        .clipShape(RoundedRectangle(cornerRadius: 7))
+                                } else {
+                                    Image(systemName: "music.note.house.fill")
+                                        .font(.system(size: 18))
+                                        .frame(width: 36, height: 36)
+                                }
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(cs.name).font(.system(size: 13, weight: .bold))
+                                    Text("\(cs.frequency) · " + (zh ? "\(trackCount) 首曲目" : "\(trackCount) tracks") + " · \(cs.folderPath)")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
+                                Spacer()
+                                Button(zh ? "播放" : "Play") {
+                                    if let customGame = RadioCatalog.shared.game(id: "custom") {
+                                        controller.selectGame(customGame, autoPlay: false)
+                                    }
+                                    if let st = RadioCatalog.shared.station(id: cs.id) {
+                                        controller.tuneToStation(st, playStatic: true)
+                                    }
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .controlSize(.small)
+
+                                Button(zh ? "编辑" : "Edit") {
+                                    editingCustomID = cs.id
+                                    customNameDraft = cs.name
+                                    customFreqDraft = cs.frequency
+                                    customFolderDraft = cs.folderPath
+                                    customLogoDraft = cs.logoPath ?? ""
+                                    customShuffleDraft = cs.shuffle
+                                }
+                                .controlSize(.small)
+
+                                Button(zh ? "访达" : "Reveal") {
+                                    NSWorkspace.shared.open(URL(fileURLWithPath: cs.folderPath))
+                                }
+                                .controlSize(.small)
+
+                                Button(zh ? "删除" : "Delete", role: .destructive) {
+                                    MacLogoCache.shared.invalidateFileCache(for: cs.logoPath)
+                                    controller.updateConfig {
+                                        $0.customStations.removeAll { $0.id == cs.id }
+                                    }
+                                    if editingCustomID == cs.id { resetSelfRadioDraft() }
+                                }
+                                .controlSize(.small)
+                            }
+                            Divider()
+                        }
+                    }
+                    .padding(8)
+                }
+            }
+        }
+    }
+
+    private func saveSelfRadioDraft() {
+        let folder = NSString(string: customFolderDraft.trimmingCharacters(in: .whitespacesAndNewlines)).expandingTildeInPath
+        guard !folder.isEmpty else { return }
+        let rawName = customNameDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolvedName = rawName.isEmpty ? URL(fileURLWithPath: folder).lastPathComponent : rawName
+        let rawFreq = customFreqDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let rawLogo = NSString(string: customLogoDraft.trimmingCharacters(in: .whitespacesAndNewlines)).expandingTildeInPath
+        let id = editingCustomID ?? "custom-\(UUID().uuidString.prefix(8).lowercased())"
+        let item = CustomStationConfig(
+            id: id,
+            name: resolvedName,
+            frequency: rawFreq.isEmpty ? "108.0 FM" : rawFreq,
+            folderPath: folder,
+            logoPath: rawLogo.isEmpty ? nil : rawLogo,
+            shuffle: customShuffleDraft
+        )
+        MacLogoCache.shared.invalidateFileCache(for: item.logoPath)
+        controller.updateConfig { cfg in
+            if let idx = cfg.customStations.firstIndex(where: { $0.id == id }) {
+                cfg.customStations[idx] = item
+            } else {
+                cfg.customStations.append(item)
+            }
+        }
+        resetSelfRadioDraft()
+    }
+
+    private func resetSelfRadioDraft() {
+        editingCustomID = nil
+        customNameDraft = ""
+        customFreqDraft = "108.0 FM"
+        customFolderDraft = ""
+        customLogoDraft = ""
+        customShuffleDraft = true
     }
 
     // MARK: - 2. Local Audio Packs
@@ -372,6 +600,16 @@ private struct MacSettingsView: View {
                     Divider()
                     hotkeyRow(label: zh ? "切换 GTA VI / GTA V 风格" : "Switch GTA VI / GTA V Style", value: cfg.hotkeySwitchStyle, singleKey: false) { val in
                         controller.updateConfig { $0.hotkeySwitchStyle = val }
+                        MacHotkeyManager.shared.refreshAll()
+                    }
+                    Divider()
+                    hotkeyRow(label: zh ? "切换上一部 GTA 作品" : "Previous GTA Era", value: cfg.hotkeyPrevGame, singleKey: false) { val in
+                        controller.updateConfig { $0.hotkeyPrevGame = val }
+                        MacHotkeyManager.shared.refreshAll()
+                    }
+                    Divider()
+                    hotkeyRow(label: zh ? "切换下一部 GTA 作品" : "Next GTA Era", value: cfg.hotkeyNextGame, singleKey: false) { val in
+                        controller.updateConfig { $0.hotkeyNextGame = val }
                         MacHotkeyManager.shared.refreshAll()
                     }
                 }
@@ -565,7 +803,7 @@ private struct MacSettingsView: View {
 
             GroupBox {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("Vice Radio for macOS — v1.0.17 (Build 22)")
+                    Text("Vice Radio for macOS — v1.0.18 (Build 23)")
                         .font(.headline)
                     Text(zh ? "PorkLegoGuy · MIT 协议" : "PorkLegoGuy · MIT License")
                         .foregroundStyle(.secondary)

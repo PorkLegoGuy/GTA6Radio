@@ -59,7 +59,7 @@ fun SlowMoBackdropView(
 
     val shouldBlur = isScrubbing || isBuffering || isTransitionBlurring || isMuted
     val sharpAlpha by animateFloatAsState(
-        targetValue = if (shouldBlur) 0.24f else 0.72f,
+        targetValue = if (shouldBlur) 0.24f else 0.82f,
         animationSpec = tween(durationMillis = 360),
         label = "sharpAlpha"
     )

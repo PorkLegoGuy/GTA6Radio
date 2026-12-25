@@ -19,8 +19,12 @@ enum VehicleIdentifierService {
     /// Pre-warms DNS + TLS 1.3 + HTTP/2 connection pooling when opening the scanner UI.
     static func prewarmConnection() {
         Task.detached(priority: .utility) {
-            let endpoint = await MainActor.run { ScannerSettingsStore.shared.effectiveEndpoint }
-            guard let parsed = URL(string: endpoint),
+            let (mode, endpoint) = await MainActor.run {
+                let s = ScannerSettingsStore.shared
+                return (s.backendMode, s.effectiveWorkerEndpoint)
+            }
+            guard mode == .worker,
+                  let parsed = URL(string: endpoint),
                   let scheme = parsed.scheme,
                   let host = parsed.host,
                   let healthURL = URL(string: "\(scheme)://\(host)/health") else {
@@ -59,27 +63,51 @@ enum VehicleIdentifierService {
             )
         }
 
-        let (endpoint, deviceID) = await MainActor.run {
+        let snap = await MainActor.run {
             let s = ScannerSettingsStore.shared
-            return (s.effectiveEndpoint, s.deviceIdentifier)
+            return (
+                mode: s.backendMode,
+                workerURL: s.effectiveWorkerEndpoint,
+                workerToken: s.workerAuthToken.trimmingCharacters(in: .whitespacesAndNewlines),
+                visionURL: s.effectiveVisionEndpoint,
+                visionKey: s.visionAPIKey.trimmingCharacters(in: .whitespacesAndNewlines),
+                visionModel: s.visionModelName.trimmingCharacters(in: .whitespacesAndNewlines),
+                visionPrompt: s.resolvedVisionPrompt(isChinese: isChinese),
+                deviceID: s.deviceIdentifier
+            )
         }
 
-        guard !endpoint.isEmpty,
-              let url = URL(string: endpoint),
-              !jpegData.isEmpty else {
+        let targetEndpoint = snap.mode == .customVisionAPI ? snap.visionURL : snap.workerURL
+        guard !targetEndpoint.isEmpty,
+              let url = URL(string: targetEndpoint),
+              !jpegData.isEmpty,
+              (snap.mode == .worker || !snap.visionModel.isEmpty) else {
             return .needsBackendConfiguration
         }
 
         // Pre-HTTP transport failures (e.g. TLS EOF on cellular switch) may retry once;
-        // once an HTTP status is received from the Worker, never auto-retry.
+        // once an HTTP status is received, never auto-retry.
         do {
-            let outcome = try await callWorkerAPIWithTransportRetry(
-                url: url,
-                jpegData: jpegData,
-                deviceID: deviceID,
-                isChinese: isChinese,
-                currency: currency
-            )
+            let outcome: VehicleDecodeOutcome
+            if snap.mode == .customVisionAPI {
+                outcome = try await callOpenAICompatibleVisionAPI(
+                    url: url,
+                    apiKey: snap.visionKey,
+                    model: snap.visionModel,
+                    prompt: snap.visionPrompt,
+                    jpegData: jpegData,
+                    isChinese: isChinese
+                )
+            } else {
+                outcome = try await callWorkerAPIWithTransportRetry(
+                    url: url,
+                    jpegData: jpegData,
+                    deviceID: snap.deviceID,
+                    workerToken: snap.workerToken,
+                    isChinese: isChinese,
+                    currency: currency
+                )
+            }
             switch outcome {
             case .vehicle(let result):
                 return .identified(result)
@@ -268,6 +296,7 @@ enum VehicleIdentifierService {
         url: URL,
         jpegData: Data,
         deviceID: String,
+        workerToken: String,
         isChinese: Bool,
         currency: ScannerCurrency
     ) async throws -> VehicleDecodeOutcome {
@@ -276,6 +305,7 @@ enum VehicleIdentifierService {
                 url: url,
                 jpegData: jpegData,
                 deviceID: deviceID,
+                workerToken: workerToken,
                 isChinese: isChinese,
                 currency: currency
             )
@@ -285,6 +315,7 @@ enum VehicleIdentifierService {
                 url: url,
                 jpegData: jpegData,
                 deviceID: deviceID,
+                workerToken: workerToken,
                 isChinese: isChinese,
                 currency: currency
             )
@@ -295,6 +326,7 @@ enum VehicleIdentifierService {
         url: URL,
         jpegData: Data,
         deviceID: String,
+        workerToken: String,
         isChinese: Bool,
         currency: ScannerCurrency
     ) async throws -> VehicleDecodeOutcome {
@@ -310,6 +342,9 @@ enum VehicleIdentifierService {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue(deviceID, forHTTPHeaderField: "X-Device-Id")
         request.setValue("ViceRadio-iOS", forHTTPHeaderField: "X-Scanner-Client")
+        if !workerToken.isEmpty {
+            request.setValue("Bearer \(workerToken)", forHTTPHeaderField: "Authorization")
+        }
         request.httpBody = try JSONSerialization.data(withJSONObject: payload)
 
         let (data, response) = try await URLSession.shared.data(for: request)
@@ -335,6 +370,82 @@ enum VehicleIdentifierService {
 
         if let text = String(data: data, encoding: .utf8) {
             return decodeScanOutcome(fromRawModelText: text, isAIIdentified: true)
+        }
+        return .invalid
+    }
+
+    private static func callOpenAICompatibleVisionAPI(
+        url: URL,
+        apiKey: String,
+        model: String,
+        prompt: String,
+        jpegData: Data,
+        isChinese: Bool
+    ) async throws -> VehicleDecodeOutcome {
+        let dataURI = "data:image/jpeg;base64,\(jpegData.base64EncodedString())"
+        let payload: [String: Any] = [
+            "model": model,
+            "temperature": 0.1,
+            "max_tokens": 240,
+            "messages": [
+                [
+                    "role": "user",
+                    "content": [
+                        ["type": "text", "text": prompt],
+                        ["type": "image_url", "image_url": ["url": dataURI]]
+                    ]
+                ]
+            ]
+        ]
+
+        var request = URLRequest(url: url, timeoutInterval: 35)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if !apiKey.isEmpty {
+            request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        }
+        request.httpBody = try JSONSerialization.data(withJSONObject: payload)
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse else {
+            throw URLError(.badServerResponse)
+        }
+
+        guard (200...299).contains(http.statusCode) else {
+            var message = isChinese ? "视觉模型返回 HTTP \(http.statusCode)" : "Vision API HTTP \(http.statusCode)"
+            if let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
+                if let errObj = obj["error"] as? [String: Any], let msg = errObj["message"] as? String, !msg.isEmpty {
+                    message = msg
+                } else if let errStr = obj["error"] as? String, !errStr.isEmpty {
+                    message = errStr
+                } else if let msg = obj["message"] as? String, !msg.isEmpty {
+                    message = msg
+                }
+            }
+            throw NSError(
+                domain: "VisionAPI",
+                code: http.statusCode,
+                userInfo: [NSLocalizedDescriptionKey: message]
+            )
+        }
+
+        if let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+           let choices = obj["choices"] as? [[String: Any]],
+           let first = choices.first,
+           let msg = first["message"] as? [String: Any] {
+            if let contentStr = msg["content"] as? String {
+                return decodeScanOutcome(fromRawModelText: contentStr, isAIIdentified: true)
+            }
+            if let contentArr = msg["content"] as? [[String: Any]] {
+                let joined = contentArr.compactMap { $0["text"] as? String }.joined(separator: "\n")
+                if !joined.isEmpty {
+                    return decodeScanOutcome(fromRawModelText: joined, isAIIdentified: true)
+                }
+            }
+        }
+
+        if let rawText = String(data: data, encoding: .utf8) {
+            return decodeScanOutcome(fromRawModelText: rawText, isAIIdentified: true)
         }
         return .invalid
     }

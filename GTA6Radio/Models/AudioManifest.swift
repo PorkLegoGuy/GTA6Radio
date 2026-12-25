@@ -52,24 +52,62 @@ struct AudioClip: Identifiable, Hashable, Sendable {
     let id: String
     let title: String
     let artist: String
+    let album: String
+    let year: String
     let kind: BroadcastSegmentKind
     let duration: TimeInterval
     let localURL: URL?
     let remoteURL: URL?
     let relativePath: String
     let byteSize: Int64
+    let artworkURL: URL?
+    let embeddedArtworkData: Data?
+
+    init(
+        id: String,
+        title: String,
+        artist: String,
+        album: String = "",
+        year: String = "",
+        kind: BroadcastSegmentKind,
+        duration: TimeInterval,
+        localURL: URL?,
+        remoteURL: URL?,
+        relativePath: String,
+        byteSize: Int64,
+        artworkURL: URL? = nil,
+        embeddedArtworkData: Data? = nil
+    ) {
+        self.id = id
+        self.title = title
+        self.artist = artist
+        self.album = album
+        self.year = year
+        self.kind = kind
+        self.duration = duration
+        self.localURL = localURL
+        self.remoteURL = remoteURL
+        self.relativePath = relativePath
+        self.byteSize = byteSize
+        self.artworkURL = artworkURL
+        self.embeddedArtworkData = embeddedArtworkData
+    }
 
     func withLocalURL(_ newLocalURL: URL?) -> AudioClip {
         AudioClip(
             id: id,
             title: title,
             artist: artist,
+            album: album,
+            year: year,
             kind: kind,
             duration: duration,
             localURL: newLocalURL,
             remoteURL: remoteURL,
             relativePath: relativePath,
-            byteSize: byteSize
+            byteSize: byteSize,
+            artworkURL: artworkURL,
+            embeddedArtworkData: embeddedArtworkData
         )
     }
 }

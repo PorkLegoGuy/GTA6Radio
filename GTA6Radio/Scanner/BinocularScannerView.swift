@@ -1578,41 +1578,114 @@ struct ScannerSettingsSheet: View {
         NavigationStack {
             Form {
                 Section {
+                    Picker(l10n.isChinese ? "识别模式" : "Recognition Mode", selection: $settings.backendMode) {
+                        Text(l10n.isChinese ? "自建 Worker" : "Self-Hosted Worker").tag(ScannerBackendMode.worker)
+                        Text(l10n.isChinese ? "自定义视觉 API" : "Custom Vision API").tag(ScannerBackendMode.customVisionAPI)
+                    }
+                    .pickerStyle(.segmented)
+
                     HStack {
-                        Text(l10n.isChinese ? "识车后端状态" : "Scanner Backend")
+                        Text(l10n.isChinese ? "当前状态" : "Backend Status")
                         Spacer()
                         Text(settings.isBackendReady
-                             ? (l10n.isChinese ? "公共免费服务已就绪" : "Shared Worker Ready")
-                             : (l10n.isChinese ? "未配置" : "Not Configured"))
+                             ? (l10n.isChinese ? "已就绪" : "Ready")
+                             : (l10n.isChinese ? "待配置" : "Needs Setup"))
                             .font(.caption.monospaced())
                             .foregroundStyle(settings.isBackendReady ? LeonidaTheme.cyanGlow : LeonidaTheme.coralPink)
                     }
 
-                    TextField(
-                        l10n.isChinese ? "自定义 Worker 地址（留空即用共享后端）" : "Optional Custom Worker URL",
-                        text: $settings.customEndpoint
-                    )
-                    .keyboardType(.URL)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
+                    if settings.backendMode == .worker {
+                        TextField(
+                            l10n.isChinese ? "自建 Worker 地址（如 https://scan.example.com）" : "Self-Hosted Worker URL (e.g. https://scan.example.com)",
+                            text: $settings.customEndpoint
+                        )
+                        .keyboardType(.URL)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
 
-                    if !settings.customEndpoint.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        Button {
-                            settings.customEndpoint = ""
-                        } label: {
+                        SecureField(
+                            l10n.isChinese ? "可选访问口令（SCANNER_TOKEN）" : "Optional Bearer Token (SCANNER_TOKEN)",
+                            text: $settings.workerAuthToken
+                        )
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+
+                        if !settings.customEndpoint.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            Button {
+                                settings.customEndpoint = ""
+                            } label: {
+                                Label(
+                                    l10n.isChinese ? "清空自定义 Worker 地址" : "Clear Custom Worker URL",
+                                    systemImage: "xmark.circle"
+                                )
+                                .font(.caption)
+                            }
+                        }
+                    } else {
+                        TextField(
+                            l10n.isChinese ? "API 地址（兼容 OpenAI /v1/chat/completions）" : "Vision API URL (OpenAI-compatible /v1/chat/completions)",
+                            text: $settings.visionAPIEndpoint
+                        )
+                        .keyboardType(.URL)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+
+                        SecureField(
+                            l10n.isChinese ? "API Key（仅保存在本机）" : "API Key (stored locally on device)",
+                            text: $settings.visionAPIKey
+                        )
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+
+                        TextField(
+                            l10n.isChinese ? "视觉模型名称（如 gpt-4o-mini / gemini-2.5-flash / qwen-vl-plus）" : "Model Name (e.g. gpt-4o-mini / gemini-2.5-flash)",
+                            text: $settings.visionModelName
+                        )
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                Text(l10n.isChinese ? "前置提示词（留空自动使用内置标准提示词）" : "System Prompt (blank = built-in prompt)")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                Spacer()
+                                if settings.visionCustomPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                    Button(l10n.isChinese ? "载入默认模板编辑" : "Load Template") {
+                                        settings.visionCustomPrompt = ScannerSettingsStore.defaultVisionPrompt(
+                                            isChinese: l10n.isChinese,
+                                            currency: settings.currency
+                                        )
+                                    }
+                                    .font(.caption)
+                                } else {
+                                    Button(l10n.isChinese ? "恢复默认提示词" : "Reset Default") {
+                                        settings.visionCustomPrompt = ""
+                                    }
+                                    .font(.caption)
+                                }
+                            }
+                            TextEditor(text: $settings.visionCustomPrompt)
+                                .font(.system(size: 11.5, design: .monospaced))
+                                .frame(minHeight: 88)
+                        }
+                    }
+
+                    if let guideURL = URL(string: ScannerSettingsStore.scannerGuideURL) {
+                        Link(destination: guideURL) {
                             Label(
-                                l10n.isChinese ? "恢复默认公共识车服务" : "Reset to Shared Cloud Scanner",
-                                systemImage: "arrow.uturn.backward.circle"
+                                l10n.isChinese ? "查看自建 Worker 与视觉模型配置说明" : "View Self-Host & Vision API Setup Guide",
+                                systemImage: "doc.text.fill"
                             )
-                            .font(.caption)
+                            .font(.caption.weight(.semibold))
                         }
                     }
                 } header: {
-                    Text(l10n.isChinese ? "云端识车" : "Cloud Recognition")
+                    Text(l10n.isChinese ? "云端车型识别（自建 Worker / 自定义视觉模型）" : "Vehicle Recognition Backend")
                 } footer: {
                     Text(l10n.isChinese
-                         ? "默认使用共享识车后端；留空即用默认。"
-                         : "Uses the shared scanner backend when left blank.")
+                         ? "开源版本不包含公共识车额度；请部署自建 Cloudflare Worker，或直接填入支持视觉输入的 OpenAI 兼容模型接口。"
+                         : "Public builds do not bundle shared cloud quota. Deploy your own Cloudflare Worker or connect any OpenAI-compatible Vision API.")
                 }
 
                 Section {

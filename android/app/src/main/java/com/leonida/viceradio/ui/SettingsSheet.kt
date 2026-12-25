@@ -30,6 +30,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.ui.layout.ContentScale
+import com.leonida.viceradio.model.CustomStationConfig
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,6 +54,12 @@ import androidx.compose.ui.unit.sp
 import com.leonida.viceradio.audio.RadioController
 import com.leonida.viceradio.audio.RadioUiState
 import com.leonida.viceradio.model.DJCadence
+import com.leonida.viceradio.scanner.OnnxVehicleSegmenter
+import com.leonida.viceradio.scanner.ScannerSettingsSheet
+import com.leonida.viceradio.scanner.ScannerSettingsStore
+import com.leonida.viceradio.scanner.VehicleIdentifierService
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -63,6 +75,76 @@ fun SettingsSheet(
     }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val isZh = state.isChinese
+    var showScannerSettings by remember { mutableStateOf(false) }
+
+    // Self Radio editor state
+    var editingStationId by remember { mutableStateOf<String?>(null) }
+    var showSelfRadioEditor by remember { mutableStateOf(false) }
+    var draftName by remember { mutableStateOf("") }
+    var draftFreq by remember { mutableStateOf("108.0 FM") }
+    var draftShuffle by remember { mutableStateOf(true) }
+    var draftTreeUri by remember { mutableStateOf<String?>(null) }
+    var draftFileUris by remember { mutableStateOf<List<String>>(emptyList()) }
+    var draftLogoUri by remember { mutableStateOf<Uri?>(null) }
+
+    val logoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { picked ->
+        if (picked != null) draftLogoUri = picked
+    }
+    val folderPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { treeUri ->
+        if (treeUri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    treeUri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            draftTreeUri = treeUri.toString()
+            draftFileUris = emptyList()
+        }
+    }
+    val filesPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            uris.forEach { u ->
+                runCatching {
+                    context.contentResolver.takePersistableUriPermission(
+                        u,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
+                }
+            }
+            draftFileUris = uris.map { it.toString() }
+            draftTreeUri = null
+        }
+    }
+
+    fun startCreateCustomStation() {
+        editingStationId = null
+        draftName = ""
+        draftFreq = "108.0 FM"
+        draftShuffle = true
+        draftTreeUri = null
+        draftFileUris = emptyList()
+        draftLogoUri = null
+        showSelfRadioEditor = true
+    }
+
+    fun startEditCustomStation(cfg: CustomStationConfig) {
+        editingStationId = cfg.id
+        draftName = cfg.name
+        draftFreq = cfg.frequency
+        draftShuffle = cfg.shuffle
+        draftTreeUri = cfg.treeUri
+        draftFileUris = cfg.fileUris
+        draftLogoUri = null
+        showSelfRadioEditor = true
+    }
+
     fun openExternalUrl(url: String) {
         runCatching {
             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -96,6 +178,171 @@ fun SettingsSheet(
                     modifier = Modifier.clickable(onClick = onDismiss).padding(horizontal = 12.dp, vertical = 5.dp)
                 ) {
                     Text(if (isZh) "完成" else "Done", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+
+            // Self Radio (Custom Local Stations)
+            SectionBox(title = if (isZh) "自建本地电台 (SELF RADIO)" else "SELF RADIO (CUSTOM STATIONS)") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (isZh) "导入本地音乐目录或音频文件创建专属电台" else "Create custom stations from local music folders or files",
+                        color = LeonidaTheme.mutedIvory,
+                        fontSize = 11.5.sp,
+                        modifier = Modifier.weight(1f).padding(end = 8.dp)
+                    )
+                    ActionPill(if (isZh) "+ 新建电台" else "+ New Station", LeonidaTheme.aquaTeal) {
+                        startCreateCustomStation()
+                    }
+                }
+
+                if (showSelfRadioEditor) {
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.1f))
+                    OutlinedTextField(
+                        value = draftName,
+                        onValueChange = { draftName = it },
+                        singleLine = true,
+                        label = { Text(if (isZh) "电台名称" else "Station Name", fontSize = 11.sp) },
+                        placeholder = { Text("Self Radio", fontSize = 12.sp, color = LeonidaTheme.mutedIvory) },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White,
+                            focusedBorderColor = LeonidaTheme.aquaTeal,
+                            unfocusedBorderColor = Color.White.copy(alpha = 0.25f)
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = draftFreq,
+                        onValueChange = { draftFreq = it },
+                        singleLine = true,
+                        label = { Text(if (isZh) "频率" else "Frequency", fontSize = 11.sp) },
+                        placeholder = { Text("108.0 FM", fontSize = 12.sp, color = LeonidaTheme.mutedIvory) },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White,
+                            focusedBorderColor = LeonidaTheme.aquaTeal,
+                            unfocusedBorderColor = Color.White.copy(alpha = 0.25f)
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ActionPill(if (isZh) "选台标图片" else "Pick Logo", LeonidaTheme.coralPink) {
+                            logoPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        }
+                        ActionPill(if (isZh) "选音乐文件夹" else "Pick Folder", LeonidaTheme.aquaTeal) {
+                            folderPickerLauncher.launch(null)
+                        }
+                        ActionPill(if (isZh) "选音频文件" else "Pick Files", LeonidaTheme.deepLagoon) {
+                            filesPickerLauncher.launch(arrayOf("audio/*"))
+                        }
+                    }
+                    val sourceSummary = when {
+                        draftLogoUri != null && !draftTreeUri.isNullOrBlank() ->
+                            if (isZh) "已选新台标 · 已绑定音乐目录" else "New logo · Folder selected"
+                        !draftTreeUri.isNullOrBlank() ->
+                            if (isZh) "已绑定本地音乐目录" else "Music folder selected"
+                        draftFileUris.isNotEmpty() ->
+                            if (isZh) "已选 ${draftFileUris.size} 首本地音频" else "${draftFileUris.size} audio file(s) selected"
+                        draftLogoUri != null ->
+                            if (isZh) "已选新台标（请选择音乐文件夹或文件）" else "Logo selected (pick folder or files)"
+                        else -> if (isZh) "支持 MP3 / FLAC / M4A / OGG / WAV / AAC 及内嵌封面" else "Supports MP3 / FLAC / M4A / OGG / WAV / AAC & embedded art"
+                    }
+                    Text(sourceSummary, color = LeonidaTheme.mutedIvory, fontSize = 11.sp)
+
+                    ToggleRow(
+                        title = if (isZh) "24/7 电台随机轮播（关闭则顺序播放）" else "24/7 Radio Shuffle (Off = Sequential)",
+                        checked = draftShuffle,
+                        onCheckedChange = { draftShuffle = it }
+                    )
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ActionPill(if (isZh) "保存电台" else "Save Station", LeonidaTheme.aquaTeal) {
+                            val saved = controller.libraryManager.saveCustomStation(
+                                existingId = editingStationId,
+                                name = draftName.ifBlank { "Self Radio" },
+                                frequency = draftFreq,
+                                shuffle = draftShuffle,
+                                treeUri = draftTreeUri,
+                                fileUris = draftFileUris,
+                                logoUri = draftLogoUri
+                            )
+                            if (saved != null) {
+                                AssetImageCache.invalidateFileCache(saved.logoPath)
+                                controller.reloadCustomStationsCatalog(selectStationId = saved.id)
+                                showSelfRadioEditor = false
+                            }
+                        }
+                        ActionPill(if (isZh) "取消" else "Cancel", Color.Gray) {
+                            showSelfRadioEditor = false
+                        }
+                    }
+                }
+
+                if (libState.customStations.isNotEmpty()) {
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.1f))
+                    libState.customStations.forEach { cs ->
+                        val trackCount = libState.librariesByStation[cs.id]?.tracks?.size ?: 0
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            val logoBmp = remember(cs.logoPath) { AssetImageCache.fileImageBitmap(cs.logoPath, 128) }
+                            if (logoBmp != null) {
+                                Image(
+                                    bitmap = logoBmp,
+                                    contentDescription = cs.name,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .height(34.dp)
+                                        .widthIn(min = 34.dp, max = 34.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(cs.name, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                Text(
+                                    text = "${cs.frequency} • " + (if (isZh) "$trackCount 首曲目" else "$trackCount tracks"),
+                                    color = LeonidaTheme.mutedIvory,
+                                    fontSize = 11.sp
+                                )
+                            }
+                            ActionPill(if (isZh) "播放" else "Play", LeonidaTheme.aquaTeal) {
+                                controller.reloadCustomStationsCatalog(selectStationId = cs.id)
+                            }
+                            ActionPill(if (isZh) "编辑" else "Edit", LeonidaTheme.coralPink) {
+                                startEditCustomStation(cs)
+                            }
+                            ActionPill(if (isZh) "删除" else "Delete", Color(0xFFFF595E)) {
+                                AssetImageCache.invalidateFileCache(cs.logoPath)
+                                controller.libraryManager.deleteCustomStation(cs.id)
+                                controller.reloadCustomStationsCatalog(selectStationId = null)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // WAiNK Scanner Settings
+            SectionBox(title = if (isZh) "望尻相机 (WAiNK)" else "WAiNK SCANNER") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (isZh) "切换自建 Worker 或自定义视觉模型 API" else "Configure Self-Hosted Worker or Custom Vision API",
+                        color = LeonidaTheme.mutedIvory,
+                        fontSize = 12.sp,
+                        modifier = Modifier.weight(1f).padding(end = 8.dp)
+                    )
+                    ActionPill(if (isZh) "相机识别设置" else "Scanner Settings", LeonidaTheme.coralPink) {
+                        showScannerSettings = true
+                    }
                 }
             }
 
@@ -282,7 +529,7 @@ fun SettingsSheet(
                     Column {
                         Text("Vice Radio", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Black)
                         Text(
-                            text = if (isZh) "版本 v1.0.17" else "Version v1.0.17",
+                            text = if (isZh) "版本 v1.0.18" else "Version v1.0.18",
                             color = LeonidaTheme.mutedIvory,
                             fontSize = 11.sp
                         )
@@ -326,6 +573,53 @@ fun SettingsSheet(
             }
             Spacer(Modifier.height(16.dp))
         }
+    }
+
+    if (showScannerSettings) {
+        val scannerScope = rememberCoroutineScope()
+        val scannerSettings = remember { ScannerSettingsStore(context) }
+        val segmenterUi by OnnxVehicleSegmenter.uiState.collectAsState()
+        ScannerSettingsSheet(
+            isChinese = isZh,
+            settings = scannerSettings,
+            segmenterUi = segmenterUi,
+            initialEndpoint = scannerSettings.customEndpoint,
+            initialSfx = scannerSettings.soundEffectsEnabled,
+            initialCurrency = scannerSettings.currency,
+            initialLogoStyle = scannerSettings.logoStyle,
+            onDownload640 = { url ->
+                if (url != scannerSettings.bundledModelManifestUrl) {
+                    scannerSettings.modelManifestUrl = url
+                }
+                scannerScope.launch {
+                    OnnxVehicleSegmenter.downloadHd640Model(
+                        context = context,
+                        manifestOrBaseUrl = url,
+                        isChinese = isZh
+                    )
+                }
+            },
+            onRemove640 = {
+                OnnxVehicleSegmenter.removeHd640Model(context, isZh)
+            },
+            onSave = { mode, endpoint, workerToken, visionEndpoint, visionKey, visionModel, visionPrompt, sfx, cur, style ->
+                scannerSettings.backendMode = mode
+                scannerSettings.customEndpoint = endpoint
+                scannerSettings.workerAuthToken = workerToken
+                scannerSettings.visionApiEndpoint = visionEndpoint
+                scannerSettings.visionApiKey = visionKey
+                scannerSettings.visionModelName = visionModel
+                scannerSettings.visionCustomPrompt = visionPrompt
+                scannerSettings.soundEffectsEnabled = sfx
+                scannerSettings.currency = cur
+                scannerSettings.logoStyle = style
+                showScannerSettings = false
+                if (mode == com.leonida.viceradio.scanner.ScannerBackendMode.WORKER) {
+                    scannerScope.launch { VehicleIdentifierService.prewarmConnection(scannerSettings.effectiveWorkerEndpoint) }
+                }
+            },
+            onDismiss = { showScannerSettings = false }
+        )
     }
 }
 

@@ -16,7 +16,8 @@
       "backdropAssets": [
         "GameAssets/Backdrops/gta1/01.webp",
         "GameAssets/Backdrops/gta1/02.webp",
-        "GameAssets/Backdrops/gta1/03.webp"
+        "GameAssets/Backdrops/gta1/03.webp",
+        "GameAssets/Backdrops/gta1/04.webp"
       ],
       "hasOnDemand": false,
       "stations": [
@@ -258,7 +259,8 @@
       "backdropAssets": [
         "GameAssets/Backdrops/london/01.webp",
         "GameAssets/Backdrops/london/02.webp",
-        "GameAssets/Backdrops/london/03.webp"
+        "GameAssets/Backdrops/london/03.webp",
+        "GameAssets/Backdrops/london/04.webp"
       ],
       "hasOnDemand": false,
       "stations": [
@@ -581,7 +583,8 @@
       "backdropAssets": [
         "GameAssets/Backdrops/gta2/01.webp",
         "GameAssets/Backdrops/gta2/02.webp",
-        "GameAssets/Backdrops/gta2/03.webp"
+        "GameAssets/Backdrops/gta2/03.webp",
+        "GameAssets/Backdrops/gta2/04.webp"
       ],
       "hasOnDemand": false,
       "stations": [
@@ -1009,7 +1012,8 @@
       "backdropAssets": [
         "GameAssets/Backdrops/gta3/01.webp",
         "GameAssets/Backdrops/gta3/02.webp",
-        "GameAssets/Backdrops/gta3/03.webp"
+        "GameAssets/Backdrops/gta3/03.webp",
+        "GameAssets/Backdrops/gta3/04.webp"
       ],
       "hasOnDemand": false,
       "stations": [
@@ -1369,7 +1373,8 @@
       "backdropAssets": [
         "GameAssets/Backdrops/vc/01.webp",
         "GameAssets/Backdrops/vc/02.webp",
-        "GameAssets/Backdrops/vc/03.webp"
+        "GameAssets/Backdrops/vc/03.webp",
+        "GameAssets/Backdrops/vc/04.webp"
       ],
       "hasOnDemand": false,
       "stations": [
@@ -1804,7 +1809,8 @@
       "backdropAssets": [
         "GameAssets/Backdrops/sa/01.webp",
         "GameAssets/Backdrops/sa/02.webp",
-        "GameAssets/Backdrops/sa/03.webp"
+        "GameAssets/Backdrops/sa/03.webp",
+        "GameAssets/Backdrops/sa/04.webp"
       ],
       "hasOnDemand": false,
       "stations": [
@@ -2737,7 +2743,8 @@
       "backdropAssets": [
         "GameAssets/Backdrops/lcs/01.webp",
         "GameAssets/Backdrops/lcs/02.webp",
-        "GameAssets/Backdrops/lcs/03.webp"
+        "GameAssets/Backdrops/lcs/03.webp",
+        "GameAssets/Backdrops/lcs/04.webp"
       ],
       "hasOnDemand": false,
       "stations": [
@@ -3174,7 +3181,8 @@
       "backdropAssets": [
         "GameAssets/Backdrops/vcs/01.webp",
         "GameAssets/Backdrops/vcs/02.webp",
-        "GameAssets/Backdrops/vcs/03.webp"
+        "GameAssets/Backdrops/vcs/03.webp",
+        "GameAssets/Backdrops/vcs/04.webp"
       ],
       "hasOnDemand": false,
       "stations": [
@@ -3765,7 +3773,8 @@
       "backdropAssets": [
         "GameAssets/Backdrops/iv/01.webp",
         "GameAssets/Backdrops/iv/02.webp",
-        "GameAssets/Backdrops/iv/03.webp"
+        "GameAssets/Backdrops/iv/03.webp",
+        "GameAssets/Backdrops/iv/04.webp"
       ],
       "hasOnDemand": false,
       "stations": [
@@ -5222,7 +5231,8 @@
       "backdropAssets": [
         "GameAssets/Backdrops/ctw/01.webp",
         "GameAssets/Backdrops/ctw/02.webp",
-        "GameAssets/Backdrops/ctw/03.webp"
+        "GameAssets/Backdrops/ctw/03.webp",
+        "GameAssets/Backdrops/ctw/04.webp"
       ],
       "hasOnDemand": false,
       "stations": [
@@ -5777,7 +5787,8 @@
       "backdropAssets": [
         "GameAssets/Backdrops/v/01.webp",
         "GameAssets/Backdrops/v/02.webp",
-        "GameAssets/Backdrops/v/03.webp"
+        "GameAssets/Backdrops/v/03.webp",
+        "GameAssets/Backdrops/v/04.webp"
       ],
       "hasOnDemand": false,
       "stations": [
@@ -8396,7 +8407,8 @@
       "backdropAssets": [
         "GameAssets/Backdrops/vi/01.webp",
         "GameAssets/Backdrops/vi/02.webp",
-        "GameAssets/Backdrops/vi/03.webp"
+        "GameAssets/Backdrops/vi/03.webp",
+        "GameAssets/Backdrops/vi/04.webp"
       ],
       "hasOnDemand": true,
       "stations": [

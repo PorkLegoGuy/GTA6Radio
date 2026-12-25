@@ -10,7 +10,7 @@ enum StationLogoLoader {
     }()
     private static let backdropCache: NSCache<NSString, UIImage> = {
         let c = NSCache<NSString, UIImage>()
-        c.countLimit = 16
+        c.countLimit = 8
         return c
     }()
     private static var hasPreloadedStations = false
@@ -24,6 +24,10 @@ enum StationLogoLoader {
 
     static func image(for station: RadioStation) -> UIImage? {
         guard !station.isRadioOff else { return nil }
+        if let customLogo = station.customLogoPath, !customLogo.isEmpty,
+           let img = imageFromFilePath(customLogo, maxPixelSize: 512) {
+            return img
+        }
         if let assetPath = station.logoAssetPath,
            let img = image(atAssetPath: assetPath) {
             return img
@@ -35,7 +39,26 @@ enum StationLogoLoader {
         return image(named: station.id)
     }
 
-    static func image(atAssetPath assetPath: String, maxPixelSize: CGFloat = 420) -> UIImage? {
+    static func imageFromFilePath(_ filePath: String, maxPixelSize: CGFloat = 512) -> UIImage? {
+        guard !filePath.isEmpty else { return nil }
+        let cacheKey = "file:\(filePath):\(Int(maxPixelSize))" as NSString
+        if let cached = cache.object(forKey: cacheKey) {
+            return cached
+        }
+        let url = URL(fileURLWithPath: filePath)
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        let decoded = downsampledImage(at: url, maxPixelSize: maxPixelSize) ?? UIImage(contentsOfFile: url.path)
+        if let decoded {
+            cache.setObject(decoded, forKey: cacheKey)
+        }
+        return decoded
+    }
+
+    static func invalidateFileCache(for filePath: String) {
+        cache.removeObject(forKey: "file:\(filePath):512" as NSString)
+    }
+
+    static func image(atAssetPath assetPath: String, maxPixelSize: CGFloat = 512) -> UIImage? {
         guard !assetPath.isEmpty else { return nil }
         let cacheKey = "asset:\(assetPath):\(Int(maxPixelSize))" as NSString
         if let cached = cache.object(forKey: cacheKey) {
@@ -62,7 +85,7 @@ enum StationLogoLoader {
         guard let url = Bundle.main.url(forResource: stem, withExtension: "png", subdirectory: "StationLogos") else {
             return nil
         }
-        let decoded = downsampledImage(at: url, maxPixelSize: 280) ?? UIImage(contentsOfFile: url.path)
+        let decoded = downsampledImage(at: url, maxPixelSize: 512) ?? UIImage(contentsOfFile: url.path)
         if let decoded {
             cache.setObject(decoded, forKey: cacheKey)
         }
@@ -92,7 +115,7 @@ enum StationLogoLoader {
         image(named: "app-brand-mark")
     }
 
-    static func backdropImage(atAssetPath assetPath: String, maxPixelSize: CGFloat = 1080) -> UIImage? {
+    static func backdropImage(atAssetPath assetPath: String, maxPixelSize: CGFloat = 1920) -> UIImage? {
         guard !assetPath.isEmpty else { return nil }
         let cacheKey = "bd:\(assetPath):\(Int(maxPixelSize))" as NSString
         if let cached = backdropCache.object(forKey: cacheKey) {
@@ -114,10 +137,10 @@ enum StationLogoLoader {
         hasPreloadedHomeAssets = true
         let items: [(logo: String, backdrop: String?)] = games.map { ($0.logoAsset, $0.backdropAssets.first) }
         Task.detached(priority: .userInitiated) {
-            for item in items {
-                _ = image(atAssetPath: item.logo, maxPixelSize: 480)
+            for item in items.prefix(6) {
+                _ = image(atAssetPath: item.logo, maxPixelSize: 640)
                 if let bd = item.backdrop {
-                    _ = backdropImage(atAssetPath: bd, maxPixelSize: 1080)
+                    _ = backdropImage(atAssetPath: bd, maxPixelSize: 1920)
                 }
             }
         }
@@ -168,6 +191,7 @@ struct StationEmblemView: View, Equatable {
 
     static func == (lhs: StationEmblemView, rhs: StationEmblemView) -> Bool {
         lhs.station.id == rhs.station.id
+            && lhs.station.customLogoPath == rhs.station.customLogoPath
             && lhs.size == rhs.size
             && lhs.isSelected == rhs.isSelected
             && lhs.isCircular == rhs.isCircular

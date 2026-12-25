@@ -59,7 +59,7 @@ Prebuilt packages are available on the [Releases](https://github.com/PorkLegoGuy
 - **23 Live Stations + 7 On Demand Podcasts**: Includes `Drunk Kings`, `Final Act`, `Fuck, Marry, Murder`, `The Safe Trap`, `Vice City True Stories`, `The Sniper of La Perle`, and `Thrillbilly Mud Club Radio`, with seek scrubbing and in-place mute/resume on the active station.
 - **Two Interface Styles**: Switch between the GTA VI horizontal top strip and the classic GTA V circular wheel.
 - **Broadcast Details**: 24/7 Unix-anchored live clock, dual-deck DJ voice-over ducking and crossfades, 2.4 kHz analog FM tuning static and detent clicks, automatic volume leveling (AGC), and sleep timer (`15 / 30 / 45 / 60 / 90` min with a 3-second fade-out).
-- **Flexible Audio Sources**: Supports the built-in mirror (with `gtamusic.fun` fallback), custom `manifest.json` or base URLs, and manual/automatic per-station offline caching.
+- **Flexible Audio Sources & Self Radio**: Supports **Self Radio custom local stations** (custom logo, local music folder/files, embedded cover art & metadata tags, manual track skip & seek), built-in trial stream source, custom `manifest.json` or base URLs (see [`docs/CUSTOM_SOURCE_GUIDE.md`](docs/CUSTOM_SOURCE_GUIDE.md)), and per-station offline caching.
 
 ### Windows Desktop (`windows/`)
 - **Fullscreen Blur Overlay**: Uses Windows DWM acrylic blur behind the HUD. Supports the GTA VI top horizontal strip (top-edge mouse hover or hotkey) and a 30-slot GTA V floating circular wheel (23 stations + 7 podcasts).
@@ -89,7 +89,7 @@ Prebuilt packages are available on the [Releases](https://github.com/PorkLegoGuy
 
 ### iOS & Android (`GTA6Radio/`, `android/`)
 - **System Media Controls**: Native `MPNowPlayingInfoCenter` integration on iOS (Dynamic Island + full-screen Lock Screen artwork) and Media3 lock-screen / Bluetooth controls on Android.
-- **WAiNK Vehicle Scanner**: Mobile-only camera vehicle scanner with reticle animation, parody/real badges, sound effects, scan history, and share cards.
+- **WAiNK Vehicle Scanner (Home Screen)**: Mobile camera vehicle scanner with reticle animation, parody/real badges, sound effects, scan history, and share cards; supports both Self-Hosted Cloudflare Workers and custom OpenAI-compatible Vision APIs with a built-in JSON prompt (see [`docs/WAINK_SCANNER_GUIDE.md`](docs/WAINK_SCANNER_GUIDE.md)).
 - **CarPlay Support**: CarPlay templates are included in `GTA6Radio/CarPlay/CarPlaySceneDelegate.swift` (entitlement disabled by default so free Apple IDs can sign and build; re-enable in project settings if you have a paid Apple Developer account).
 
 ---

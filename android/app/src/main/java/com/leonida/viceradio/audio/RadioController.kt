@@ -47,6 +47,15 @@ data class RadioUiState(
     val isScrubbingSelector: Boolean = false,
     val currentTrackTitle: String = "",
     val currentArtist: String = "",
+    val currentAlbum: String = "",
+    val currentYear: String = "",
+    val currentTrackArtworkPath: String? = null,
+    val isCustomStationControllable: Boolean = false,
+    val isCustomPaused: Boolean = false,
+    val customTrackElapsed: Double = 0.0,
+    val customTrackDuration: Double = 0.0,
+    val customTrackIndex: Int = 0,
+    val customTrackCount: Int = 0,
     val currentSegmentKind: BroadcastSegmentKind = BroadcastSegmentKind.OFF,
     val currentSourceStatus: StationSourceStatus = StationSourceStatus.BUILT_IN_DEMO,
     val activeTier: RadioTier = RadioTier.LIVE_RADIO,
@@ -116,6 +125,9 @@ class RadioController private constructor(private val appContext: Context) {
     private val _state = MutableStateFlow(RadioUiState())
     val state: StateFlow<RadioUiState> = _state.asStateFlow()
 
+    private val _sessionMediaMetadata = MutableStateFlow(MediaMetadata.EMPTY)
+    val sessionMediaMetadata: StateFlow<MediaMetadata> = _sessionMediaMetadata.asStateFlow()
+
     private var activeSegment: ResolvedBroadcastSegment? = null
     private var activePlayingUri: String? = null
     private var overlapTriggeredForSegment = false
@@ -141,9 +153,9 @@ class RadioController private constructor(private val appContext: Context) {
     init {
         val isZh = prefs.getString("gta6.language", null)?.let { it == "zh" }
             ?: appContext.resources.configuration.locales[0].language.startsWith("zh")
-        val games = RadioCatalog.loadGames(appContext)
+        val games = RadioCatalog.loadGames(appContext, libraryManager.customStationConfigs)
         val defaultGame = games.firstOrNull { it.id == "vi" } ?: games.last()
-        val allStations = games.flatMap { it.stations }
+        val allStations = games.flatMap { it.stations }.distinctBy { it.id }
         libraryManager.initialize(allStations)
 
         val savedFavs = prefs.getStringSet("gta6.favorites", emptySet())?.toSet() ?: emptySet()
@@ -169,6 +181,32 @@ class RadioController private constructor(private val appContext: Context) {
         attachPlayerListeners()
         refreshMetadataPreviewOnly()
         startTicker()
+    }
+
+    fun reloadCustomStationsCatalog(selectStationId: String? = null) {
+        val updatedGames = RadioCatalog.loadGames(appContext, libraryManager.customStationConfigs)
+        val allStations = updatedGames.flatMap { it.stations }.distinctBy { it.id }
+        libraryManager.updateStationsCatalog(allStations)
+        libraryManager.rescanLibraries()
+
+        val curGameId = _state.value.currentGame?.id
+        val nextGame = updatedGames.firstOrNull { it.id == curGameId }
+            ?: updatedGames.firstOrNull { it.id == "vi" }
+            ?: updatedGames.last()
+        val desiredId = selectStationId ?: _state.value.currentStation?.id
+        val nextStation = nextGame.stations.firstOrNull { it.id == desiredId } ?: nextGame.stations.firstOrNull()
+
+        _state.value = _state.value.copy(
+            games = updatedGames,
+            currentGame = nextGame,
+            stations = nextGame.stations,
+            currentStation = nextStation
+        )
+        if (selectStationId != null && nextStation != null) {
+            tuneToStation(nextStation, playStatic = true)
+        } else if (!_state.value.isPlaying) {
+            refreshMetadataPreviewOnly()
+        }
     }
 
     fun enterGame(game: GTAGame, autoPlay: Boolean = true) {
@@ -290,6 +328,21 @@ class RadioController private constructor(private val appContext: Context) {
 
     fun togglePlayPause() {
         val s = _state.value
+        if (s.activeTier == RadioTier.LIVE_RADIO && s.isCustomStationControllable) {
+            if (s.isPlaying) {
+                primaryPlayer.pause()
+                staticNoise.stop()
+                _state.value = s.copy(isPlaying = false, isBuffering = false, isCustomPaused = true)
+            } else if (s.isCustomPaused && primaryPlayer.mediaItemCount > 0) {
+                ensurePlaybackServiceBound()
+                primaryPlayer.playWhenReady = true
+                primaryPlayer.play()
+                _state.value = s.copy(isPlaying = true, isCustomPaused = false)
+            } else if (s.currentStation != null) {
+                tuneToStation(s.currentStation, playStatic = true)
+            }
+            return
+        }
         if (s.isRadioMuted) {
             if (s.activeTier == RadioTier.ON_DEMAND && s.currentEpisode != null) {
                 playEpisode(s.currentEpisode, startSeconds = s.episodeElapsed)
@@ -299,6 +352,27 @@ class RadioController private constructor(private val appContext: Context) {
         } else {
             turnRadioOff()
         }
+    }
+
+    fun stepCustomTrack(delta: Int) {
+        val s = _state.value
+        val station = s.currentStation ?: return
+        if (!s.isCustomStationControllable) return
+        val lib = libraryManager.libraryFor(station.id) ?: return
+        val baseIdx = activeSegment?.scheduleIndex ?: BroadcastTimelineEngine.currentSegment(station, lib, s.djCadence).scheduleIndex ?: 0
+        val nextSeg = BroadcastTimelineEngine.segment(station, lib, s.djCadence, baseIdx + delta) ?: return
+        startLiveSegment(nextSeg, lib, playStatic = false, initialVolume = if (sleepFadeTriggered) primaryPlayer.volume else 1.0f)
+    }
+
+    fun seekCustomTrack(seconds: Double) {
+        val s = _state.value
+        if (!s.isCustomStationControllable) return
+        val maxDur = maxOf(1.0, s.customTrackDuration)
+        val clamped = seconds.coerceIn(0.0, maxDur)
+        if (primaryPlayer.mediaItemCount > 0) {
+            primaryPlayer.seekTo((clamped * 1000.0).toLong())
+        }
+        _state.value = s.copy(customTrackElapsed = clamped)
     }
 
     fun setSleepTimer(minutes: Int) {
@@ -354,11 +428,21 @@ class RadioController private constructor(private val appContext: Context) {
         _state.value = s.copy(
             isPlaying = false,
             isBuffering = false,
+            isCustomPaused = false,
             sleepTimerRemainingSeconds = null,
             currentTrackTitle = t("电台已关闭", "Radio Off"),
             currentArtist = t("车内广播已静音", "Leonida Audio Muted"),
+            currentAlbum = "",
+            currentYear = "",
+            currentTrackArtworkPath = null,
             currentSegmentKind = BroadcastSegmentKind.OFF,
             currentSourceStatus = StationSourceStatus.BUILT_IN_DEMO
+        )
+        _sessionMediaMetadata.value = buildMediaMetadata(
+            title = _state.value.currentTrackTitle,
+            artist = _state.value.currentArtist,
+            albumTitle = s.currentStation?.name,
+            artworkBytes = loadArtworkBytes(station = s.currentStation, episode = null, trackArtworkPath = null)
         )
     }
 
@@ -409,16 +493,32 @@ class RadioController private constructor(private val appContext: Context) {
         overlapTriggeredForSegment = false
         val uri = segment.clip?.playbackUri
         val station = _state.value.currentStation ?: return
+        val isCustomControllable = station.isCustomStation && !segment.isContinuousRecording && segment.totalTracks > 0
+        val trkArtwork = segment.clip?.artworkPath
 
         _state.value = _state.value.copy(
             isPlaying = true,
+            isCustomPaused = false,
             currentTrackTitle = segment.title,
             currentArtist = segment.artist,
+            currentAlbum = segment.album,
+            currentYear = segment.year,
+            currentTrackArtworkPath = trkArtwork,
+            isCustomStationControllable = isCustomControllable,
+            customTrackElapsed = segment.offsetInSegment,
+            customTrackDuration = segment.segmentDuration,
+            customTrackIndex = (segment.scheduleIndex ?: 0) + 1,
+            customTrackCount = segment.totalTracks,
             currentSegmentKind = segment.kind,
             currentSourceStatus = library?.sourceStatus ?: StationSourceStatus.BUILT_IN_DEMO
         )
 
         if (uri != null) {
+            val formattedAlbum = if (segment.album.isNotBlank()) {
+                "${segment.album} • ${station.name}"
+            } else {
+                "${station.name} (${station.frequency})"
+            }
             playUri(
                 uri = uri,
                 startSeconds = segment.offsetInSegment,
@@ -428,8 +528,8 @@ class RadioController private constructor(private val appContext: Context) {
                 initialVolume = initialVolume,
                 metadataTitle = segment.title,
                 metadataArtist = "${station.name} (${station.frequency}) \u2022 ${segment.artist}",
-                metadataAlbum = "${station.name} (${station.frequency})",
-                artworkBytes = loadArtworkBytes(station = station, episode = null)
+                metadataAlbum = formattedAlbum,
+                artworkBytes = loadArtworkBytes(station = station, episode = null, trackArtworkPath = trkArtwork)
             )
             if (libraryManager.state.value.autoCacheEnabled) {
                 val upcoming = BroadcastTimelineEngine.upcomingSegments(
@@ -490,16 +590,18 @@ class RadioController private constructor(private val appContext: Context) {
             staticNoise.stop()
         }
 
+        val meta = buildMediaMetadata(
+            title = metadataTitle,
+            artist = metadataArtist,
+            albumTitle = metadataAlbum,
+            artworkBytes = artworkBytes
+        )
+        _sessionMediaMetadata.value = meta
+
         val item = MediaItem.Builder()
+            .setMediaId(uri)
             .setUri(uri)
-            .setMediaMetadata(
-                buildMediaMetadata(
-                    title = metadataTitle,
-                    artist = metadataArtist,
-                    albumTitle = metadataAlbum,
-                    artworkBytes = artworkBytes
-                )
-            )
+            .setMediaMetadata(meta)
             .build()
 
         primaryPlayer.volume = initialVolume
@@ -723,6 +825,8 @@ class RadioController private constructor(private val appContext: Context) {
             val curIdx = eps.indexOfFirst { it.id == s.currentEpisode?.id }
             val nextIdx = if (curIdx < 0) 0 else ((curIdx + delta) % eps.size + eps.size) % eps.size
             playEpisode(eps[nextIdx])
+        } else if (s.isCustomStationControllable) {
+            stepCustomTrack(delta)
         } else {
             stepStation(delta)
         }
@@ -755,6 +859,11 @@ class RadioController private constructor(private val appContext: Context) {
             currentEpisode = episode,
             episodeElapsed = resumeOffset,
             isPlaying = true,
+            isCustomStationControllable = false,
+            isCustomPaused = false,
+            currentAlbum = "",
+            currentYear = "",
+            currentTrackArtworkPath = null,
             currentTrackTitle = episode.title,
             currentArtist = "${episode.showName} \u2022 ${episode.host}",
             currentSegmentKind = BroadcastSegmentKind.TALK
@@ -867,9 +976,18 @@ class RadioController private constructor(private val appContext: Context) {
         val station = _state.value.currentStation ?: return
         val lib = libraryManager.libraryFor(station.id)
         val seg = BroadcastTimelineEngine.currentSegment(station, lib, _state.value.djCadence)
+        val isCustomCtrl = station.isCustomStation && !seg.isContinuousRecording && seg.totalTracks > 0
         _state.value = _state.value.copy(
             currentTrackTitle = seg.title,
             currentArtist = seg.artist,
+            currentAlbum = seg.album,
+            currentYear = seg.year,
+            currentTrackArtworkPath = seg.clip?.artworkPath,
+            isCustomStationControllable = isCustomCtrl,
+            customTrackElapsed = seg.offsetInSegment,
+            customTrackDuration = seg.segmentDuration,
+            customTrackIndex = (seg.scheduleIndex ?: 0) + 1,
+            customTrackCount = seg.totalTracks,
             currentSegmentKind = seg.kind,
             currentSourceStatus = lib?.sourceStatus ?: StationSourceStatus.BUILT_IN_DEMO
         )
@@ -899,18 +1017,36 @@ class RadioController private constructor(private val appContext: Context) {
                 } else {
                     checkDualDeckOverlap()
                     val station = s.currentStation ?: continue
+                    if (s.isCustomStationControllable) {
+                        val posSec = if (primaryPlayer.mediaItemCount > 0) primaryPlayer.currentPosition / 1000.0 else s.customTrackElapsed
+                        val durSec = if (primaryPlayer.duration > 500L) primaryPlayer.duration / 1000.0 else s.customTrackDuration
+                        if (kotlin.math.abs(posSec - s.customTrackElapsed) >= 0.25 || kotlin.math.abs(durSec - s.customTrackDuration) >= 0.5) {
+                            _state.value = _state.value.copy(
+                                customTrackElapsed = posSec.coerceAtLeast(0.0),
+                                customTrackDuration = maxOf(1.0, durSec)
+                            )
+                        }
+                        continue
+                    }
                     val lib = libraryManager.libraryFor(station.id)
-                    val latest = BroadcastTimelineEngine.currentSegment(station, lib, s.djCadence)
+                    val latest = if (activeSegment?.isContinuousRecording == false && activeSegment != null) {
+                        activeSegment!!
+                    } else {
+                        BroadcastTimelineEngine.currentSegment(station, lib, s.djCadence)
+                    }
                     if (latest.title != s.currentTrackTitle ||
                         latest.artist != s.currentArtist ||
                         latest.kind != s.currentSegmentKind
                     ) {
-                        _state.value = s.copy(
+                        _state.value = _state.value.copy(
                             currentTrackTitle = latest.title,
                             currentArtist = latest.artist,
+                            currentAlbum = latest.album,
+                            currentYear = latest.year,
+                            currentTrackArtworkPath = latest.clip?.artworkPath,
                             currentSegmentKind = latest.kind
                         )
-                        updateActiveMediaMetadata(station, latest.title, latest.artist)
+                        updateActiveMediaMetadata(station, latest.title, latest.artist, latest.album, latest.clip?.artworkPath)
                     }
                 }
             }
@@ -941,20 +1077,26 @@ class RadioController private constructor(private val appContext: Context) {
         staticNoise.stop()
     }
 
-    private fun updateActiveMediaMetadata(station: RadioStation, title: String, artist: String) {
+    private fun updateActiveMediaMetadata(
+        station: RadioStation,
+        title: String,
+        artist: String,
+        album: String = "",
+        trackArtworkPath: String? = null
+    ) {
+        val formattedAlbum = if (album.isNotBlank()) "$album • ${station.name}" else "${station.name} (${station.frequency})"
+        val meta = buildMediaMetadata(
+            title = title,
+            artist = "${station.name} (${station.frequency}) \u2022 $artist",
+            albumTitle = formattedAlbum,
+            artworkBytes = loadArtworkBytes(station = station, episode = null, trackArtworkPath = trackArtworkPath)
+        )
+        _sessionMediaMetadata.value = meta
+
         if (primaryPlayer.mediaItemCount <= 0) return
         val curItem = primaryPlayer.currentMediaItem ?: return
-        val curUri = curItem.localConfiguration?.uri?.toString()
-        if (activePlayingUri == null || curUri != activePlayingUri) return
         val updated = curItem.buildUpon()
-            .setMediaMetadata(
-                buildMediaMetadata(
-                    title = title,
-                    artist = "${station.name} (${station.frequency}) \u2022 $artist",
-                    albumTitle = "${station.name} (${station.frequency})",
-                    artworkBytes = loadArtworkBytes(station = station, episode = null)
-                )
-            )
+            .setMediaMetadata(meta)
             .build()
         primaryPlayer.replaceMediaItem(0, updated)
     }
@@ -979,7 +1121,28 @@ class RadioController private constructor(private val appContext: Context) {
         return builder.build()
     }
 
-    private fun loadArtworkBytes(station: RadioStation?, episode: OnDemandEpisode?): ByteArray? {
+    private fun loadArtworkBytes(
+        station: RadioStation?,
+        episode: OnDemandEpisode?,
+        trackArtworkPath: String? = null
+    ): ByteArray? {
+        val localFilePath = trackArtworkPath?.takeIf { it.isNotBlank() }
+            ?: station?.customLogoPath?.takeIf { it.isNotBlank() }
+        if (localFilePath != null) {
+            val cacheKey = "file:$localFilePath"
+            artworkBytesCache.get(cacheKey)?.let { return it }
+            val fileBytes = runCatching {
+                val f = java.io.File(localFilePath)
+                if (!f.exists()) return@runCatching null
+                val rawBitmap = BitmapFactory.decodeFile(f.absolutePath) ?: return@runCatching null
+                encodeScaledPngBytes(rawBitmap)
+            }.getOrNull()
+            if (fileBytes != null) {
+                artworkBytesCache.put(cacheKey, fileBytes)
+                return fileBytes
+            }
+        }
+
         val assetPath = when {
             episode != null && episode.artworkName.isNotBlank() -> "StationLogos/${episode.artworkName}.png"
             station != null -> station.logoAssetPath?.takeIf { it.isNotBlank() }
@@ -991,29 +1154,33 @@ class RadioController private constructor(private val appContext: Context) {
 
         val bytes = runCatching {
             val rawBitmap = appContext.assets.open(assetPath).use { BitmapFactory.decodeStream(it) } ?: return null
-            val maxSide = 512
-            val w = rawBitmap.width
-            val h = rawBitmap.height
-            val scaled = if (w > maxSide || h > maxSide) {
-                val scale = maxSide.toFloat() / maxOf(w, h)
-                Bitmap.createScaledBitmap(
-                    rawBitmap,
-                    maxOf(1, (w * scale).toInt()),
-                    maxOf(1, (h * scale).toInt()),
-                    true
-                )
-            } else {
-                rawBitmap
-            }
-            val out = ByteArrayOutputStream()
-            scaled.compress(Bitmap.CompressFormat.PNG, 90, out)
-            if (scaled !== rawBitmap) scaled.recycle()
-            rawBitmap.recycle()
-            out.toByteArray()
+            encodeScaledPngBytes(rawBitmap)
         }.getOrNull() ?: return null
 
         artworkBytesCache.put(assetPath, bytes)
         return bytes
+    }
+
+    private fun encodeScaledPngBytes(rawBitmap: Bitmap): ByteArray {
+        val maxSide = 512
+        val w = rawBitmap.width
+        val h = rawBitmap.height
+        val scaled = if (w > maxSide || h > maxSide) {
+            val scale = maxSide.toFloat() / maxOf(w, h)
+            Bitmap.createScaledBitmap(
+                rawBitmap,
+                maxOf(1, (w * scale).toInt()),
+                maxOf(1, (h * scale).toInt()),
+                true
+            )
+        } else {
+            rawBitmap
+        }
+        val out = ByteArrayOutputStream()
+        scaled.compress(Bitmap.CompressFormat.PNG, 90, out)
+        if (scaled !== rawBitmap) scaled.recycle()
+        rawBitmap.recycle()
+        return out.toByteArray()
     }
 
     private fun t(zh: String, en: String): String = if (_state.value.isChinese) zh else en

@@ -12,12 +12,12 @@ private enum BackdropImageStore {
     private static let ciContext = CIContext(options: [.useSoftwareRenderer: false])
     private static let sharpCache: NSCache<NSString, UIImage> = {
         let c = NSCache<NSString, UIImage>()
-        c.countLimit = 32
+        c.countLimit = 8
         return c
     }()
     private static let blurCache: NSCache<NSString, UIImage> = {
         let c = NSCache<NSString, UIImage>()
-        c.countLimit = 32
+        c.countLimit = 8
         return c
     }()
 
@@ -36,7 +36,7 @@ private enum BackdropImageStore {
             return hit
         }
         guard let targetURL = url(forIndex: index, isLandscape: isLandscape, customURLs: customURLs) else { return nil }
-        let maxPx: CGFloat = isLandscape ? 1400 : 1180
+        let maxPx: CGFloat = 1920
         return await Task.detached(priority: .utility) {
             let key = targetURL.path as NSString
             let sharp: UIImage?
@@ -150,7 +150,7 @@ struct SlowMoBackdropView: View {
                         .scaledToFill()
                         .frame(width: proxy.size.width, height: proxy.size.height)
                         .clipped()
-                        .opacity(shouldBlur ? 0.25 : 0.72)
+                        .opacity(shouldBlur ? 0.25 : 0.82)
 
                     if shouldBlur, let blurred = images.blurred {
                         Image(uiImage: blurred)

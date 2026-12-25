@@ -36,6 +36,15 @@ final class MacAudioController: ObservableObject {
     @Published var isBuffering: Bool = false
     @Published var currentTrackTitle: String = "STANDBY"
     @Published var currentArtist: String = ""
+    @Published var currentAlbum: String = ""
+    @Published var currentYear: String = ""
+    @Published var currentTrackArtwork: NSImage?
+    @Published var isCustomStationControllable: Bool = false
+    @Published var isCustomPaused: Bool = false
+    @Published var customTrackElapsed: TimeInterval = 0
+    @Published var customTrackDuration: TimeInterval = 0
+    @Published var customTrackIndex: Int = 0
+    @Published var customTrackCount: Int = 0
     @Published var currentSegmentKind: BroadcastSegmentKind = .demo
     @Published var episodeElapsed: TimeInterval = 0
     @Published var episodeDuration: TimeInterval = 0
@@ -84,6 +93,7 @@ final class MacAudioController: ObservableObject {
         self.config = loaded
         LocalizationManager.shared.language = loaded.isChinese ? .zhHans : .en
         AudioLevelingSettings.shared.isEnabled = loaded.autoVolumeLevelingEnabled
+        RadioCatalog.shared.applyCustomStations(loaded.customStations)
 
         let allGames = RadioCatalog.shared.games
         let initialGame = allGames.first(where: { $0.id == loaded.lastGameID }) ?? RadioCatalog.shared.defaultGame
@@ -112,7 +122,12 @@ final class MacAudioController: ObservableObject {
     var isRadioMuted: Bool { !isPlaying }
 
     private func makeStationSlot(_ st: RadioStation) -> MacWheelSlot {
-        let assetName = st.logoAssetPath ?? ((st.logoFilename as NSString?)?.deletingPathExtension ?? st.id)
+        let assetName: String
+        if let customLogo = st.customLogoPath, !customLogo.isEmpty {
+            assetName = "file:\(customLogo)"
+        } else {
+            assetName = st.logoAssetPath ?? ((st.logoFilename as NSString?)?.deletingPathExtension ?? st.id)
+        }
         return MacWheelSlot(
             id: st.id,
             isEpisode: false,
@@ -203,7 +218,20 @@ final class MacAudioController: ObservableObject {
         if prev.launchAtStartup != config.launchAtStartup {
             MacConfigStore.applyLaunchAtLogin(config.launchAtStartup)
         }
-        if prev.packFolders != config.packFolders || prev.importedFiles != config.importedFiles {
+        if prev.customStations != config.customStations {
+            RadioCatalog.shared.applyCustomStations(config.customStations)
+            if let refreshedGame = RadioCatalog.shared.game(id: currentGame.id) {
+                currentGame = refreshedGame
+            } else {
+                currentGame = RadioCatalog.shared.defaultGame
+            }
+            if let refreshedStation = RadioCatalog.shared.station(id: currentStation.id) {
+                currentStation = refreshedStation
+            } else if let first = currentGame.stations.first {
+                currentStation = first
+            }
+            rescanPacksAndRebuild(shouldAutoSyncRemote: false)
+        } else if prev.packFolders != config.packFolders || prev.importedFiles != config.importedFiles {
             rescanPacksAndRebuild(shouldAutoSyncRemote: false)
         } else if prev.useGTAMusicFunSource != config.useGTAMusicFunSource
                     || prev.trialSourceBaseURL != config.trialSourceBaseURL
@@ -237,6 +265,14 @@ final class MacAudioController: ObservableObject {
     func triggerDetentClick() {
         guard config.staticSFXEnabled else { return }
         staticNoise.triggerDetentClick()
+    }
+
+    func stepGame(delta: Int) {
+        let list = games
+        guard list.count > 1 else { return }
+        let curIdx = list.firstIndex(where: { $0.id == currentGame.id }) ?? 0
+        let nextIdx = (((curIdx + delta) % list.count) + list.count) % list.count
+        selectGame(list[nextIdx], autoPlay: true)
     }
 
     func selectGame(_ game: GTAGame, autoPlay: Bool = true) {
@@ -364,11 +400,57 @@ final class MacAudioController: ObservableObject {
             return
         }
 
+        if hudTier != .onDemand && isCustomStationControllable {
+            if isPlaying {
+                isPlaying = false
+                isCustomPaused = true
+                player.pause()
+                staticNoise.stop()
+            } else if isCustomPaused, player.currentItem != nil {
+                isPlaying = true
+                isCustomPaused = false
+                player.play()
+            } else {
+                isCustomPaused = false
+                tuneToStation(currentStation, playStatic: true)
+                return
+            }
+            updateNowPlayingInfo()
+            return
+        }
+
         if isPlaying {
             turnRadioOff()
         } else {
             tuneToStation(currentStation, playStatic: true)
         }
+    }
+
+    func stepCustomTrack(delta: Int) {
+        guard hudTier != .onDemand, isCustomStationControllable else { return }
+        let lib = libraries[currentStation.id]
+        let baseIdx = activeScheduleIndex
+            ?? BroadcastTimelineEngine.currentSegment(for: currentStation, library: lib, cadence: config.resolvedCadence).scheduleIndex
+            ?? 0
+        guard let nextSeg = BroadcastTimelineEngine.segment(
+            for: currentStation,
+            library: lib,
+            cadence: config.resolvedCadence,
+            atIndex: baseIdx + delta
+        ) else { return }
+        isCustomPaused = false
+        triggerDetentClick()
+        startLiveSegment(nextSeg, library: lib, playStatic: false, initialVolume: Float(config.volume))
+    }
+
+    func seekCustomTrack(to seconds: TimeInterval) {
+        guard hudTier != .onDemand, isCustomStationControllable else { return }
+        let maxDur = max(1, customTrackDuration)
+        let clamped = max(0, min(seconds, maxDur))
+        customTrackElapsed = clamped
+        let cm = CMTime(seconds: clamped, preferredTimescale: 600)
+        player.seek(to: cm, toleranceBefore: .zero, toleranceAfter: .zero)
+        updateNowPlayingInfo()
     }
 
     func turnRadioOff() {
@@ -383,7 +465,11 @@ final class MacAudioController: ObservableObject {
         demoSynth.stop()
         staticNoise.stop()
         isPlaying = false
+        isCustomPaused = false
         isBuffering = false
+        currentAlbum = ""
+        currentYear = ""
+        currentTrackArtwork = nil
         updateNowPlayingInfo()
     }
 
@@ -424,8 +510,17 @@ final class MacAudioController: ObservableObject {
         activeSegment = segment
         activeScheduleIndex = segment.scheduleIndex
         overlapTriggeredForCurrentSegment = false
+        isCustomPaused = false
         currentTrackTitle = segment.title
         currentArtist = segment.artist
+        currentAlbum = segment.album
+        currentYear = segment.year
+        currentTrackArtwork = Self.resolveClipArtwork(segment.clip)
+        isCustomStationControllable = currentStation.isCustomStation && !segment.isContinuousRecording && segment.totalTracks > 0
+        customTrackElapsed = segment.offsetInSegment
+        customTrackDuration = segment.segmentDuration
+        customTrackIndex = (segment.scheduleIndex ?? 0) + 1
+        customTrackCount = segment.totalTracks
         currentSegmentKind = segment.kind
         isPlaying = true
 
@@ -475,6 +570,11 @@ final class MacAudioController: ObservableObject {
         hudTier = .onDemand
         stopDualDeckOverlayAndTimers()
         currentEpisode = episode
+        isCustomStationControllable = false
+        isCustomPaused = false
+        currentAlbum = ""
+        currentYear = ""
+        currentTrackArtwork = nil
         episodeElapsed = 0
         episodeDuration = episode.duration
         currentTrackTitle = episode.title
@@ -1098,11 +1198,27 @@ final class MacAudioController: ObservableObject {
             return
         }
 
+        if isCustomStationControllable {
+            if let item = player.currentItem {
+                let cur = CMTimeGetSeconds(player.currentTime())
+                if cur.isFinite && cur >= 0 { customTrackElapsed = cur }
+                let d = CMTimeGetSeconds(item.duration)
+                if d.isFinite && d > 1 { customTrackDuration = d }
+            }
+            return
+        }
+
         let lib = libraries[currentStation.id]
-        let latest = BroadcastTimelineEngine.currentSegment(for: currentStation, library: lib, cadence: config.resolvedCadence)
+        let latest: ResolvedBroadcastSegment = {
+            if let seg = activeSegment, !seg.isContinuousRecording { return seg }
+            return BroadcastTimelineEngine.currentSegment(for: currentStation, library: lib, cadence: config.resolvedCadence)
+        }()
         if latest.title != currentTrackTitle || latest.artist != currentArtist || latest.kind != currentSegmentKind {
             currentTrackTitle = latest.title
             currentArtist = latest.artist
+            currentAlbum = latest.album
+            currentYear = latest.year
+            currentTrackArtwork = Self.resolveClipArtwork(latest.clip)
             currentSegmentKind = latest.kind
             updateNowPlayingInfo()
         }
@@ -1131,6 +1247,14 @@ final class MacAudioController: ObservableObject {
         let seg = BroadcastTimelineEngine.currentSegment(for: currentStation, library: lib, cadence: config.resolvedCadence)
         currentTrackTitle = seg.title
         currentArtist = seg.artist
+        currentAlbum = seg.album
+        currentYear = seg.year
+        currentTrackArtwork = Self.resolveClipArtwork(seg.clip)
+        isCustomStationControllable = currentStation.isCustomStation && !seg.isContinuousRecording && seg.totalTracks > 0
+        customTrackElapsed = seg.offsetInSegment
+        customTrackDuration = seg.segmentDuration
+        customTrackIndex = (seg.scheduleIndex ?? 0) + 1
+        customTrackCount = seg.totalTracks
         currentSegmentKind = seg.kind
     }
 
@@ -1165,11 +1289,25 @@ final class MacAudioController: ObservableObject {
             return .success
         }
         rc.nextTrackCommand.addTarget { [weak self] _ in
-            Task { @MainActor in self?.stepActive(delta: 1) }
+            Task { @MainActor in
+                guard let self else { return }
+                if self.hudTier != .onDemand && self.isCustomStationControllable {
+                    self.stepCustomTrack(delta: 1)
+                } else {
+                    self.stepActive(delta: 1)
+                }
+            }
             return .success
         }
         rc.previousTrackCommand.addTarget { [weak self] _ in
-            Task { @MainActor in self?.stepActive(delta: -1) }
+            Task { @MainActor in
+                guard let self else { return }
+                if self.hudTier != .onDemand && self.isCustomStationControllable {
+                    self.stepCustomTrack(delta: -1)
+                } else {
+                    self.stepActive(delta: -1)
+                }
+            }
             return .success
         }
     }
@@ -1199,12 +1337,33 @@ final class MacAudioController: ObservableObject {
             info[MPMediaItemPropertyArtist] = isRadioMuted
                 ? "Leonida Radio"
                 : "\(currentStation.name) (\(currentStation.frequency)) • \(currentArtist)"
-            info[MPMediaItemPropertyAlbumTitle] = isRadioMuted ? "Vice Radio" : currentStation.name
-            info[MPNowPlayingInfoPropertyIsLiveStream] = true
-            if let art = MacLogoCache.shared.nowPlayingArtwork(for: currentStation) {
+            info[MPMediaItemPropertyAlbumTitle] = isRadioMuted
+                ? "Vice Radio"
+                : (currentAlbum.isEmpty ? currentStation.name : "\(currentAlbum) • \(currentStation.name)")
+            if isCustomStationControllable {
+                info[MPNowPlayingInfoPropertyIsLiveStream] = false
+                info[MPMediaItemPropertyPlaybackDuration] = max(1, customTrackDuration)
+                info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = customTrackElapsed
+            } else {
+                info[MPNowPlayingInfoPropertyIsLiveStream] = true
+            }
+            if let trkArt = currentTrackArtwork {
+                info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: trkArt.size) { _ in trkArt }
+            } else if let art = MacLogoCache.shared.nowPlayingArtwork(for: currentStation) {
                 info[MPMediaItemPropertyArtwork] = art
             }
         }
         center.nowPlayingInfo = info
+    }
+
+    private static func resolveClipArtwork(_ clip: AudioClip?) -> NSImage? {
+        guard let clip else { return nil }
+        if let d = clip.embeddedArtworkData, !d.isEmpty, let img = NSImage(data: d) {
+            return img
+        }
+        if let url = clip.artworkURL {
+            return MacLogoCache.shared.imageFromFilePath(url.path)
+        }
+        return nil
     }
 }

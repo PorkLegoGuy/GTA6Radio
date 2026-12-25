@@ -26,6 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -118,6 +119,9 @@ fun ClassicRadioWheelView(
                     controller = controller,
                     state = state,
                     onHoverChanged = { idx, dragging ->
+                        if (dragging && idx != hoveredIndex) {
+                            controller.triggerDetentClick()
+                        }
                         hoveredIndex = idx
                         isDragging = dragging
                     }
@@ -143,8 +147,14 @@ private fun WheelDial(
     val sidePx = with(density) { side.toPx() }
     val radiusPx = sidePx * 0.40f
     val emblemSize = if (stations.size > 18) maxOf(28.dp, side * 0.105f) else maxOf(34.dp, side * 0.12f)
-    val emblemPx = with(density) { emblemSize.toPx() }
     val accent = LeonidaTheme.colorFromHex(displayedStation.accentHex)
+
+    val latestStations by rememberUpdatedState(stations)
+    val latestActiveIndex by rememberUpdatedState(activeIndex)
+    val latestHoveredIndex by rememberUpdatedState(hoveredIndex)
+    val latestSidePx by rememberUpdatedState(sidePx)
+    val latestRadiusPx by rememberUpdatedState(radiusPx)
+    val latestOnHoverChanged by rememberUpdatedState(onHoverChanged)
 
     Box(
         modifier = Modifier
@@ -152,35 +162,48 @@ private fun WheelDial(
             .clip(CircleShape)
             .background(Color(0xD80A0710))
             .border(1.5.dp, Color.White.copy(alpha = 0.22f), CircleShape)
-            .pointerInput(stations) {
+            .pointerInput(stations.size) {
+                var gestureSelectedIdx = latestActiveIndex
                 detectDragGestures(
                     onDragStart = { offset ->
-                        isDragging.let { _ -> }
                         controller.setScrubbingSelector(true)
-                        val dx = offset.x - sidePx / 2f
-                        val dy = offset.y - sidePx / 2f
-                        val idx = if (hypot(dx, dy) >= radiusPx * 0.30f) {
-                            slotIndexFromPointer(dx, dy, stations.size)
+                        val curStations = latestStations
+                        if (curStations.isEmpty()) return@detectDragGestures
+                        val sPx = latestSidePx
+                        val rPx = latestRadiusPx
+                        val dx = offset.x - sPx / 2f
+                        val dy = offset.y - sPx / 2f
+                        gestureSelectedIdx = if (hypot(dx, dy) >= rPx * 0.26f) {
+                            slotIndexFromPointer(dx, dy, curStations.size)
                         } else {
-                            activeIndex
+                            latestActiveIndex.coerceIn(0, curStations.lastIndex)
                         }
-                        onHoverChanged(idx, true)
+                        latestOnHoverChanged(gestureSelectedIdx, true)
                     },
                     onDragEnd = {
                         controller.setScrubbingSelector(false)
-                        val target = hoveredIndex.coerceIn(0, stations.lastIndex)
-                        onHoverChanged(target, false)
-                        controller.tuneToStation(stations[target], playStatic = true)
+                        val curStations = latestStations
+                        if (curStations.isNotEmpty()) {
+                            val target = gestureSelectedIdx.coerceIn(0, curStations.lastIndex)
+                            latestOnHoverChanged(target, false)
+                            controller.tuneToStation(curStations[target], playStatic = true)
+                        }
                     },
                     onDragCancel = {
                         controller.setScrubbingSelector(false)
-                        onHoverChanged(activeIndex, false)
+                        latestOnHoverChanged(latestActiveIndex, false)
                     },
                     onDrag = { change, _ ->
-                        val dx = change.position.x - sidePx / 2f
-                        val dy = change.position.y - sidePx / 2f
-                        if (hypot(dx, dy) >= radiusPx * 0.30f) {
-                            onHoverChanged(slotIndexFromPointer(dx, dy, stations.size), true)
+                        val curStations = latestStations
+                        if (curStations.isEmpty()) return@detectDragGestures
+                        val sPx = latestSidePx
+                        val rPx = latestRadiusPx
+                        val dx = change.position.x - sPx / 2f
+                        val dy = change.position.y - sPx / 2f
+                        if (hypot(dx, dy) >= rPx * 0.26f) {
+                            val nextIdx = slotIndexFromPointer(dx, dy, curStations.size)
+                            gestureSelectedIdx = nextIdx
+                            latestOnHoverChanged(nextIdx, true)
                         }
                     }
                 )
@@ -265,7 +288,34 @@ private fun WheelDial(
                 overflow = TextOverflow.Ellipsis
             )
             Spacer(Modifier.height(4.dp))
-            SignalWaveformView(isActive = !state.isRadioMuted, accentColor = accent, barCount = 8)
+            if (state.isCustomStationControllable && !isDragging) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "⏮",
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        modifier = Modifier.clickable { controller.stepCustomTrack(-1) }.padding(horizontal = 4.dp)
+                    )
+                    Text(
+                        text = "${state.customTrackIndex}/${state.customTrackCount}",
+                        color = accent,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace
+                    )
+                    Text(
+                        text = "⏭",
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        modifier = Modifier.clickable { controller.stepCustomTrack(+1) }.padding(horizontal = 4.dp)
+                    )
+                }
+            } else {
+                SignalWaveformView(isActive = !state.isRadioMuted, accentColor = accent, barCount = 8)
+            }
         }
     }
 }
@@ -321,6 +371,9 @@ private fun LandscapeWheelInfoPanel(
                     fontSize = 12.sp,
                     maxLines = 1
                 )
+            }
+            if (state.isCustomStationControllable && !isDragging) {
+                SelfRadioTrackControlsRow(controller = controller, state = state, accent = accent, compact = true)
             }
             SignalWaveformView(isActive = !state.isRadioMuted, accentColor = accent, barCount = 22)
         }

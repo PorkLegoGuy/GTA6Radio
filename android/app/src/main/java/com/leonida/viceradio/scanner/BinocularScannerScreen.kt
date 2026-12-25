@@ -235,7 +235,9 @@ fun BinocularScannerScreen(
         if (!hasCameraPerm) {
             permLauncher.launch(Manifest.permission.CAMERA)
         }
-        VehicleIdentifierService.prewarmConnection(settings.effectiveEndpoint)
+        if (settings.backendMode == ScannerBackendMode.WORKER) {
+            VehicleIdentifierService.prewarmConnection(settings.effectiveWorkerEndpoint)
+        }
     }
 
     DisposableEffect(Unit) {
@@ -279,7 +281,7 @@ fun BinocularScannerScreen(
         if (phase == ScanPhase.COMPLETED || phase == ScanPhase.IDENTIFYING || isPressingScan) return
         if (!settings.isBackendReady) {
             soundEngine.playScanError(sfxEnabled)
-            showTempBanner(if (isChinese) "请先配置识车服务地址" else "Configure scanner endpoint first")
+            showTempBanner(if (isChinese) "请先在设置中配置识车 Worker 或视觉模型 API" else "Configure scanner Worker or Vision API first")
             showSettingsSheet = true
             return
         }
@@ -609,8 +611,14 @@ fun BinocularScannerScreen(
             onRemove640 = {
                 OnnxVehicleSegmenter.removeHd640Model(context, isChinese)
             },
-            onSave = { endpoint, sfx, cur, style ->
+            onSave = { mode, endpoint, workerToken, visionEndpoint, visionKey, visionModel, visionPrompt, sfx, cur, style ->
+                settings.backendMode = mode
                 settings.customEndpoint = endpoint
+                settings.workerAuthToken = workerToken
+                settings.visionApiEndpoint = visionEndpoint
+                settings.visionApiKey = visionKey
+                settings.visionModelName = visionModel
+                settings.visionCustomPrompt = visionPrompt
                 settings.soundEffectsEnabled = sfx
                 settings.currency = cur
                 settings.logoStyle = style
@@ -618,7 +626,9 @@ fun BinocularScannerScreen(
                 currency = cur
                 logoStyle = style
                 showSettingsSheet = false
-                scope.launch { VehicleIdentifierService.prewarmConnection(settings.effectiveEndpoint) }
+                if (mode == ScannerBackendMode.WORKER) {
+                    scope.launch { VehicleIdentifierService.prewarmConnection(settings.effectiveWorkerEndpoint) }
+                }
             },
             onDismiss = { showSettingsSheet = false }
         )
@@ -668,8 +678,7 @@ private fun launchIdentification(
 
         val outcome = VehicleIdentifierService.identifyVehicle(
             jpegBytes = contour.uploadJpegBytes,
-            endpoint = settings.effectiveEndpoint,
-            deviceId = settings.deviceId,
+            settings = settings,
             isChinese = isChinese,
             currency = currency
         )
@@ -1427,7 +1436,7 @@ private fun ScannerHistorySheet(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ScannerSettingsSheet(
+fun ScannerSettingsSheet(
     isChinese: Boolean,
     settings: ScannerSettingsStore,
     segmenterUi: SegmenterUiState,
@@ -1437,10 +1446,28 @@ private fun ScannerSettingsSheet(
     initialLogoStyle: ScannerLogoStyle,
     onDownload640: (String) -> Unit,
     onRemove640: () -> Unit,
-    onSave: (String, Boolean, ScannerCurrency, ScannerLogoStyle) -> Unit,
+    onSave: (
+        ScannerBackendMode,
+        String,
+        String,
+        String,
+        String,
+        String,
+        String,
+        Boolean,
+        ScannerCurrency,
+        ScannerLogoStyle
+    ) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
+    var mode by remember { mutableStateOf(settings.backendMode) }
     var endpoint by remember { mutableStateOf(initialEndpoint) }
+    var workerToken by remember { mutableStateOf(settings.workerAuthToken) }
+    var visionEndpoint by remember { mutableStateOf(settings.visionApiEndpoint) }
+    var visionKey by remember { mutableStateOf(settings.visionApiKey) }
+    var visionModel by remember { mutableStateOf(settings.visionModelName) }
+    var visionPrompt by remember { mutableStateOf(settings.visionCustomPrompt) }
     var modelManifest by remember { mutableStateOf(settings.modelManifestUrl) }
     var sfx by remember { mutableStateOf(initialSfx) }
     var cur by remember { mutableStateOf(initialCurrency) }
@@ -1452,7 +1479,158 @@ private fun ScannerSettingsSheet(
             modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(if (isChinese) "望尻相机设置" else "WAiNK Scanner Settings", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Black)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(if (isChinese) "望尻相机设置" else "WAiNK Scanner Settings", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Black)
+                Text(
+                    text = if (isChinese) "查看配置说明 ↗" else "Setup Guide ↗",
+                    color = LeonidaTheme.aquaTeal,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(LeonidaTheme.aquaTeal.copy(alpha = 0.16f))
+                        .clickable {
+                            runCatching {
+                                context.startActivity(
+                                    Intent(Intent.ACTION_VIEW, Uri.parse(ScannerSettingsStore.SCANNER_GUIDE_URL))
+                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                )
+                            }
+                        }
+                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                )
+            }
+
+            // Cloud recognition mode switch (Self-Hosted Worker vs Custom OpenAI-Compatible Vision API)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color.White.copy(alpha = 0.07f))
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = if (isChinese) "云端车型识别（自建 Worker / 自定义视觉模型）" else "Vehicle Recognition Backend",
+                    color = LeonidaTheme.aquaTeal,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ScannerBackendMode.entries.forEach { m ->
+                        val active = mode == m
+                        Text(
+                            text = if (isChinese) m.labelZh else m.labelEn,
+                            color = Color.White,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(50))
+                                .background(if (active) LeonidaTheme.coralPink else Color.White.copy(alpha = 0.12f))
+                                .clickable { mode = m }
+                                .padding(vertical = 7.dp),
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+
+                if (mode == ScannerBackendMode.WORKER) {
+                    OutlinedTextField(
+                        value = endpoint,
+                        onValueChange = { endpoint = it },
+                        singleLine = true,
+                        placeholder = { Text(if (isChinese) "自建 Worker 地址（如 https://scan.example.com）" else "Self-Hosted Worker URL", fontSize = 11.5.sp, color = LeonidaTheme.mutedIvory) },
+                        colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = workerToken,
+                        onValueChange = { workerToken = it },
+                        singleLine = true,
+                        placeholder = { Text(if (isChinese) "可选访问口令（SCANNER_TOKEN）" else "Optional Bearer Token", fontSize = 11.5.sp, color = LeonidaTheme.mutedIvory) },
+                        colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                } else {
+                    OutlinedTextField(
+                        value = visionEndpoint,
+                        onValueChange = { visionEndpoint = it },
+                        singleLine = true,
+                        placeholder = { Text(if (isChinese) "API 地址（兼容 OpenAI /v1/chat/completions）" else "Vision API URL (/v1/chat/completions)", fontSize = 11.5.sp, color = LeonidaTheme.mutedIvory) },
+                        colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = visionKey,
+                        onValueChange = { visionKey = it },
+                        singleLine = true,
+                        placeholder = { Text(if (isChinese) "API Key（仅保存在本机）" else "API Key (stored locally)", fontSize = 11.5.sp, color = LeonidaTheme.mutedIvory) },
+                        colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = visionModel,
+                        onValueChange = { visionModel = it },
+                        singleLine = true,
+                        placeholder = { Text(if (isChinese) "视觉模型名（如 gpt-4o-mini / gemini-2.5-flash / qwen-vl-plus）" else "Model Name (e.g. gpt-4o-mini)", fontSize = 11.5.sp, color = LeonidaTheme.mutedIvory) },
+                        colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (isChinese) "前置提示词（留空自动使用内置标准提示词）" else "System Prompt (blank = built-in)",
+                            color = LeonidaTheme.mutedIvory,
+                            fontSize = 11.sp
+                        )
+                        Text(
+                            text = if (visionPrompt.isBlank()) {
+                                if (isChinese) "载入模板" else "Load Template"
+                            } else {
+                                if (isChinese) "恢复默认" else "Reset"
+                            },
+                            color = LeonidaTheme.aquaTeal,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.clickable {
+                                visionPrompt = if (visionPrompt.isBlank()) {
+                                    ScannerSettingsStore.defaultVisionPrompt(isChinese, cur)
+                                } else {
+                                    ""
+                                }
+                            }
+                        )
+                    }
+                    OutlinedTextField(
+                        value = visionPrompt,
+                        onValueChange = { visionPrompt = it },
+                        minLines = 3,
+                        maxLines = 5,
+                        placeholder = { Text(if (isChinese) "已内置完整望尻相机 JSON 前置提示词；如需微调可点右上「载入模板」" else "Built-in WAiNK JSON prompt active by default", fontSize = 11.sp, color = LeonidaTheme.mutedIvory) },
+                        colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                Text(
+                    text = if (isChinese) {
+                        "开源版本不包含公共识车额度；请部署自建 Cloudflare Worker，或直接填入支持视觉输入的 OpenAI 兼容模型接口。"
+                    } else {
+                        "Public builds do not bundle shared cloud quota. Deploy your own Cloudflare Worker or connect any OpenAI-compatible Vision API."
+                    },
+                    color = LeonidaTheme.mutedIvory,
+                    fontSize = 10.5.sp,
+                    lineHeight = 14.sp
+                )
+            }
+
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1550,19 +1728,6 @@ private fun ScannerSettingsSheet(
                 }
             }
             Text(
-                text = if (isChinese) "自定义识车接口" else "Custom Endpoint",
-                color = LeonidaTheme.mutedIvory,
-                fontSize = 11.sp
-            )
-            OutlinedTextField(
-                value = endpoint,
-                onValueChange = { endpoint = it },
-                singleLine = true,
-                placeholder = { Text("https://.../api/v2/identify", fontSize = 12.sp, color = LeonidaTheme.mutedIvory) },
-                colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White),
-                modifier = Modifier.fillMaxWidth()
-            )
-            Text(
                 text = if (isChinese) "保存设置" else "Save Settings",
                 color = Color.White,
                 fontWeight = FontWeight.Bold,
@@ -1571,7 +1736,9 @@ private fun ScannerSettingsSheet(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(50))
                     .background(LeonidaTheme.coralPink)
-                    .clickable { onSave(endpoint, sfx, cur, style) }
+                    .clickable {
+                        onSave(mode, endpoint, workerToken, visionEndpoint, visionKey, visionModel, visionPrompt, sfx, cur, style)
+                    }
                     .padding(vertical = 10.dp)
             )
             Spacer(Modifier.height(14.dp))

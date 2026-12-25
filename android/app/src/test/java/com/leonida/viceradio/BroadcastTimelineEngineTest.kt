@@ -200,4 +200,41 @@ class BroadcastTimelineEngineTest {
         }
         assertTrue("Expected >= 10% core opaque alpha, got $coreOpaque / $centralTotal", coreOpaque * 10 >= centralTotal)
     }
+
+    @Test
+    fun selfRadioSequentialOrderAndVisionEndpointNormalization() {
+        val tracks = (1..5).map { i ->
+            AudioClip(
+                id = "self-$i",
+                title = "Track $i",
+                artist = "Band",
+                kind = BroadcastSegmentKind.MUSIC,
+                duration = 180.0,
+                localPath = null,
+                remoteUrl = null,
+                relativePath = "0$i.mp3",
+                album = "Leonida Sessions",
+                year = "2026"
+            )
+        }
+        val lib = StationAudioLibrary(stationId = "custom-1", tracks = tracks)
+        val seqStation = sampleStation.copy(id = "custom-1", isCustomStation = true, shuffle = false)
+        val seqList = BroadcastTimelineEngine.buildDynamicSchedule(seqStation, lib, DJCadence.MUSIC_ONLY)
+        assertEquals(listOf("self-1", "self-2", "self-3", "self-4", "self-5"), seqList.map { it.id })
+
+        val seg = BroadcastTimelineEngine.segment(seqStation, lib, DJCadence.MUSIC_ONLY, 0)
+        assertNotNull(seg)
+        assertEquals("Leonida Sessions", seg!!.album)
+        assertEquals("2026", seg.year)
+        assertEquals(5, seg.totalTracks)
+
+        assertEquals(
+            "https://api.openai.com/v1/chat/completions",
+            com.leonida.viceradio.scanner.ScannerSettingsStore.normalizeVisionChatUrl("https://api.openai.com/v1")
+        )
+        assertTrue(
+            com.leonida.viceradio.scanner.ScannerSettingsStore.defaultVisionPrompt(true, com.leonida.viceradio.scanner.ScannerCurrency.CNY)
+                .contains("\"mk\"")
+        )
+    }
 }

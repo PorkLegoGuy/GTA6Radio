@@ -16,7 +16,7 @@ struct GameSelectorHomeView: View {
     @State private var stripHideTask: Task<Void, Never>?
 
     private var games: [GTAGame] {
-        RadioCatalog.shared.games
+        controller.games
     }
 
     private var selectedGame: GTAGame {
@@ -267,7 +267,7 @@ struct GameSelectorHomeView: View {
             }
         } label: {
             VStack(spacing: 2) {
-                if let logoImg = StationLogoLoader.image(atAssetPath: game.logoAsset, maxPixelSize: 160) {
+                if let logoImg = StationLogoLoader.image(atAssetPath: game.logoAsset, maxPixelSize: 220) {
                     Image(uiImage: logoImg)
                         .resizable()
                         .scaledToFit()
@@ -336,13 +336,13 @@ private struct FullScreenGamePageView: View, Equatable {
             LeonidaTheme.charcoalGlass
 
             if !backdropPath.isEmpty,
-               let bgImg = StationLogoLoader.backdropImage(atAssetPath: backdropPath, maxPixelSize: (isLandscape || isDuoWide) ? 1280 : 1080) {
+               let bgImg = StationLogoLoader.backdropImage(atAssetPath: backdropPath, maxPixelSize: 1920) {
                 Image(uiImage: bgImg)
                     .resizable()
                     .scaledToFill()
                     .frame(width: width, height: height)
                     .clipped()
-                    .opacity(0.84)
+                    .opacity(0.88)
             }
 
             RadialGradient(
@@ -369,7 +369,7 @@ private struct FullScreenGamePageView: View, Equatable {
             VStack(spacing: isLandscape ? 10 : 16) {
                 Spacer(minLength: 0)
 
-                if let logoImg = StationLogoLoader.image(atAssetPath: game.logoAsset, maxPixelSize: 480) {
+                if let logoImg = StationLogoLoader.image(atAssetPath: game.logoAsset, maxPixelSize: 640) {
                     Image(uiImage: logoImg)
                         .resizable()
                         .scaledToFit()

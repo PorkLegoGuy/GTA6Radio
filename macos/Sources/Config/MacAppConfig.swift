@@ -90,6 +90,13 @@ struct MacAppConfig: Codable, Equatable {
     var hudNextKey: String
     var disclaimerAccepted: Bool
 
+    // v1.0.18: Self Radio, Multi-Monitor, Fullscreen Guard & Era Switch Hotkeys
+    var customStations: [CustomStationConfig]
+    var targetScreen: String // "primary" | "cursor" | screen localizedName/number
+    var pauseInFullscreenExclusive: Bool
+    var hotkeyPrevGame: String
+    var hotkeyNextGame: String
+
     init(
         language: String,
         displayMode: String,
@@ -125,7 +132,12 @@ struct MacAppConfig: Codable, Equatable {
         hotkeySwitchStyle: String,
         hudPrevKey: String,
         hudNextKey: String,
-        disclaimerAccepted: Bool
+        disclaimerAccepted: Bool,
+        customStations: [CustomStationConfig] = [],
+        targetScreen: String = "primary",
+        pauseInFullscreenExclusive: Bool = true,
+        hotkeyPrevGame: String = "Option+Up",
+        hotkeyNextGame: String = "Option+Down"
     ) {
         self.language = language
         self.displayMode = displayMode
@@ -162,6 +174,11 @@ struct MacAppConfig: Codable, Equatable {
         self.hudPrevKey = hudPrevKey
         self.hudNextKey = hudNextKey
         self.disclaimerAccepted = disclaimerAccepted
+        self.customStations = customStations
+        self.targetScreen = targetScreen
+        self.pauseInFullscreenExclusive = pauseInFullscreenExclusive
+        self.hotkeyPrevGame = hotkeyPrevGame
+        self.hotkeyNextGame = hotkeyNextGame
     }
 
     init(from decoder: Decoder) throws {
@@ -202,6 +219,11 @@ struct MacAppConfig: Codable, Equatable {
         trialSourceBaseURL = try c.decodeIfPresent(String.self, forKey: .trialSourceBaseURL) ?? d.trialSourceBaseURL
         lastGameID = try c.decodeIfPresent(String.self, forKey: .lastGameID) ?? d.lastGameID
         lastStationByGame = try c.decodeIfPresent([String: String].self, forKey: .lastStationByGame) ?? d.lastStationByGame
+        customStations = try c.decodeIfPresent([CustomStationConfig].self, forKey: .customStations) ?? d.customStations
+        targetScreen = try c.decodeIfPresent(String.self, forKey: .targetScreen) ?? d.targetScreen
+        pauseInFullscreenExclusive = try c.decodeIfPresent(Bool.self, forKey: .pauseInFullscreenExclusive) ?? d.pauseInFullscreenExclusive
+        hotkeyPrevGame = try c.decodeIfPresent(String.self, forKey: .hotkeyPrevGame) ?? d.hotkeyPrevGame
+        hotkeyNextGame = try c.decodeIfPresent(String.self, forKey: .hotkeyNextGame) ?? d.hotkeyNextGame
     }
 
     static func makeDefault() -> MacAppConfig {

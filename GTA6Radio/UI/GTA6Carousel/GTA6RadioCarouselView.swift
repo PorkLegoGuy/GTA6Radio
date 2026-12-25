@@ -338,6 +338,14 @@ struct GTA6RadioCarouselView: View {
                     .foregroundStyle(Color.white.opacity(0.86))
                     .lineLimit(1)
             }
+
+            if !controller.isRadioMuted && (!controller.currentAlbum.isEmpty || !controller.currentYear.isEmpty) {
+                let albumYear = [controller.currentAlbum, controller.currentYear].filter { !$0.isEmpty }.joined(separator: " · ")
+                Text(albumYear)
+                    .font(.system(size: 11, weight: .medium, design: .rounded))
+                    .foregroundStyle(LeonidaTheme.mutedIvory)
+                    .lineLimit(1)
+            }
         }
         .shadow(color: Color.black.opacity(0.92), radius: 7, x: 0, y: 1)
         .shadow(color: Color.black.opacity(0.65), radius: 16, x: 0, y: 2)
@@ -367,6 +375,10 @@ struct GTA6RadioCarouselView: View {
                         .foregroundStyle(LeonidaTheme.mutedIvory)
                         .lineLimit(2)
                 }
+            }
+
+            if controller.isCustomStationControllable && activeStation.id == controller.currentStation.id {
+                SelfRadioTrackControlBar(controller: controller, accent: accent)
             }
 
             HStack {
@@ -512,6 +524,82 @@ private struct KeycapLabel: View {
             .padding(.vertical, 4)
             .liquidGlassRoundedRect(cornerRadius: 7, interactive: true)
             .fixedSize()
+    }
+}
+
+struct SelfRadioTrackControlBar: View {
+    @ObservedObject var controller: RadioAudioController
+    let accent: Color
+
+    var body: some View {
+        let total = max(1.0, controller.customTrackDuration)
+        let elapsed = min(max(0.0, controller.customTrackElapsed), total)
+
+        VStack(spacing: 6) {
+            HStack(spacing: 10) {
+                if let art = controller.currentTrackArtworkImage {
+                    Image(uiImage: art)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: 38, height: 38)
+                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                }
+                Text("\(controller.customTrackIndex)/\(controller.customTrackCount)")
+                    .font(.system(size: 11, weight: .black, design: .monospaced))
+                    .foregroundStyle(accent)
+
+                Spacer(minLength: 4)
+
+                Button { controller.stepCustomTrack(delta: -1) } label: {
+                    Image(systemName: "backward.fill")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 30, height: 26)
+                        .liquidGlassRoundedRect(cornerRadius: 7)
+                }
+                .buttonStyle(.plain)
+
+                Button { controller.togglePlayPause() } label: {
+                    Image(systemName: controller.isPlaying ? "pause.fill" : "play.fill")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 34, height: 26)
+                        .liquidGlassRoundedRect(cornerRadius: 7, tint: accent)
+                }
+                .buttonStyle(.plain)
+
+                Button { controller.stepCustomTrack(delta: 1) } label: {
+                    Image(systemName: "forward.fill")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 30, height: 26)
+                        .liquidGlassRoundedRect(cornerRadius: 7)
+                }
+                .buttonStyle(.plain)
+            }
+
+            HStack(spacing: 8) {
+                Text(formatTime(elapsed))
+                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(LeonidaTheme.mutedIvory)
+                Slider(
+                    value: Binding(
+                        get: { elapsed },
+                        set: { controller.seekCustomTrack(to: $0) }
+                    ),
+                    in: 0...total
+                )
+                .tint(accent)
+                Text(formatTime(total))
+                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(LeonidaTheme.mutedIvory)
+            }
+        }
+    }
+
+    private func formatTime(_ sec: TimeInterval) -> String {
+        let s = max(0, Int(sec))
+        return String(format: "%d:%02d", s / 60, s % 60)
     }
 }
 
