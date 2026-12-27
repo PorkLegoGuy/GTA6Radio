@@ -253,12 +253,12 @@ enum MacLocalPackScanner {
     static func cachedAudioURL(forStationID stationID: String) -> URL? {
         let safe = safeCacheFileStem(for: stationID)
         let candidate = MacConfigStore.cacheDir.appendingPathComponent("\(safe).m4a")
-        if FileManager.default.fileExists(atPath: candidate.path) {
+        if let size = (try? candidate.resourceValues(forKeys: [.fileSizeKey]).fileSize), size > 16_384 {
             return candidate
         }
         if safe != stationID {
             let legacy = MacConfigStore.cacheDir.appendingPathComponent("\(stationID).m4a")
-            if FileManager.default.fileExists(atPath: legacy.path) {
+            if let size = (try? legacy.resourceValues(forKeys: [.fileSizeKey]).fileSize), size > 16_384 {
                 return legacy
             }
         }
@@ -318,21 +318,37 @@ enum MacLocalPackScanner {
     static func downloadStationOffline(station: RadioStation, preferredURL: URL? = nil) async -> Bool {
         guard let remote = preferredURL ?? station.defaultStreamURL ?? station.fallbackStreamURL else { return false }
         let dest = MacConfigStore.cacheDir.appendingPathComponent("\(safeCacheFileStem(for: station.id)).m4a")
+        let fm = FileManager.default
         let candidates = [preferredURL, station.defaultStreamURL, station.fallbackStreamURL].compactMap { $0 }
         for url in candidates {
+            let staging = MacConfigStore.cacheDir.appendingPathComponent(".staging-\(UUID().uuidString.prefix(8)).m4a")
             do {
+                try fm.createDirectory(at: MacConfigStore.cacheDir, withIntermediateDirectories: true)
                 let (tmp, resp) = try await URLSession.shared.download(from: url)
-                if let http = resp as? HTTPURLResponse, http.statusCode >= 400 {
-                    try? FileManager.default.removeItem(at: tmp)
+                if let http = resp as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+                    try? fm.removeItem(at: tmp)
                     continue
                 }
-                if FileManager.default.fileExists(atPath: dest.path) {
-                    try? FileManager.default.removeItem(at: dest)
+                let size = (try? tmp.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+                let expected = resp.expectedContentLength
+                if size <= 16_384 || (expected > 0 && Int64(size) < expected) {
+                    try? fm.removeItem(at: tmp)
+                    continue
                 }
-                try FileManager.default.moveItem(at: tmp, to: dest)
+                if fm.fileExists(atPath: staging.path) { try? fm.removeItem(at: staging) }
+                try fm.moveItem(at: tmp, to: staging)
+                let playable = (try? await AVURLAsset(url: staging).load(.isPlayable)) ?? false
+                guard playable else {
+                    try? fm.removeItem(at: staging)
+                    continue
+                }
+                if fm.fileExists(atPath: dest.path) {
+                    try? fm.removeItem(at: dest)
+                }
+                try fm.moveItem(at: staging, to: dest)
                 return true
             } catch {
-                try? FileManager.default.removeItem(at: dest)
+                try? fm.removeItem(at: staging)
             }
         }
         _ = remote

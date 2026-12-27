@@ -210,6 +210,13 @@ class RadioController private constructor(private val appContext: Context) {
     }
 
     fun enterGame(game: GTAGame, autoPlay: Boolean = true) {
+        val cur = _state.value
+        if (autoPlay && (cur.isPlaying || cur.isCustomPaused) && cur.currentGame?.id == game.id) {
+            if (!game.hasOnDemand && cur.activeTier == RadioTier.ON_DEMAND) {
+                _state.value = cur.copy(activeTier = RadioTier.LIVE_RADIO)
+            }
+            return
+        }
         val lastId = prefs.getString("gta.lastStation.${game.id}", null)
         val target = game.stations.firstOrNull { it.id == lastId } ?: game.stations.firstOrNull()
         val nextTier = if (!game.hasOnDemand && _state.value.activeTier == RadioTier.ON_DEMAND) {
@@ -573,13 +580,13 @@ class RadioController private constructor(private val appContext: Context) {
         tuningTimeoutJob?.cancel()
         primaryRampJob?.cancel()
 
+        val isRemote = uri.startsWith("http://") || uri.startsWith("https://")
         activePlayingUri = uri
         tuningStartedAtMs = System.currentTimeMillis()
-        pendingAutoSeekSeconds = if (startSeconds > 1.0) startSeconds else null
+        pendingAutoSeekSeconds = if (isRemote && loopContinuous && startSeconds > 1.0) startSeconds else null
         pendingContinuousLoop = loopContinuous
         pendingSegmentDuration = segmentDuration
 
-        val isRemote = uri.startsWith("http://") || uri.startsWith("https://")
         _state.value = _state.value.copy(isBuffering = isRemote)
 
         if (isRemote && _state.value.staticSfxEnabled) {
@@ -604,9 +611,10 @@ class RadioController private constructor(private val appContext: Context) {
             .setMediaMetadata(meta)
             .build()
 
+        val initialStartPosMs = if (startSeconds > 1.0) (startSeconds * 1000.0).toLong() else 0L
         primaryPlayer.volume = initialVolume
         primaryPlayer.repeatMode = if (loopContinuous) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
-        primaryPlayer.setMediaItem(item)
+        primaryPlayer.setMediaItem(item, initialStartPosMs)
         primaryPlayer.prepare()
         primaryPlayer.playWhenReady = true
 
@@ -625,14 +633,16 @@ class RadioController private constructor(private val appContext: Context) {
         if (seekTarget != null) {
             pendingAutoSeekSeconds = null
             val elapsedMs = (System.currentTimeMillis() - tuningStartedAtMs).toDouble()
-            val adjusted = BroadcastTimelineEngine.catchUp(
-                start = seekTarget,
-                elapsedMs = elapsedMs,
-                duration = pendingSegmentDuration,
-                loop = pendingContinuousLoop
-            )
-            if (adjusted > 1.0) {
-                primaryPlayer.seekTo((adjusted * 1000.0).toLong())
+            if (elapsedMs > 1800.0) {
+                val adjusted = BroadcastTimelineEngine.catchUp(
+                    start = seekTarget,
+                    elapsedMs = elapsedMs,
+                    duration = pendingSegmentDuration,
+                    loop = pendingContinuousLoop
+                )
+                if (adjusted > 1.0) {
+                    primaryPlayer.seekTo((adjusted * 1000.0).toLong())
+                }
             }
         }
         staticNoise.stopWithFade(280L)
@@ -659,6 +669,58 @@ class RadioController private constructor(private val appContext: Context) {
         val s = _state.value
         if (!s.isPlaying) return
         val failed = activePlayingUri
+
+        // Self-heal corrupted or truncated cached files by evicting and falling back to online stream
+        if (failed != null && libraryManager.isCachedFileUri(failed)) {
+            val remoteClipUrl = activeSegment?.clip?.remoteUrl
+            libraryManager.evictCorruptCachedFile(failed)
+            if (s.activeTier == RadioTier.ON_DEMAND) {
+                val ep = s.currentEpisode
+                val streamUrl = ep?.let { libraryManager.resolvedTrialPodcastUrl(it) ?: it.fallbackRemoteUrl }
+                if (ep != null && !streamUrl.isNullOrBlank()) {
+                    _state.value = s.copy(currentSourceStatus = StationSourceStatus.REMOTE_STREAM)
+                    playUri(
+                        uri = streamUrl,
+                        startSeconds = s.episodeElapsed,
+                        segmentDuration = ep.duration,
+                        loopContinuous = false,
+                        playStatic = false,
+                        initialVolume = if (sleepFadeTriggered) primaryPlayer.volume else 1.0f,
+                        metadataTitle = ep.title,
+                        metadataArtist = "${ep.showName} \u2022 ${ep.host}",
+                        metadataAlbum = ep.showName,
+                        artworkBytes = loadArtworkBytes(station = null, episode = ep)
+                    )
+                    return
+                }
+            } else {
+                val station = s.currentStation
+                val streamUrl = remoteClipUrl
+                    ?: (station?.let { if (libraryManager.state.value.useGTAMusicFunSource) libraryManager.resolvedTrialStreamUrl(it) else null })
+                    ?: station?.defaultStreamUrl
+                    ?: station?.fallbackStreamUrl
+                if (station != null && !streamUrl.isNullOrBlank()) {
+                    val isCont = activeSegment?.isContinuousRecording ?: true
+                    val dur = if (isCont) maxOf(station.duration, 1.0) else maxOf(activeSegment?.segmentDuration ?: 180.0, 1.0)
+                    val offset = if (isCont) BroadcastTimelineEngine.liveOffset(dur) else (activeSegment?.offsetInSegment ?: 0.0)
+                    _state.value = s.copy(currentSourceStatus = StationSourceStatus.REMOTE_STREAM)
+                    playUri(
+                        uri = streamUrl,
+                        startSeconds = offset,
+                        segmentDuration = dur,
+                        loopContinuous = isCont,
+                        playStatic = s.staticSfxEnabled,
+                        initialVolume = if (sleepFadeTriggered) primaryPlayer.volume else 1.0f,
+                        metadataTitle = s.currentTrackTitle,
+                        metadataArtist = "${station.name} (${station.frequency}) \u2022 ${s.currentArtist}",
+                        metadataAlbum = "${station.name} (${station.frequency})",
+                        artworkBytes = loadArtworkBytes(station = station, episode = null)
+                    )
+                    return
+                }
+            }
+        }
+
         if (s.activeTier == RadioTier.ON_DEMAND) {
             val ep = s.currentEpisode ?: return
             val fallback = ep.fallbackRemoteUrl

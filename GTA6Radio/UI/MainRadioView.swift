@@ -40,6 +40,12 @@ struct MainRadioView: View {
                             isShowingHome = false
                         }
                     },
+                    onResumeNowPlaying: {
+                        showFavoritesOnly = false
+                        withAnimation(.snappy(duration: 0.28)) {
+                            isShowingHome = false
+                        }
+                    },
                     onOpenScanner: { showScanner = true },
                     onOpenSettings: { showSettings = true }
                 )

@@ -101,4 +101,13 @@ final class ViceRadioMacTests: XCTestCase {
         XCTAssertEqual(RadioCatalog.shared.playableStations.count, 24)
         XCTAssertEqual(RadioCatalog.shared.game(id: "custom")?.stations.first?.name, "Mac Self FM")
     }
+
+    func testCacheValidatorRejectsTruncatedStubFile() throws {
+        let testStationID = "unit-test-cache-stub"
+        let stubURL = MacConfigStore.cacheDir.appendingPathComponent("\(testStationID).m4a")
+        defer { try? FileManager.default.removeItem(at: stubURL) }
+        try FileManager.default.createDirectory(at: MacConfigStore.cacheDir, withIntermediateDirectories: true)
+        try Data(repeating: 0x41, count: 1024).write(to: stubURL)
+        XCTAssertNil(MacLocalPackScanner.cachedAudioURL(forStationID: testStationID))
+    }
 }

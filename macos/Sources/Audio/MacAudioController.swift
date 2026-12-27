@@ -893,12 +893,15 @@ final class MacAudioController: ObservableObject {
         cleanupPrimaryObservers()
 
         activePlayingURL = url
+        let isLocalFile = url.isFileURL
         let item = AVPlayerItem(url: url)
-        item.preferredForwardBufferDuration = 4.0
+        if !isLocalFile {
+            item.preferredForwardBufferDuration = 4.0
+        }
         AudioLevelingTapFactory.attachLevelingMix(to: item, kind: segment?.kind ?? .music)
 
         let resolvedOffset = BroadcastTimelineEngine.catchUp(start: startOffset, elapsedMs: 0, duration: max(1, duration), loop: isLooping)
-        isBuffering = true
+        isBuffering = !isLocalFile
         player.volume = initialVolume
         player.automaticallyWaitsToMinimizeStalling = false
         player.replaceCurrentItem(with: item)
@@ -913,27 +916,43 @@ final class MacAudioController: ObservableObject {
             self?.handleTuningTimeout(expectedURL: url)
         }
 
-        if resolvedOffset > 1.5 {
-            let earlyTarget = CMTime(seconds: resolvedOffset, preferredTimescale: 600)
-            let tol = CMTime(seconds: 1.0, preferredTimescale: 600)
-            item.seek(to: earlyTarget, toleranceBefore: tol, toleranceAfter: tol, completionHandler: nil)
-        }
-
-        attachPrimaryObservers(for: item, segment: segment, expectedURL: url)
+        attachPrimaryObservers(for: item, segment: segment, expectedURL: url, initialSeekOffset: resolvedOffset)
     }
 
-    private func attachPrimaryObservers(for item: AVPlayerItem, segment: ResolvedBroadcastSegment?, expectedURL: URL) {
+    private func attachPrimaryObservers(
+        for item: AVPlayerItem,
+        segment: ResolvedBroadcastSegment?,
+        expectedURL: URL,
+        initialSeekOffset: TimeInterval = 0
+    ) {
         if let segment {
             attachPrimaryPeriodicObserver(for: item, segment: segment)
         }
 
-        let token = item.observe(\.status, options: [.new]) { [weak self] item, _ in
+        var didHandleReady = false
+        let token = item.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
             Task { @MainActor [weak self] in
                 guard let self, self.player.currentItem === item else { return }
                 switch item.status {
                 case .readyToPlay:
-                    self.player.play()
-                    self.confirmPrimaryPlaybackStarted()
+                    guard !didHandleReady else { return }
+                    didHandleReady = true
+                    if initialSeekOffset > 1.5 {
+                        let cmTarget = CMTime(seconds: initialSeekOffset, preferredTimescale: 600)
+                        let tol = expectedURL.isFileURL
+                            ? CMTime(seconds: 0.25, preferredTimescale: 600)
+                            : CMTime(seconds: 1.0, preferredTimescale: 600)
+                        item.seek(to: cmTarget, toleranceBefore: tol, toleranceAfter: tol) { [weak self] _ in
+                            Task { @MainActor [weak self] in
+                                guard let self, self.isPlaying, self.player.currentItem === item else { return }
+                                self.player.play()
+                                self.confirmPrimaryPlaybackStarted()
+                            }
+                        }
+                    } else {
+                        self.player.play()
+                        self.confirmPrimaryPlaybackStarted()
+                    }
                 case .failed:
                     self.fallbackAfterNetworkFailure(failedURL: expectedURL)
                 default:
@@ -998,6 +1017,18 @@ final class MacAudioController: ObservableObject {
         tuningTimeoutTask?.cancel()
         tuningTimeoutTask = nil
         cleanupPrimaryObservers()
+
+        if failedURL.isFileURL,
+           failedURL.standardizedFileURL.path.hasPrefix(MacConfigStore.cacheDir.standardizedFileURL.path + "/") {
+            try? FileManager.default.removeItem(at: failedURL)
+            rescanPacksAndRebuild(shouldAutoSyncRemote: false)
+            if hudTier != .onDemand,
+               let onlineURL = resolvedTrialURL(for: currentStation.defaultStreamURL ?? currentStation.fallbackStreamURL) {
+                let seg = activeSegment ?? BroadcastTimelineEngine.currentSegment(for: currentStation, library: libraries[currentStation.id], cadence: config.resolvedCadence)
+                playAVURL(onlineURL, startOffset: seg.offsetInSegment, duration: seg.segmentDuration, isLooping: seg.isContinuousRecording, initialVolume: Float(config.volume), startContinuousStatic: config.staticSFXEnabled, includeStaticClick: false, segment: seg)
+                return
+            }
+        }
 
         if hudTier == .onDemand,
            let ep = currentEpisode,

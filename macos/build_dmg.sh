@@ -6,7 +6,7 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 ICON_SRC="$REPO_ROOT/GTA6Radio/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png"
 ICNS_OUT="$SCRIPT_DIR/Resources/AppIcon.icns"
 BUILD_ROOT="$REPO_ROOT/build"
-DERIVED_MAC="$BUILD_ROOT/DerivedMac"
+DERIVED_MAC="$(mktemp -d /tmp/viceradio_mac_derived.XXXXXX)"
 APP_OUT="$BUILD_ROOT/Vice Radio.app"
 DMG_STAGE="$BUILD_ROOT/dmg-stage"
 DMG_OUT="$BUILD_ROOT/ViceRadio-macOS.dmg"
@@ -48,7 +48,7 @@ fi
 STAGE_ROOT="$(mktemp -d /tmp/viceradio_dmg.XXXXXX)"
 STAGE_APP="$STAGE_ROOT/Vice Radio.app"
 STAGE_DMG_DIR="$STAGE_ROOT/dmg"
-trap 'rm -rf "$STAGE_ROOT"' EXIT
+trap 'rm -rf "$STAGE_ROOT" "$DERIVED_MAC"' EXIT
 
 ditto --norsrc --noextattr "$BUILT_APP" "$STAGE_APP"
 xattr -cr "$STAGE_APP" 2>/dev/null || true

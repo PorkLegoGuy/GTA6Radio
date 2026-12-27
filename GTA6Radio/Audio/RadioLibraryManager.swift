@@ -310,7 +310,7 @@ final class RadioLibraryManager: ObservableObject {
         if useGTAMusicFunSource {
             for station in RadioCatalog.shared.allPlayableStations {
                 guard result[station.id] == nil, let streamURL = resolvedTrialStreamURL(for: station) else { continue }
-                let cachedURL = existingCachedURL(
+                let cachedURL = existingContinuousCachedURL(
                     for: station.id,
                     relativePath: streamURL.lastPathComponent,
                     remoteURL: streamURL
@@ -347,7 +347,7 @@ final class RadioLibraryManager: ObservableObject {
                 let stationID = Self.stationIDFromCacheFolderName(folder.lastPathComponent)
                 if result[stationID] == nil {
                     var lib = StationAudioLibrary(stationId: stationID, sourceStatus: .cachedOffline)
-                    scanStationFolder(folder, into: &lib, status: .cachedOffline)
+                    scanCachedStationFolder(folder, stationID: stationID, into: &lib)
                     if !lib.isEmpty {
                         result[stationID] = lib
                     }
@@ -544,11 +544,90 @@ final class RadioLibraryManager: ObservableObject {
         let fm = FileManager.default
         guard fm.fileExists(atPath: target.path),
               !target.lastPathComponent.hasSuffix(".part"),
+              !target.lastPathComponent.hasPrefix(".staging-"),
               let size = (try? target.resourceValues(forKeys: [.fileSizeKey]).fileSize),
-              size > 4096 else {
+              size > 16_384 else {
             return nil
         }
         return target
+    }
+
+    func existingContinuousCachedURL(for stationID: String, relativePath: String, remoteURL: URL?) -> URL? {
+        if let exact = existingCachedURL(for: stationID, relativePath: relativePath, remoteURL: remoteURL) {
+            return exact
+        }
+        let folder = cacheStationsURL.appendingPathComponent(Self.cacheFolderName(for: stationID), isDirectory: true)
+        guard let items = try? FileManager.default.contentsOfDirectory(
+            at: folder,
+            includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey],
+            options: [.skipsHiddenFiles]
+        ) else {
+            return nil
+        }
+        let audioFiles = items.filter { url in
+            guard !url.lastPathComponent.hasSuffix(".part"),
+                  !url.lastPathComponent.hasPrefix(".staging-"),
+                  Self.supportedExtensions.contains(url.pathExtension.lowercased()),
+                  let vals = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
+                  vals.isRegularFile == true,
+                  (vals.fileSize ?? 0) > 65_536 else {
+                return false
+            }
+            return true
+        }
+        return audioFiles.count == 1 ? audioFiles[0] : nil
+    }
+
+    func isCachedStationFile(_ url: URL) -> Bool {
+        guard url.isFileURL else { return false }
+        let cacheRoot = cacheStationsURL.standardizedFileURL.path
+        let candidate = url.standardizedFileURL.path
+        return candidate.hasPrefix(cacheRoot + "/") || candidate == cacheRoot
+    }
+
+    func evictCorruptCachedFile(at url: URL) {
+        guard isCachedStationFile(url) else { return }
+        try? FileManager.default.removeItem(at: url)
+        rescanLocalLibrary()
+    }
+
+    private nonisolated func validateAndStageDownloadedAudio(
+        tempURL: URL,
+        response: URLResponse,
+        destinationURL: URL
+    ) async -> URL? {
+        let fm = FileManager.default
+        if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+            try? fm.removeItem(at: tempURL)
+            return nil
+        }
+        let size = (try? tempURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        let expected = response.expectedContentLength
+        if size <= 16_384 || (expected > 0 && Int64(size) < expected) {
+            try? fm.removeItem(at: tempURL)
+            return nil
+        }
+        let ext = destinationURL.pathExtension.isEmpty ? "m4a" : destinationURL.pathExtension
+        let stagingURL = destinationURL
+            .deletingLastPathComponent()
+            .appendingPathComponent(".staging-\(UUID().uuidString.prefix(8)).\(ext)")
+        do {
+            try fm.createDirectory(at: destinationURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            if fm.fileExists(atPath: stagingURL.path) {
+                try? fm.removeItem(at: stagingURL)
+            }
+            try fm.moveItem(at: tempURL, to: stagingURL)
+            let playable = (try? await AVURLAsset(url: stagingURL).load(.isPlayable)) ?? false
+            guard playable else {
+                try? fm.removeItem(at: stagingURL)
+                return nil
+            }
+            return stagingURL
+        } catch {
+            try? fm.removeItem(at: tempURL)
+            try? fm.removeItem(at: stagingURL)
+            return nil
+        }
     }
 
     func cancelAutoCache() {
@@ -599,7 +678,6 @@ final class RadioLibraryManager: ObservableObject {
                 }
 
                 let target = self.cachedFileURL(for: stationID, relativePath: clip.relativePath, remoteURL: remoteURL)
-                let partURL = target.appendingPathExtension("part")
                 do {
                     try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
                     let (tempURL, response) = try await session.download(from: remoteURL)
@@ -607,23 +685,17 @@ final class RadioLibraryManager: ObservableObject {
                         try? fm.removeItem(at: tempURL)
                         break
                     }
-                    if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
-                        try? fm.removeItem(at: tempURL)
+                    guard let stagingURL = await self.validateAndStageDownloadedAudio(
+                        tempURL: tempURL,
+                        response: response,
+                        destinationURL: target
+                    ) else {
                         continue
-                    }
-                    let size = (try? tempURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-                    guard size > 4096 else {
-                        try? fm.removeItem(at: tempURL)
-                        continue
-                    }
-                    if fm.fileExists(atPath: partURL.path) {
-                        try? fm.removeItem(at: partURL)
                     }
                     if fm.fileExists(atPath: target.path) {
                         try? fm.removeItem(at: target)
                     }
-                    try fm.moveItem(at: tempURL, to: partURL)
-                    try fm.moveItem(at: partURL, to: target)
+                    try fm.moveItem(at: stagingURL, to: target)
 
                     let stationFolder = self.cacheStationsURL.appendingPathComponent(Self.cacheFolderName(for: stationID), isDirectory: true)
                     try? fm.setAttributes([.modificationDate: Date()], ofItemAtPath: stationFolder.path)
@@ -636,7 +708,6 @@ final class RadioLibraryManager: ObservableObject {
                     )
                     self.enforceCacheLimit(protectedStationID: stationID)
                 } catch {
-                    try? fm.removeItem(at: partURL)
                     continue
                 }
             }
@@ -736,21 +807,20 @@ final class RadioLibraryManager: ObservableObject {
                 continue
             }
             let target = cachedFileURL(for: stationID, relativePath: clip.relativePath, remoteURL: remoteURL)
-            let partURL = target.appendingPathExtension("part")
             do {
                 try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
                 let (tempURL, response) = try await autoCacheSession.download(from: remoteURL)
-                if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
-                    try? fm.removeItem(at: tempURL)
+                guard let stagingURL = await validateAndStageDownloadedAudio(
+                    tempURL: tempURL,
+                    response: response,
+                    destinationURL: target
+                ) else {
                     continue
                 }
-                if fm.fileExists(atPath: partURL.path) { try? fm.removeItem(at: partURL) }
                 if fm.fileExists(atPath: target.path) { try? fm.removeItem(at: target) }
-                try fm.moveItem(at: tempURL, to: partURL)
-                try fm.moveItem(at: partURL, to: target)
+                try fm.moveItem(at: stagingURL, to: target)
                 saved += 1
             } catch {
-                try? fm.removeItem(at: partURL)
                 lastSyncMessage = LocalizationManager.t(
                     "\(stationID) 缓存失败：\(error.localizedDescription)",
                     "Cache failed for \(stationID): \(error.localizedDescription)"
@@ -954,6 +1024,53 @@ final class RadioLibraryManager: ObservableObject {
         }
     }
 
+    private func scanCachedStationFolder(_ folder: URL, stationID: String, into lib: inout StationAudioLibrary) {
+        let fm = FileManager.default
+        let catalogStation = RadioCatalog.shared.station(id: stationID)
+        if let items = try? fm.contentsOfDirectory(
+            at: folder,
+            includingPropertiesForKeys: [.isRegularFileKey, .isDirectoryKey, .fileSizeKey],
+            options: [.skipsHiddenFiles]
+        ) {
+            let hasSubdirs = items.contains { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
+            let topFiles = items.filter { url in
+                guard !url.lastPathComponent.hasSuffix(".part"),
+                      !url.lastPathComponent.hasPrefix(".staging-"),
+                      Self.supportedExtensions.contains(url.pathExtension.lowercased()),
+                      let vals = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
+                      vals.isRegularFile == true,
+                      (vals.fileSize ?? 0) > 16_384 else {
+                    return false
+                }
+                return true
+            }
+            if !hasSubdirs, topFiles.count == 1, let singleFile = topFiles.first, let st = catalogStation, !st.isCustomStation {
+                let probed = buildClip(
+                    from: singleFile,
+                    remoteURL: nil,
+                    kind: st.isTalk ? .talk : .music,
+                    relativePath: singleFile.lastPathComponent,
+                    fallbackArtist: st.hosts
+                )
+                let resolvedDuration = probed.duration > 185 ? probed.duration : max(probed.duration, st.duration)
+                lib.continuous = AudioClip(
+                    id: "cached-\(stationID)",
+                    title: st.name,
+                    artist: st.hosts,
+                    kind: st.isTalk ? .talk : .music,
+                    duration: resolvedDuration,
+                    localURL: singleFile,
+                    remoteURL: nil,
+                    relativePath: singleFile.lastPathComponent,
+                    byteSize: probed.byteSize
+                )
+                lib.sourceStatus = .cachedOffline
+                return
+            }
+        }
+        scanStationFolder(folder, into: &lib, status: .cachedOffline)
+    }
+
     private func scanStationFolder(_ folder: URL, into lib: inout StationAudioLibrary, status: StationSourceStatus) {
         let fm = FileManager.default
         guard let enumerator = fm.enumerator(
@@ -1070,7 +1187,7 @@ final class RadioLibraryManager: ObservableObject {
 
             var lib = StationAudioLibrary(stationId: stationID, sourceStatus: .remoteStream)
             if let cont = entry.continuous {
-                lib.continuous = makeRemoteClip(cont, kind: .music, baseDir: baseDirURL, stationID: stationID)
+                lib.continuous = makeRemoteClip(cont, kind: .music, baseDir: baseDirURL, stationID: stationID, isContinuous: true)
             }
             lib.tracks = (entry.tracks ?? []).compactMap { makeRemoteClip($0, kind: .music, baseDir: baseDirURL, stationID: stationID) }
             lib.djClips = (entry.dj ?? []).compactMap { makeRemoteClip($0, kind: .dj, baseDir: baseDirURL, stationID: stationID) }
@@ -1155,7 +1272,7 @@ final class RadioLibraryManager: ObservableObject {
             let slug = station.id.split(separator: ":").last.map(String.init) ?? station.id
             let relPath = station.gameID == "vi" ? "\(station.id).m4a" : "games/\(station.gameID)/\(slug).m4a"
             let fileURL = baseURL.appendingPathComponent(relPath)
-            let cachedURL = existingCachedURL(for: station.id, relativePath: relPath, remoteURL: fileURL)
+            let cachedURL = existingContinuousCachedURL(for: station.id, relativePath: relPath, remoteURL: fileURL)
             let clip = AudioClip(
                 id: "remote-\(station.id)",
                 title: station.name,
@@ -1180,10 +1297,13 @@ final class RadioLibraryManager: ObservableObject {
         _ clip: AudioManifest.ManifestClip,
         kind: BroadcastSegmentKind,
         baseDir: URL?,
-        stationID: String
+        stationID: String,
+        isContinuous: Bool = false
     ) -> AudioClip? {
         guard let remoteURL = resolveRemoteURL(path: clip.path, baseDir: baseDir) else { return nil }
-        let cachedURL = existingCachedURL(for: stationID, relativePath: clip.path, remoteURL: remoteURL)
+        let cachedURL = isContinuous
+            ? existingContinuousCachedURL(for: stationID, relativePath: clip.path, remoteURL: remoteURL)
+            : existingCachedURL(for: stationID, relativePath: clip.path, remoteURL: remoteURL)
         return AudioClip(
             id: clip.id ?? clip.path,
             title: clip.title,

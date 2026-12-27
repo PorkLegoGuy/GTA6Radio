@@ -351,7 +351,7 @@ class RadioLibraryManager(
 
                     val cont = st.continuous?.let { mc ->
                         val rUrl = buildUrl(base, mc.path)
-                        val cached = existingCachedFile(sid, mc.path, rUrl)
+                        val cached = existingContinuousCachedFile(sid, mc.path, rUrl)
                         AudioClip(
                             id = mc.id ?: "$sid-cont",
                             title = mc.title,
@@ -413,7 +413,7 @@ class RadioLibraryManager(
                     val slug = station.id.substringAfterLast(':')
                     val relPath = if (station.gameId == "vi") "${station.id}.m4a" else "games/${station.gameId}/$slug.m4a"
                     val rUrl = "$base/$relPath"
-                    val cached = existingCachedFile(station.id, relPath, rUrl)
+                    val cached = existingContinuousCachedFile(station.id, relPath, rUrl)
                     val clip = AudioClip(
                         id = "${station.id}-remote",
                         title = station.name,
@@ -438,7 +438,7 @@ class RadioLibraryManager(
                 if (station.isCustomStation || resultMap.containsKey(station.id)) return@forEach
                 val url = resolvedTrialStreamUrl(station) ?: return@forEach
                 val rel = "gtamusic-${safeFolderName(station.id)}.m4a"
-                val cached = existingCachedFile(station.id, rel, url)
+                val cached = existingContinuousCachedFile(station.id, rel, url)
                 val clip = AudioClip(
                     id = "${station.id}-gtamusic",
                     title = station.name,
@@ -463,10 +463,12 @@ class RadioLibraryManager(
         cacheStationsDir.listFiles()?.filter { it.isDirectory }?.forEach { folder ->
             val sid = stationIdFromFolderName(folder.name)
             if (!resultMap.containsKey(sid)) {
-                val files = folder.walkTopDown().filter { it.isFile && !it.name.endsWith(".part") && it.length() > 1024L }.toList()
+                val files = folder.walkTopDown()
+                    .filter { it.isFile && !it.name.endsWith(".part") && it.length() > 16_384L }
+                    .toList()
                 if (files.isNotEmpty()) {
                     val st = stationsById[sid]
-                    if (files.size == 1 && (files[0].name.startsWith("gtamusic-") || files[0].length() > 15_000_000L)) {
+                    if (files.size == 1 && ((st != null && !st.isCustomStation) || files[0].name.startsWith("gtamusic-") || files[0].length() > 2_000_000L)) {
                         val f = files[0]
                         val clip = AudioClip(
                             id = "$sid-cached",
@@ -935,7 +937,42 @@ class RadioLibraryManager(
     private fun existingCachedFile(stationId: String, relativePath: String, remoteUrl: String?): File? {
         if (remoteUrl == null) return null
         val file = cachedTargetFile(stationId, relativePath, remoteUrl)
-        return if (file.exists() && file.isFile && file.length() > 1024L) file else null
+        return if (file.exists() && file.isFile && !file.name.endsWith(".part") && file.length() > 16_384L) file else null
+    }
+
+    private fun existingContinuousCachedFile(stationId: String, relativePath: String, remoteUrl: String?): File? {
+        existingCachedFile(stationId, relativePath, remoteUrl)?.let { return it }
+        val stationDir = File(cacheStationsDir, safeFolderName(stationId))
+        val topFiles = stationDir.listFiles()
+            ?.filter { it.isFile && !it.name.endsWith(".part") && it.length() > 65_536L && it.extension.lowercase() in SUPPORTED_LOCAL_AUDIO_EXTS }
+            .orEmpty()
+        return if (topFiles.size == 1) topFiles[0] else null
+    }
+
+    fun isCachedFileUri(uri: String?): Boolean {
+        if (uri == null || !uri.startsWith("file://")) return false
+        val path = uri.removePrefix("file://")
+        val root = cacheStationsDir.absolutePath
+        return path.startsWith("$root/") || path == root
+    }
+
+    fun evictCorruptCachedFile(uri: String) {
+        if (!isCachedFileUri(uri)) return
+        val file = File(uri.removePrefix("file://"))
+        runCatching { file.delete() }
+        rescanLibraries()
+    }
+
+    private fun isLikelyAudioContainerHeader(file: File): Boolean {
+        if (!file.exists() || file.length() <= 16_384L) return false
+        return runCatching {
+            val head = ByteArray(16)
+            val read = file.inputStream().use { it.read(head) }
+            if (read < 8) return@runCatching false
+            val firstNonSpace = head.take(read).map { it.toInt() and 0xFF }.firstOrNull { it > 0x20 } ?: return@runCatching false
+            // Reject HTML / XML / JSON error bodies saved as audio
+            firstNonSpace != '<'.code && firstNonSpace != '{'.code
+        }.getOrDefault(false)
     }
 
     private fun downloadClipToCache(stationId: String, relativePath: String, remoteUrl: String): Boolean {
@@ -950,6 +987,7 @@ class RadioLibraryManager(
                 requestMethod = "GET"
             }
             if (conn.responseCode !in 200..299) return false
+            val expectedLength = conn.contentLengthLong
             conn.inputStream.use { input ->
                 FileOutputStream(part).use { out ->
                     val buf = ByteArray(16_384)
@@ -960,7 +998,8 @@ class RadioLibraryManager(
                     }
                 }
             }
-            if (part.length() <= 1024L) {
+            val actualLength = part.length()
+            if (actualLength <= 16_384L || (expectedLength > 0L && actualLength < expectedLength) || !isLikelyAudioContainerHeader(part)) {
                 part.delete()
                 return false
             }

@@ -76,6 +76,12 @@ fun MainRadioScreen(controller: RadioController) {
                     controller.enterGame(game, autoPlay = true)
                     isShowingHome = false
                 },
+                onResumeNowPlaying = {
+                    showFavoritesOnly = false
+                    isShowingHome = false
+                },
+                onTogglePlayPause = { controller.togglePlayPause() },
+                onStepNext = { controller.stepMediaFromSystem(1) },
                 onOpenScanner = { showScanner = true },
                 onOpenSettings = { showSettings = true }
             )

@@ -885,6 +885,28 @@ final class BroadcastTimelineEngineTests: XCTestCase {
         let prompt = ScannerSettingsStore.defaultVisionPrompt(isChinese: true, currency: .cny)
         XCTAssertTrue(prompt.contains("\"mk\""))
     }
+
+    @MainActor
+    func testSeamlessEnterGameSkipsReloadWhenAlreadyPlayingAndCachePathCheck() {
+        let libMgr = RadioLibraryManager.shared
+        let insideCache = libMgr.cacheStationsURL.appendingPathComponent("flash-fm/p331__yVXW0.m4a")
+        let outsideCache = libMgr.documentsStationsURL.appendingPathComponent("flash-fm/track.m4a")
+        XCTAssertTrue(libMgr.isCachedStationFile(insideCache))
+        XCTAssertFalse(libMgr.isCachedStationFile(outsideCache))
+
+        let ctrl = RadioAudioController.shared
+        defer { ctrl.turnRadioOff() }
+        let vi = RadioCatalog.shared.defaultGame
+        ctrl.enterGame(vi, autoPlay: true)
+        let flashBefore = ctrl.staticFlashCounter
+        let stationBefore = ctrl.currentStation.id
+        XCTAssertTrue(ctrl.isPlaying)
+
+        // Re-entering the active playing game must not trigger a re-tune or static burst
+        ctrl.enterGame(vi, autoPlay: true)
+        XCTAssertEqual(ctrl.staticFlashCounter, flashBefore)
+        XCTAssertEqual(ctrl.currentStation.id, stationBefore)
+    }
 }
 
 private enum ListTrackHelper {

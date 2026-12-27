@@ -5,9 +5,8 @@ import UniformTypeIdentifiers
 private enum SettingsTab: String, CaseIterable, Identifiable {
     case general
     case selfRadio
-    case pack
-    case keys
     case sources
+    case keys
     case about
 
     var id: String { rawValue }
@@ -16,9 +15,8 @@ private enum SettingsTab: String, CaseIterable, Identifiable {
         switch self {
         case .general: return zh ? "常规与外观" : "General"
         case .selfRadio: return zh ? "自建本地电台" : "Self Radio"
-        case .pack: return zh ? "本地音频包" : "Audio Packs"
+        case .sources: return zh ? "音源与音频包" : "Sources & Packs"
         case .keys: return zh ? "快捷键" : "Shortcuts"
-        case .sources: return zh ? "音源与缓存" : "Sources & Cache"
         case .about: return zh ? "关于" : "About"
         }
     }
@@ -27,9 +25,8 @@ private enum SettingsTab: String, CaseIterable, Identifiable {
         switch self {
         case .general: return "slider.horizontal.3"
         case .selfRadio: return "music.note.house.fill"
-        case .pack: return "folder.fill"
-        case .keys: return "keyboard"
         case .sources: return "antenna.radiowaves.left.and.right"
+        case .keys: return "keyboard"
         case .about: return "info.circle"
         }
     }
@@ -75,6 +72,7 @@ private struct MacSettingsView: View {
     @State private var pasteFolderText: String = ""
     @State private var remoteURLDraft: String = ""
     @State private var customSleepMinutes: String = ""
+    @State private var inspectedGameID: String = ""
 
     // Self Radio editor state
     @State private var editingCustomID: String?
@@ -99,9 +97,8 @@ private struct MacSettingsView: View {
                     switch selectedTab {
                     case .general: generalTab
                     case .selfRadio: selfRadioTab
-                    case .pack: packTab
-                    case .keys: keysTab
                     case .sources: sourcesTab
+                    case .keys: keysTab
                     case .about: aboutTab
                     }
                 }
@@ -111,6 +108,9 @@ private struct MacSettingsView: View {
         }
         .onAppear {
             remoteURLDraft = controller.config.remoteManifestOrBaseURL
+            if inspectedGameID.isEmpty {
+                inspectedGameID = controller.currentGame.id
+            }
         }
         .preferredColorScheme(.dark)
     }
@@ -484,88 +484,7 @@ private struct MacSettingsView: View {
         customShuffleDraft = true
     }
 
-    // MARK: - 2. Local Audio Packs
-
-    private var packTab: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text(zh ? "本地音频包" : "Custom Audio Pack")
-                .font(.title2.bold())
-
-            GroupBox {
-                VStack(alignment: .leading, spacing: 12) {
-                    HStack(spacing: 10) {
-                        Button(zh ? "选择文件夹…" : "Select Folder…") {
-                            pickFolder()
-                        }
-                        .buttonStyle(.borderedProminent)
-
-                        Button(zh ? "添加音频文件…" : "Add Audio Files…") {
-                            pickFiles()
-                        }
-
-                        Button(zh ? "重新扫描" : "Rescan") {
-                            controller.rescanPacksAndRebuild()
-                        }
-
-                        Button(zh ? "打开默认目录" : "Default Folder") {
-                            MacConfigStore.ensureDirectories()
-                            NSWorkspace.shared.open(MacConfigStore.defaultPacksDir)
-                        }
-                    }
-
-                    HStack {
-                        TextField(zh ? "粘贴本地文件夹路径" : "Paste folder path…", text: $pasteFolderText)
-                            .textFieldStyle(.roundedBorder)
-                        Button(zh ? "添加" : "Add") {
-                            let expanded = NSString(string: pasteFolderText.trimmingCharacters(in: .whitespacesAndNewlines)).expandingTildeInPath
-                            if !expanded.isEmpty && !controller.config.packFolders.contains(expanded) {
-                                controller.updateConfig { $0.packFolders.append(expanded) }
-                                pasteFolderText = ""
-                            }
-                        }
-                    }
-
-                    Text(zh ? "支持 .m4a / .mp3 / .flac / .wav / .aac / .ogg" : "Supports .m4a / .mp3 / .flac / .wav / .aac / .ogg")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                .padding(8)
-            }
-
-            Text(zh ? "已导入目录（共 \(controller.scanResult.totalLocalFiles) 个本地音频）" : "Imported Folders (\(controller.scanResult.totalLocalFiles) files)")
-                .font(.headline)
-
-            GroupBox {
-                VStack(spacing: 8) {
-                    ForEach(controller.scanResult.folderSummaries) { sum in
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(sum.path).font(.system(size: 12, weight: .medium))
-                                Text(sum.exists
-                                     ? (zh ? "\(sum.stationCount) 个电台 · \(sum.fileCount) 个文件" : "\(sum.stationCount) station(s) · \(sum.fileCount) file(s)")
-                                     : (zh ? "目录不存在" : "Not found"))
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Button(zh ? "访达显示" : "Reveal") {
-                                NSWorkspace.shared.open(URL(fileURLWithPath: sum.path))
-                            }
-                            if sum.path != MacConfigStore.defaultPacksDir.path {
-                                Button(zh ? "移除" : "Remove", role: .destructive) {
-                                    controller.updateConfig { $0.packFolders.removeAll { $0 == sum.path } }
-                                }
-                            }
-                        }
-                        Divider()
-                    }
-                }
-                .padding(8)
-            }
-        }
-    }
-
-    // MARK: - 3. Shortcuts
+    // MARK: - 2. Shortcuts
 
     private var keysTab: some View {
         let cfg = controller.config
@@ -642,12 +561,15 @@ private struct MacSettingsView: View {
         }
     }
 
-    // MARK: - 4. Sources & Cache
+    // MARK: - 3. Sources & Local Audio Packs
 
     private var sourcesTab: some View {
         let cfg = controller.config
+        let inspectedGame = controller.games.first(where: { $0.id == inspectedGameID }) ?? controller.currentGame
+        let inspectedStations = inspectedGame.stations.filter { !$0.isRadioOff }
+
         return VStack(alignment: .leading, spacing: 16) {
-            Text(zh ? "音源与缓存" : "Sources & Cache")
+            Text(zh ? "音源与音频包" : "Sources & Audio Packs")
                 .font(.title2.bold())
 
             GroupBox {
@@ -675,6 +597,9 @@ private struct MacSettingsView: View {
                 }
                 .padding(8)
             }
+
+            Text(zh ? "在线音源与缓存" : "Online Sources & Cache")
+                .font(.headline)
 
             GroupBox {
                 VStack(alignment: .leading, spacing: 10) {
@@ -753,11 +678,109 @@ private struct MacSettingsView: View {
                 .padding(8)
             }
 
-            Text(zh ? "\(controller.currentGame.shortTitle) 电台状态（\(controller.playableStations.count) 台）" : "\(controller.currentGame.shortTitle) Stations (\(controller.playableStations.count))")
-                .font(.headline)
+            HStack(alignment: .firstTextBaseline) {
+                Text(zh ? "本地音频包" : "Local Audio Packs")
+                    .font(.headline)
+                Spacer()
+                Text(zh ? "已识别 \(controller.scanResult.totalLocalFiles) 个本地文件" : "\(controller.scanResult.totalLocalFiles) local files")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            GroupBox {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 10) {
+                        Button(zh ? "选择文件夹…" : "Select Folder…") {
+                            pickFolder()
+                        }
+                        .buttonStyle(.borderedProminent)
+
+                        Button(zh ? "添加音频文件…" : "Add Audio Files…") {
+                            pickFiles()
+                        }
+
+                        Button(zh ? "重新扫描" : "Rescan") {
+                            controller.rescanPacksAndRebuild()
+                        }
+
+                        Button(zh ? "打开默认目录" : "Default Folder") {
+                            MacConfigStore.ensureDirectories()
+                            NSWorkspace.shared.open(MacConfigStore.defaultPacksDir)
+                        }
+                    }
+
+                    HStack {
+                        TextField(zh ? "粘贴本地文件夹路径" : "Paste folder path…", text: $pasteFolderText)
+                            .textFieldStyle(.roundedBorder)
+                        Button(zh ? "添加" : "Add") {
+                            let expanded = NSString(string: pasteFolderText.trimmingCharacters(in: .whitespacesAndNewlines)).expandingTildeInPath
+                            if !expanded.isEmpty && !controller.config.packFolders.contains(expanded) {
+                                controller.updateConfig { $0.packFolders.append(expanded) }
+                                pasteFolderText = ""
+                            }
+                        }
+                    }
+
+                    Text(zh ? "支持 .m4a / .mp3 / .flac / .wav / .aac / .ogg" : "Supports .m4a / .mp3 / .flac / .wav / .aac / .ogg")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+
+                    if !controller.scanResult.folderSummaries.isEmpty {
+                        Divider().padding(.vertical, 2)
+
+                        VStack(spacing: 8) {
+                            ForEach(controller.scanResult.folderSummaries) { sum in
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(sum.path)
+                                            .font(.system(size: 12, weight: .medium))
+                                            .lineLimit(1)
+                                            .truncationMode(.middle)
+                                        Text(sum.exists
+                                             ? (zh ? "\(sum.stationCount) 个电台 · \(sum.fileCount) 个文件" : "\(sum.stationCount) station(s) · \(sum.fileCount) file(s)")
+                                             : (zh ? "目录不存在" : "Not found"))
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    Button(zh ? "访达显示" : "Reveal") {
+                                        NSWorkspace.shared.open(URL(fileURLWithPath: sum.path))
+                                    }
+                                    .controlSize(.small)
+
+                                    if sum.path != MacConfigStore.defaultPacksDir.path {
+                                        Button(zh ? "移除" : "Remove", role: .destructive) {
+                                            controller.updateConfig { $0.packFolders.removeAll { $0 == sum.path } }
+                                        }
+                                        .controlSize(.small)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                .padding(8)
+            }
+
+            HStack {
+                Text(zh ? "\(inspectedGame.shortTitle) 电台状态（\(inspectedStations.count) 台）" : "\(inspectedGame.shortTitle) Stations (\(inspectedStations.count))")
+                    .font(.headline)
+                Spacer()
+                Picker("", selection: Binding(
+                    get: { controller.games.contains(where: { $0.id == inspectedGameID }) ? inspectedGameID : controller.currentGame.id },
+                    set: { inspectedGameID = $0 }
+                )) {
+                    ForEach(controller.games) { game in
+                        let count = game.stations.filter { !$0.isRadioOff }.count
+                        Text("\(game.shortTitle) (\(count))").tag(game.id)
+                    }
+                }
+                .labelsHidden()
+                .frame(width: 170)
+            }
 
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 260), spacing: 10)], spacing: 10) {
-                ForEach(controller.playableStations) { st in
+                ForEach(inspectedStations) { st in
                     HStack(spacing: 10) {
                         if let img = MacLogoCache.shared.image(for: st) {
                             Image(nsImage: img)
@@ -781,7 +804,7 @@ private struct MacSettingsView: View {
                             Button(zh ? "清除" : "Clear") { controller.clearOfflineCache(stationID: st.id) }
                                 .buttonStyle(.bordered)
                                 .controlSize(.small)
-                        } else if cfg.useGTAMusicFunSource || cfg.useCustomRemoteSource {
+                        } else if !st.isCustomStation && (cfg.useGTAMusicFunSource || cfg.useCustomRemoteSource) {
                             Button(zh ? "缓存" : "Cache") { controller.cacheStationOffline(st) }
                                 .buttonStyle(.bordered)
                                 .controlSize(.small)

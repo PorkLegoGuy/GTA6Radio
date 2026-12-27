@@ -7,6 +7,7 @@ struct GameSelectorHomeView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     var onEnterGame: (GTAGame) -> Void
+    var onResumeNowPlaying: () -> Void
     var onOpenScanner: () -> Void
     var onOpenSettings: () -> Void
 
@@ -71,6 +72,12 @@ struct GameSelectorHomeView: View {
 
                     Spacer(minLength: 0)
 
+                    if !controller.isRadioMuted || controller.isCustomPaused {
+                        nowPlayingBar(isLandscape: isLandscape)
+                            .padding(.bottom, isEraStripVisible ? 8 : 2)
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
+
                     if isEraStripVisible {
                         bottomEraStrip(width: geo.size.width, isLandscape: isLandscape)
                             .padding(.bottom, isLandscape ? 8 : 14)
@@ -94,6 +101,7 @@ struct GameSelectorHomeView: View {
             }
             .frame(width: geo.size.width, height: geo.size.height)
             .animation(.spring(response: 0.28, dampingFraction: 0.86), value: isEraStripVisible)
+            .animation(.snappy(duration: 0.24), value: !controller.isRadioMuted || controller.isCustomPaused)
         }
         .onChange(of: scrolledGameID) { _, newID in
             guard didAppear, newID != nil else { return }
@@ -105,7 +113,8 @@ struct GameSelectorHomeView: View {
         }
         .onAppear {
             StationLogoLoader.preloadHomeAssets(games: games)
-            if !controller.isRadioMuted && games.contains(where: { $0.id == controller.currentGame.id }) {
+            if (!controller.isRadioMuted || controller.isCustomPaused)
+                && games.contains(where: { $0.id == controller.currentGame.id }) {
                 scrolledGameID = controller.currentGame.id
             } else {
                 scrolledGameID = RadioCatalog.shared.defaultGame.id
@@ -162,27 +171,6 @@ struct GameSelectorHomeView: View {
 
                 Spacer(minLength: 4)
 
-                if !controller.isRadioMuted {
-                    Button {
-                        HapticManager.shared.softTap()
-                        onEnterGame(controller.currentGame)
-                    } label: {
-                        HStack(spacing: 5) {
-                            Circle()
-                                .fill(LeonidaTheme.cyanGlow)
-                                .frame(width: 6, height: 6)
-                            Text(controller.currentStation.name)
-                                .font(.system(size: 10.5, weight: .bold, design: .rounded))
-                                .lineLimit(1)
-                        }
-                        .foregroundStyle(LeonidaTheme.warmIvory)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .liquidGlassCapsule(tint: Color(hex: controller.currentStation.accentHex))
-                    }
-                    .buttonStyle(.plain)
-                }
-
                 Button {
                     HapticManager.shared.softTap()
                     onOpenScanner()
@@ -205,6 +193,142 @@ struct GameSelectorHomeView: View {
                 }
                 .buttonStyle(.plain)
             }
+            .padding(.horizontal, 14)
+        }
+    }
+
+    // MARK: - Home Now-Playing Control Bar
+
+    @ViewBuilder
+    private func nowPlayingBar(isLandscape: Bool) -> some View {
+        let isOnDemand = controller.activeTier == .onDemand && controller.currentEpisode != nil
+        let accentHex = isOnDemand
+            ? (controller.currentEpisode?.accentHex ?? "#FF4F7A")
+            : controller.currentStation.accentHex
+        let accent = Color(hex: accentHex)
+        let artSize: CGFloat = isLandscape ? 36 : 40
+        let stationTitle: String = isOnDemand
+            ? (controller.currentEpisode?.showName ?? "On Demand")
+            : controller.currentStation.name
+        let trackSubtitle: String = {
+            if controller.isBuffering {
+                return l10n.isChinese ? "正在调频连接…" : "Tuning stream…"
+            }
+            if isOnDemand {
+                return controller.currentEpisode?.title ?? controller.currentTrackTitle
+            }
+            if !controller.currentArtist.isEmpty && controller.currentArtist != controller.currentStation.name {
+                return "\(controller.currentTrackTitle) · \(controller.currentArtist)"
+            }
+            return controller.currentTrackTitle
+        }()
+
+        LiquidGlassContainer(spacing: 8) {
+            HStack(spacing: 10) {
+                Button {
+                    HapticManager.shared.softTap()
+                    onResumeNowPlaying()
+                } label: {
+                    HStack(spacing: 10) {
+                        Group {
+                            if isOnDemand,
+                               let ep = controller.currentEpisode,
+                               let epImg = StationLogoLoader.image(named: ep.artworkName) {
+                                Image(uiImage: epImg)
+                                    .resizable()
+                                    .scaledToFill()
+                            } else if let trkImg = controller.currentTrackArtworkImage {
+                                Image(uiImage: trkImg)
+                                    .resizable()
+                                    .scaledToFill()
+                            } else if let stImg = StationLogoLoader.image(for: controller.currentStation) {
+                                Image(uiImage: stImg)
+                                    .resizable()
+                                    .scaledToFill()
+                            } else {
+                                LinearGradient(
+                                    colors: [accent, Color(hex: controller.currentStation.secondaryHex)],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                )
+                                .overlay {
+                                    Image(systemName: "dot.radiowaves.left.and.right")
+                                        .font(.system(size: 15, weight: .bold))
+                                        .foregroundStyle(.white)
+                                }
+                            }
+                        }
+                        .frame(width: artSize, height: artSize)
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .strokeBorder(Color.white.opacity(0.24), lineWidth: 0.8)
+                        )
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 5) {
+                                Circle()
+                                    .fill(controller.isCustomPaused ? Color.orange : LeonidaTheme.cyanGlow)
+                                    .frame(width: 6, height: 6)
+
+                                Text(stationTitle)
+                                    .font(.system(size: isLandscape ? 12 : 13, weight: .black, design: .rounded))
+                                    .foregroundStyle(LeonidaTheme.warmIvory)
+                                    .lineLimit(1)
+
+                                Text(controller.currentGame.shortTitle)
+                                    .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                                    .foregroundStyle(LeonidaTheme.warmIvory.opacity(0.75))
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 1.5)
+                                    .background(Color.white.opacity(0.10), in: Capsule())
+                            }
+
+                            Text(trackSubtitle)
+                                .font(.system(size: isLandscape ? 10.5 : 11.5, weight: .semibold, design: .rounded))
+                                .foregroundStyle(LeonidaTheme.warmIvory.opacity(0.82))
+                                .lineLimit(1)
+                        }
+
+                        Spacer(minLength: 4)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                HStack(spacing: 6) {
+                    Button {
+                        HapticManager.shared.softTap()
+                        controller.togglePlayPause()
+                    } label: {
+                        Image(systemName: controller.isPlaying ? "pause.fill" : "play.fill")
+                            .font(.system(size: 12.5, weight: .black))
+                            .foregroundStyle(LeonidaTheme.warmIvory)
+                            .frame(width: isLandscape ? 32 : 34, height: isLandscape ? 32 : 34)
+                            .background(Color.white.opacity(0.12), in: Circle())
+                            .overlay(Circle().strokeBorder(Color.white.opacity(0.20), lineWidth: 0.8))
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        controller.stepNextFromHome()
+                    } label: {
+                        Image(systemName: "forward.fill")
+                            .font(.system(size: 11.5, weight: .black))
+                            .foregroundStyle(LeonidaTheme.warmIvory)
+                            .frame(width: isLandscape ? 32 : 34, height: isLandscape ? 32 : 34)
+                            .background(Color.white.opacity(0.12), in: Circle())
+                            .overlay(Circle().strokeBorder(Color.white.opacity(0.20), lineWidth: 0.8))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.leading, 9)
+            .padding(.trailing, 10)
+            .padding(.vertical, isLandscape ? 6 : 8)
+            .frame(maxWidth: 480)
+            .liquidGlassRoundedRect(cornerRadius: 18, tint: accent, interactive: true)
+            .shadow(color: Color.black.opacity(0.35), radius: 12, y: 4)
             .padding(.horizontal, 14)
         }
     }

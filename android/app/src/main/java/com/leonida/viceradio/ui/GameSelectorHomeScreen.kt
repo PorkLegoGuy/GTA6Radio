@@ -5,6 +5,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -47,8 +48,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -59,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.leonida.viceradio.audio.RadioUiState
 import com.leonida.viceradio.model.GTAGame
+import com.leonida.viceradio.model.RadioTier
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -66,6 +72,9 @@ import kotlinx.coroutines.launch
 fun GameSelectorHomeScreen(
     state: RadioUiState,
     onEnterGame: (GTAGame) -> Unit,
+    onResumeNowPlaying: () -> Unit,
+    onTogglePlayPause: () -> Unit,
+    onStepNext: () -> Unit,
     onOpenScanner: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
@@ -74,8 +83,8 @@ fun GameSelectorHomeScreen(
     val games = state.games
     if (games.isEmpty()) return
 
-    val defaultPage = remember(games, state.currentGame?.id, state.isRadioMuted) {
-        val preferredId = if (!state.isRadioMuted && state.currentGame != null) state.currentGame.id else "vi"
+    val defaultPage = remember(games, state.currentGame?.id, state.isRadioMuted, state.isCustomPaused) {
+        val preferredId = if ((!state.isRadioMuted || state.isCustomPaused) && state.currentGame != null) state.currentGame.id else "vi"
         games.indexOfFirst { it.id == preferredId }.takeIf { it >= 0 } ?: (games.size - 1)
     }
     val pagerState = rememberPagerState(initialPage = defaultPage, pageCount = { games.size })
@@ -307,35 +316,6 @@ fun GameSelectorHomeScreen(
 
                 Spacer(Modifier.weight(1f))
 
-                if (!state.isRadioMuted && state.currentGame != null && state.currentStation != null) {
-                    LiquidGlassPill(
-                        tint = LeonidaTheme.colorFromHex(state.currentStation.accentHex),
-                        modifier = Modifier.clickable { onEnterGame(state.currentGame) }
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(6.dp)
-                                    .clip(CircleShape)
-                                    .background(LeonidaTheme.aquaTeal)
-                            )
-                            Text(
-                                text = state.currentStation.name,
-                                color = Color.White,
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.widthIn(max = 110.dp)
-                            )
-                        }
-                    }
-                }
-
                 Box(
                     modifier = Modifier
                         .size(if (isLandscape) 30.dp else 32.dp)
@@ -361,11 +341,29 @@ fun GameSelectorHomeScreen(
                 }
             }
 
-            // Bottom auto-showing 12-era selector strip or subtle grabber pill
-            Box(
+            // Bottom Now-Playing Control Bar + auto-showing 12-era selector strip
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                contentAlignment = Alignment.BottomCenter
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
+                AnimatedVisibility(
+                    visible = !state.isRadioMuted || state.isCustomPaused,
+                    enter = fadeIn() + slideInVertically { it / 2 },
+                    exit = fadeOut() + slideOutVertically { it / 2 }
+                ) {
+                    HomeNowPlayingControlBar(
+                        state = state,
+                        isLandscape = isLandscape,
+                        onResume = onResumeNowPlaying,
+                        onTogglePlayPause = onTogglePlayPause,
+                        onStepNext = onStepNext
+                    )
+                }
+
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.BottomCenter
+                ) {
                 androidx.compose.animation.AnimatedVisibility(
                     visible = isStripVisible,
                     enter = fadeIn() + slideInVertically { it / 2 },
@@ -437,6 +435,235 @@ fun GameSelectorHomeScreen(
                                 .clip(RoundedCornerShape(50))
                                 .background(Color.White.copy(alpha = 0.35f))
                         )
+                    }
+                }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeNowPlayingControlBar(
+    state: RadioUiState,
+    isLandscape: Boolean,
+    onResume: () -> Unit,
+    onTogglePlayPause: () -> Unit,
+    onStepNext: () -> Unit
+) {
+    val context = LocalContext.current
+    val isOnDemand = state.activeTier == RadioTier.ON_DEMAND && state.currentEpisode != null
+    val episode = state.currentEpisode
+    val station = state.currentStation
+    val accentHex = if (isOnDemand) (episode?.accentHex ?: "#FF4F7A") else (station?.accentHex ?: "#FF4F7A")
+    val accent = LeonidaTheme.colorFromHex(accentHex)
+    val artSize = if (isLandscape) 36.dp else 40.dp
+
+    val titleText = if (isOnDemand) {
+        episode?.showName ?: "On Demand"
+    } else {
+        station?.name ?: "Vice Radio"
+    }
+    val subtitleText = when {
+        state.isBuffering -> if (state.isChinese) "正在调频连接…" else "Tuning stream…"
+        isOnDemand -> episode?.title ?: state.currentTrackTitle
+        state.currentArtist.isNotBlank() && state.currentArtist != station?.name ->
+            "${state.currentTrackTitle} · ${state.currentArtist}"
+        else -> state.currentTrackTitle
+    }
+
+    val customCover = remember(state.currentTrackArtworkPath) {
+        AssetImageCache.fileImageBitmap(state.currentTrackArtworkPath, maxSide = 256)
+    }
+    val episodeLogo = remember(episode?.artworkName) {
+        episode?.artworkName?.let { AssetImageCache.stationLogo(context, "$it.png")?.sharp }
+    }
+    val stationLogo = remember(station?.id, station?.logoAssetPath, station?.logoFilename, station?.customLogoPath) {
+        station?.let { AssetImageCache.stationLogo(context, it)?.sharp }
+    }
+
+    LiquidGlassSurface(
+        cornerRadius = 18.dp,
+        tint = accent,
+        modifier = Modifier
+            .widthIn(max = 480.dp)
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 2.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 9.dp, end = 10.dp, top = if (isLandscape) 6.dp else 8.dp, bottom = if (isLandscape) 6.dp else 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(onClick = onResume),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                val activeArt = when {
+                    isOnDemand && episodeLogo != null -> episodeLogo
+                    customCover != null -> customCover
+                    else -> stationLogo
+                }
+                Box(
+                    modifier = Modifier
+                        .size(artSize)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(
+                            Brush.linearGradient(
+                                listOf(
+                                    accent.copy(alpha = 0.80f),
+                                    LeonidaTheme.colorFromHex(station?.secondaryHex ?: "#8B3DFF").copy(alpha = 0.85f)
+                                )
+                            )
+                        )
+                        .border(0.8.dp, Color.White.copy(alpha = 0.24f), RoundedCornerShape(10.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (activeArt != null) {
+                        Image(
+                            bitmap = activeArt,
+                            contentDescription = titleText,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        Text(
+                            text = titleText.take(3).uppercase(),
+                            color = Color.White,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Black
+                        )
+                    }
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(if (state.isCustomPaused) Color(0xFFFFB703) else LeonidaTheme.aquaTeal)
+                        )
+                        Text(
+                            text = titleText,
+                            color = LeonidaTheme.warmIvory,
+                            fontSize = if (isLandscape) 12.sp else 13.sp,
+                            fontWeight = FontWeight.Black,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        state.currentGame?.shortTitle?.let { eraTag ->
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(Color.White.copy(alpha = 0.12f))
+                                    .padding(horizontal = 6.dp, vertical = 1.5.dp)
+                            ) {
+                                Text(
+                                    text = eraTag,
+                                    color = LeonidaTheme.warmIvory.copy(alpha = 0.78f),
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = FontFamily.Monospace,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+
+                    Text(
+                        text = subtitleText,
+                        color = LeonidaTheme.warmIvory.copy(alpha = 0.82f),
+                        fontSize = if (isLandscape) 10.5.sp else 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                val btnSize = if (isLandscape) 32.dp else 34.dp
+                Box(
+                    modifier = Modifier
+                        .size(btnSize)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.12f))
+                        .border(0.8.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+                        .clickable(onClick = onTogglePlayPause),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Canvas(modifier = Modifier.size(13.dp)) {
+                        val w = size.width
+                        val h = size.height
+                        if (state.isPlaying) {
+                            val barW = w * 0.26f
+                            drawRoundRect(
+                                color = LeonidaTheme.warmIvory,
+                                topLeft = Offset(w * 0.14f, h * 0.12f),
+                                size = Size(barW, h * 0.76f),
+                                cornerRadius = CornerRadius(2f, 2f)
+                            )
+                            drawRoundRect(
+                                color = LeonidaTheme.warmIvory,
+                                topLeft = Offset(w * 0.60f, h * 0.12f),
+                                size = Size(barW, h * 0.76f),
+                                cornerRadius = CornerRadius(2f, 2f)
+                            )
+                        } else {
+                            val p = Path().apply {
+                                moveTo(w * 0.20f, h * 0.12f)
+                                lineTo(w * 0.88f, h * 0.50f)
+                                lineTo(w * 0.20f, h * 0.88f)
+                                close()
+                            }
+                            drawPath(p, color = LeonidaTheme.warmIvory)
+                        }
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .size(btnSize)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.12f))
+                        .border(0.8.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+                        .clickable(onClick = onStepNext),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Canvas(modifier = Modifier.size(13.dp)) {
+                        val w = size.width
+                        val h = size.height
+                        val tri1 = Path().apply {
+                            moveTo(w * 0.06f, h * 0.18f)
+                            lineTo(w * 0.50f, h * 0.50f)
+                            lineTo(w * 0.06f, h * 0.82f)
+                            close()
+                        }
+                        val tri2 = Path().apply {
+                            moveTo(w * 0.48f, h * 0.18f)
+                            lineTo(w * 0.92f, h * 0.50f)
+                            lineTo(w * 0.48f, h * 0.82f)
+                            close()
+                        }
+                        drawPath(tri1, color = LeonidaTheme.warmIvory)
+                        drawPath(tri2, color = LeonidaTheme.warmIvory)
                     }
                 }
             }

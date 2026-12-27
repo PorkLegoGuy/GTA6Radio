@@ -275,6 +275,12 @@ final class RadioAudioController: ObservableObject {
     // MARK: - Public Controls
 
     func enterGame(_ game: GTAGame, autoPlay: Bool = true) {
+        if autoPlay && (isPlaying || isCustomPaused) && currentGame.id == game.id {
+            if !game.hasOnDemand && activeTier == .onDemand {
+                activeTier = .liveRadio
+            }
+            return
+        }
         currentGame = game
         if !game.hasOnDemand && activeTier == .onDemand {
             activeTier = .liveRadio
@@ -293,6 +299,23 @@ final class RadioAudioController: ObservableObject {
             lastPlayableStationID = target.id
             refreshMetadataPreviewOnly()
             updateNowPlayingInfo()
+        }
+    }
+
+    func stepNextFromHome() {
+        HapticManager.shared.detent()
+        if activeTier == .onDemand {
+            let list = allEpisodes()
+            guard !list.isEmpty else { return }
+            if let current = currentEpisode, let idx = list.firstIndex(where: { $0.id == current.id }) {
+                playEpisode(list[(idx + 1) % list.count])
+            } else {
+                playEpisode(list[0])
+            }
+        } else if isCustomStationControllable {
+            stepCustomTrack(delta: 1)
+        } else {
+            stepStation(delta: 1)
         }
     }
 
@@ -873,11 +896,16 @@ final class RadioAudioController: ObservableObject {
         cancelVolumeRamp(for: player)
 
         cleanupPrimaryObservers()
+        activateAudioSessionForPlayback()
 
+        let isLocalFile = url.isFileURL
+        let tuningStartedAt = Date()
         activePlayingURL = url
         let item = AVPlayerItem(url: url)
-        item.preferredForwardBufferDuration = 4.0
-        item.canUseNetworkResourcesForLiveStreamingWhilePaused = true
+        if !isLocalFile {
+            item.preferredForwardBufferDuration = 4.0
+            item.canUseNetworkResourcesForLiveStreamingWhilePaused = true
+        }
         AudioLevelingTapFactory.attachLevelingMix(to: item, kind: segment?.kind ?? .music)
 
         let resolvedOffset = BroadcastTimelineEngine.catchUp(
@@ -886,7 +914,7 @@ final class RadioAudioController: ObservableObject {
             duration: max(1, duration),
             loop: isLooping
         )
-        isBuffering = true
+        isBuffering = !isLocalFile
         player.volume = initialVolume
         player.automaticallyWaitsToMinimizeStalling = false
         player.replaceCurrentItem(with: item)
@@ -901,32 +929,72 @@ final class RadioAudioController: ObservableObject {
             self?.handleTuningTimeout(expectedURL: url)
         }
 
-        if resolvedOffset > 1.5 {
-            let earlyTarget = CMTime(seconds: resolvedOffset, preferredTimescale: 600)
-            let tol = CMTime(seconds: 1.0, preferredTimescale: 600)
-            item.seek(to: earlyTarget, toleranceBefore: tol, toleranceAfter: tol, completionHandler: nil)
-        }
-
-        attachPrimaryObservers(for: item, segment: segment, expectedURL: url)
+        attachPrimaryObservers(
+            for: item,
+            segment: segment,
+            expectedURL: url,
+            initialSeekOffset: resolvedOffset,
+            duration: duration,
+            isLooping: isLooping,
+            tuningStartedAt: tuningStartedAt
+        )
     }
 
     private func attachPrimaryObservers(
         for item: AVPlayerItem,
         segment: ResolvedBroadcastSegment?,
-        expectedURL: URL
+        expectedURL: URL,
+        initialSeekOffset: TimeInterval = 0,
+        duration: TimeInterval = 0,
+        isLooping: Bool = false,
+        tuningStartedAt: Date = Date()
     ) {
         if let segment {
             attachPrimaryPeriodicObserver(for: item, segment: segment)
         }
 
-        playerItemObserver = item.observe(\.status, options: [.new]) { [weak self] observedItem, _ in
+        var didHandleReady = false
+        playerItemObserver = item.observe(\.status, options: [.initial, .new]) { [weak self] observedItem, _ in
             Task { @MainActor [weak self] in
                 guard let self, observedItem === self.player.currentItem else { return }
                 switch observedItem.status {
                 case .readyToPlay:
-                    if self.isPlaying {
+                    guard !didHandleReady else { return }
+                    didHandleReady = true
+                    guard self.isPlaying else { return }
+                    self.activateAudioSessionForPlayback()
+
+                    let targetOffset: TimeInterval = {
+                        guard initialSeekOffset > 1.5 else { return 0 }
+                        if isLooping {
+                            let elapsedMs = max(0, Date().timeIntervalSince(tuningStartedAt) * 1000.0)
+                            return BroadcastTimelineEngine.catchUp(
+                                start: initialSeekOffset,
+                                elapsedMs: elapsedMs,
+                                duration: max(1, duration),
+                                loop: true
+                            )
+                        }
+                        return initialSeekOffset
+                    }()
+
+                    if targetOffset > 1.5 {
+                        let cmTarget = CMTime(seconds: targetOffset, preferredTimescale: 600)
+                        let tol = expectedURL.isFileURL
+                            ? CMTime(seconds: 0.25, preferredTimescale: 600)
+                            : CMTime(seconds: 1.0, preferredTimescale: 600)
+                        observedItem.seek(to: cmTarget, toleranceBefore: tol, toleranceAfter: tol) { [weak self] _ in
+                            Task { @MainActor [weak self] in
+                                guard let self, self.isPlaying, observedItem === self.player.currentItem else { return }
+                                self.player.playImmediately(atRate: 1.0)
+                                if expectedURL.isFileURL || self.player.timeControlStatus == .playing {
+                                    self.confirmPrimaryPlaybackStarted()
+                                }
+                            }
+                        }
+                    } else {
                         self.player.playImmediately(atRate: 1.0)
-                        if self.player.timeControlStatus == .playing {
+                        if expectedURL.isFileURL || self.player.timeControlStatus == .playing {
                             self.confirmPrimaryPlaybackStarted()
                         }
                     }
@@ -938,7 +1006,8 @@ final class RadioAudioController: ObservableObject {
                     self.consecutivePrimaryFailures += 1
                     if self.consecutivePrimaryFailures < 3,
                        self.activeTier == .liveRadio,
-                       segment?.isContinuousRecording == false {
+                       segment?.isContinuousRecording == false,
+                       !self.libraryManager.isCachedStationFile(expectedURL) {
                         self.advanceFromPrimaryEnd()
                     } else {
                         self.fallbackAfterNetworkFailure(failedURL: expectedURL)
@@ -1084,6 +1153,58 @@ final class RadioAudioController: ObservableObject {
 
     private func fallbackAfterNetworkFailure(failedURL: URL) {
         guard isPlaying else { return }
+
+        // Self-heal corrupted or truncated cached files by evicting and falling back to online stream
+        if failedURL.isFileURL && libraryManager.isCachedStationFile(failedURL) {
+            let fallbackRemoteClipURL = activeSegment?.clip?.remoteURL
+            libraryManager.evictCorruptCachedFile(at: failedURL)
+            if activeTier == .onDemand, let ep = currentEpisode {
+                let remoteURL = (libraryManager.useGTAMusicFunSource
+                    ? libraryManager.resolvedTrialPodcastURL(for: ep)
+                    : ep.remoteURL) ?? ep.fallbackRemoteURL
+                if let remoteURL {
+                    currentSourceStatus = .remoteStream
+                    playAVURL(
+                        remoteURL,
+                        startOffset: episodeElapsed,
+                        duration: ep.duration,
+                        isLooping: false,
+                        initialVolume: 1.0,
+                        startContinuousStatic: staticSFXEnabled,
+                        includeStaticClick: false,
+                        segment: nil
+                    )
+                    updateNowPlayingInfo()
+                    return
+                }
+            } else if activeTier == .liveRadio, !currentStation.isRadioOff {
+                let streamURL = fallbackRemoteClipURL
+                    ?? (libraryManager.useGTAMusicFunSource ? libraryManager.resolvedTrialStreamURL(for: currentStation) : nil)
+                    ?? currentStation.defaultStreamURL
+                    ?? currentStation.fallbackStreamURL
+                if let streamURL {
+                    let isCont = activeSegment?.isContinuousRecording ?? true
+                    let dur = isCont ? max(currentStation.duration, 1) : max(activeSegment?.segmentDuration ?? 180, 1)
+                    let offset = isCont
+                        ? BroadcastTimelineEngine.liveOffset(duration: dur)
+                        : (activeSegment?.offsetInSegment ?? 0)
+                    currentSourceStatus = .remoteStream
+                    playAVURL(
+                        streamURL,
+                        startOffset: offset,
+                        duration: dur,
+                        isLooping: isCont,
+                        initialVolume: 1.0,
+                        startContinuousStatic: staticSFXEnabled,
+                        includeStaticClick: false,
+                        segment: activeSegment
+                    )
+                    updateNowPlayingInfo()
+                    return
+                }
+            }
+        }
+
         if activeTier == .onDemand, let ep = currentEpisode {
             if !failedURL.isFileURL,
                let fallbackURL = ep.fallbackRemoteURL,

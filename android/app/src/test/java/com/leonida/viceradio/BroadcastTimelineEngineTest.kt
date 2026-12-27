@@ -237,4 +237,35 @@ class BroadcastTimelineEngineTest {
                 .contains("\"mk\"")
         )
     }
+
+    @Test
+    fun continuousCachedRecordingPreserves247TimedTracksevenUnder20Minutes() {
+        val shortTimedStation = sampleStation.copy(
+            id = "gta1:head-radio",
+            duration = 720.0,
+            timedTracks = listOf(
+                TimedTrack(0.0, "Artist A — Song A"),
+                TimedTrack(240.0, "Artist B — Song B")
+            )
+        )
+        val cachedContinuous = AudioClip(
+            id = "cached-head",
+            title = "Head Radio",
+            artist = "",
+            kind = BroadcastSegmentKind.MUSIC,
+            duration = 720.0,
+            localPath = "/data/user/0/com.leonida.viceradio/files/radio_cache/stations/gta1__head-radio/stream.m4a",
+            remoteUrl = null,
+            relativePath = "stream.m4a"
+        )
+        val lib = StationAudioLibrary(
+            stationId = shortTimedStation.id,
+            continuous = cachedContinuous,
+            sourceStatus = com.leonida.viceradio.model.StationSourceStatus.CACHED_OFFLINE
+        )
+        val seg = BroadcastTimelineEngine.currentSegment(shortTimedStation, lib, DJCadence.BALANCED, nowSeconds = 300.0)
+        assertTrue(seg.isContinuousRecording)
+        assertEquals("Song B", seg.title)
+        assertEquals("Artist B", seg.artist)
+    }
 }

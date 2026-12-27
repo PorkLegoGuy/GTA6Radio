@@ -147,7 +147,7 @@ enum AudioLevelingTapFactory {
             let mix = AVMutableAudioMix()
             mix.inputParameters = [params]
             await MainActor.run {
-                if item.status != .failed {
+                if item.status != .failed && item.audioMix == nil {
                     item.audioMix = mix
                 }
             }
