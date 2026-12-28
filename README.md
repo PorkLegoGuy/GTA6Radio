@@ -1,115 +1,144 @@
 # Vice Radio
 
-![iOS 17+](https://img.shields.io/badge/iOS-17.0%2B-000000?logo=apple)
-![macOS 14+](https://img.shields.io/badge/macOS-14.0%2B-000000?logo=apple)
-![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white)
-![Windows 10/11](https://img.shields.io/badge/Windows-10%2F11%20x64%2FARM64-0078D6?logo=windows&logoColor=white)
-![Built with Antigravity](https://img.shields.io/badge/Built%20with-Google%20Antigravity-4285F4?logo=google&logoColor=white)
-![Powered by Gemini](https://img.shields.io/badge/Model-Gemini-8E75B2?logo=googlegemini&logoColor=white)
-![License: MIT](https://img.shields.io/badge/License-MIT-green)
+**从 1997 年的初代 GTA 到 GTA VI，随时调回你熟悉的频道。**
 
-**简体中文** | [English](README.en.md)
+Vice Radio 是一款免费的非官方 GTA 电台播放器。选一部作品，左右滑动台标，或转动经典轮盘。电台沿着全天时间轴播放，切回来时，你听到的是此刻正在播出的节目。想听自己的歌，也可以把本地歌单变成专属电台。
 
-> [!NOTE]
-> **非官方粉丝项目（Unofficial fan project）**
->
-> 本项目完全免费且非商业用途，与 Rockstar Games 或 Take-Two Interactive 无任何隶属、合作或官方背书关系。Grand Theft Auto 及所有相关名称、台标与视觉素材均为其各自权利人的商标或版权所有，仅用于非商业性质的粉丝展示与交流，部分电台台标为粉丝自制。所有音乐、电台录音与图片素材的版权均归原权利人所有；本仓库本身不包含受版权保护的游戏音频文件。如权利人要求下架或移除相关内容，请通过 [GitHub Issues](https://github.com/PorkLegoGuy/GTA6Radio/issues) 联系，我们将在核实后第一时间处理。
+**12 部作品 · 159 个电台 · 7 档播客**　｜　[下载与安装](#下载与安装) · [安卓车机版](#安卓车机版) · [自建电台](#自建电台) · [桌面快捷键](#桌面快捷键) · [英文说明](README.en.md)
 
-一个跨平台的 GTA VI 风格电台播放器，支持 **iOS（SwiftUI / UIKit）**、**macOS（AppKit / SwiftUI Liquid Glass）**、**Android（Kotlin / Jetpack Compose）** 和 **Windows（Win32 / WebView2）**。包含 23 个直播电台、7 档 On Demand 播客，支持 24/7 时间轴同步播放、本地音频包导入、自定义 Cloudflare R2 / NAS 音源以及离线缓存。
+## 下载与安装
 
-安装包可在 [Releases](https://github.com/PorkLegoGuy/GTA6Radio/releases) 页面直接下载：
-- **macOS**：`ViceRadio-macOS.dmg`（拖拽 `Vice Radio.app` 至 `Applications` 即可，支持原生液态玻璃）
-- **Windows**：`ViceRadio-Setup.exe`（一键安装/覆盖更新）
-- **Android**：`ViceRadio-v*.apk`
-- **iOS**：`ViceRadio.ipa`（配合 AltStore / SideStore / Sideloadly / TrollStore 安装，或用 Xcode 本地编译）
+**[v1.0.18 · Build 23](https://github.com/PorkLegoGuy/GTA6Radio/releases/tag/v1.0.18)** 新增安卓车机精简版。手机和车机分别提供安装包，可以在同一台设备上共存。
 
----
+| 设备 | 系统要求 | 下载安装包 | 安装提示 |
+| :--- | :--- | :--- | :--- |
+| **安卓车机** | Android 8.0+，ARM 32 / 64 位 | **[车机精简版 APK · 22.5 MiB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.18/ViceRadioCar-v1.0.18-optimized.apk)** | 支持直接安装 APK 的车机，默认横屏 |
+| Android 手机、平板 | Android 8.0+，ARM 32 / 64 位 | [手机版 APK](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.18/ViceRadio-v1.0.18.apk) | 包含望尻相机 |
+| iPhone、iPad | iOS / iPadOS 17.0+ | [下载 IPA](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.18/ViceRadio.ipa) | 需自行签名安装，也可用 Xcode 编译 |
+| Mac | macOS 14.0+ | [下载 DMG](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.18/ViceRadio-macOS.dmg) | 将 Vice Radio 拖入「应用程序」 |
+| Windows 电脑 | Windows 10 / 11，x64 或 ARM64 | [下载 EXE](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.18/ViceRadio-Setup.exe) | 运行安装程序，支持覆盖更新 |
 
-## 界面预览
+> [!IMPORTANT]
+> **已经装过 39.8 MiB 的车机测试版？** 旧版和精简版包名相同、签名不同，无法直接覆盖安装。卸载旧版会清除本地收藏、设置和缓存。想保留数据，可以继续使用旧版。首次安装请直接选车机精简版，无需卸载手机版。
 
-### Windows 桌面端（GTA VI 横排 HUD / GTA V 30 槽位悬浮轮盘）
+[本版更新日志](RELEASE_NOTES.md) · [所有版本与历史安装包](https://github.com/PorkLegoGuy/GTA6Radio/releases)
+
+## 安卓车机版
+
+**浏览其他作品时，当前电台继续播。** 比如，你可以一边听 GTA VI 的 Cocoteo FM，一边翻到初代 GTA。首页底部的播放条会保留当前电台，点爱心即可收藏，也能暂停、切台，或点封面回到播放页。
+
+![安卓车机上的横排选台界面，当前选中 Cocoteo FM，顶部可切换直播电台和播客点播](docs/screenshots/car-radio.jpg)
+
 <p align="center">
-  <img src="docs/screenshots/windows-gta6-bar.jpg" alt="Windows GTA VI 顶部横向电台条" width="48%" />
-  <img src="docs/screenshots/windows-gta5-wheel.jpg" alt="Windows GTA V 悬浮圆形轮盘" width="48%" />
+  <img src="docs/screenshots/car-home.jpg" alt="车机版 GTA VI 首页，显示 23 个电台和 7 档播客" width="49%" />
+  <img src="docs/screenshots/car-now-playing.jpg" alt="浏览初代 GTA 的 7 个电台时，底部播放条仍显示 GTA VI 的 Cocoteo FM" width="49%" />
 </p>
 
-### iOS 与 WAiNK 望尻相机
+- **横屏与分屏**　矮屏会缩小作品标志，首页也可滚动，避免播放条挡住「进入电台」。车机强制竖屏或进入分屏时，横屏背景会按窗口比例居中裁切。
+- **保留原画质**　28 张横屏轮播图、48 张历代主题背景和台标全部保留。移除竖屏图库并压缩代码和资源后，安装包从 39.8 MiB 减至 **22.5 MiB**，缩小约 **43.4%**。
+- **车机独立安装**　应用名为 Vice Radio，包名为 `com.leonida.viceradio.car`，使用调试证书签名。支持后台播放、定时关闭和自建电台，不包含相机功能、模型或相机权限。请停车后再安装和设置。
+
+## 选台与收听
+
+从作品首页左右滑动，或用底部作品栏快速切换。GTA VI 收录了 23 个电台和 7 档播客。想从头听一期节目，切到「播客点播」即可，也可以拖动进度条跳到感兴趣的片段。
+
+| 作品 | 电台数 | 作品 | 电台数 |
+| :--- | ---: | :--- | ---: |
+| GTA（1997） | 7 | 自由城故事 | 10 |
+| 伦敦 1969 与 1961 | 12 | 罪恶都市故事 | 9 |
+| GTA 2 | 11 | GTA IV | 22 |
+| GTA III | 9 | 血战唐人街 | 11 |
+| 罪恶都市 | 9 | GTA V | 25 |
+| 圣安地列斯 | 11 | GTA VI | 23 |
+
+**选台**　可以在 GTA VI 风格的横排电台条和 GTA V 风格的经典轮盘之间切换。点当前台标即可开关广播，收藏后可以只看常听的台。切台时有模拟调频声，支持 DJ 串场混音和自动音量均衡。
+
+**定时关闭**　可选 15、30、45、60 或 90 分钟，也可自定义 1 至 480 分钟。结束前音量会逐渐降低。
+
+<details>
+<summary>查看 GTA VI 的 7 档播客</summary>
+
+- Drunk Kings
+- Final Act
+- Fuck, Marry, Murder
+- The Safe Trap
+- Vice City True Stories
+- The Sniper of La Perle
+- Thrillbilly Mud Club Radio
+
+</details>
+
+## 自建电台
+
+iOS、Android、macOS 和 Windows 均支持 **Self Radio**。以安卓端为例，几步就能把自己的音乐放进选台轮盘。
+
+1. 打开「设置」→「自建本地电台」→「新建电台」。
+2. 选择音乐文件夹或多首音频，填写电台名称，设置频率和台标。频率留空时默认为 `108.0 FM`。
+3. 选择全天随机轮播或按顺序播放，点击「保存电台」。在「自建本地电台」分类或 GTA VI 电台列表末尾都能找到它。
+
+支持 MP3、FLAC、M4A、OGG、WAV 和 AAC 等格式，具体取决于平台解码能力。播放器会读取内嵌封面、歌名、歌手和专辑信息，也能使用文件夹里的 `cover.jpg` 或 `folder.png`。播放时可以切歌、暂停续播或拖动进度条。
+
+## 手机与平板
+
 <p align="center">
-  <img src="docs/screenshots/ios-carousel.jpg" alt="iOS GTA VI 横向电台条" width="28%" />
-  <img src="docs/screenshots/ios-wheel.jpg" alt="iOS 圆形轮盘" width="28%" />
-  <img src="docs/screenshots/waink-scanner.jpg" alt="WAiNK 望尻相机车辆识别" width="28%" />
+  <img src="docs/screenshots/ios-carousel.jpg" alt="iOS 横排选台" width="28%" />
+  <img src="docs/screenshots/ios-wheel.jpg" alt="iOS 经典轮盘" width="28%" />
+  <img src="docs/screenshots/waink-scanner.jpg" alt="iOS 望尻相机的车辆识别画面" width="28%" />
 </p>
 
-### Android 客户端
+- **首页播放条**　iOS 和 Android 首页底部显示正在播放的电台或播客、封面和曲目信息。点按播放条即可回到播放页，音频无需重新加载。12 部作品的主题背景、轮播插画和台标也已更新。
+- **锁屏和耳机控制**　iOS 支持锁屏封面和灵动岛，Android 支持通知栏、锁屏和蓝牙耳机控制。本版修复了 Android 轮盘松手跳回 Flash FM，以及自动切歌后媒体卡片信息不更新的问题。
+- **WAiNK 望尻相机**　从手机端作品首页进入，扫描车辆、切换原厂与游戏风格车标，生成分享卡片。公共版本不预设私人识别服务，可按[相机配置指南](docs/WAINK_SCANNER_GUIDE.md)接入自建 Cloudflare Worker 或兼容 OpenAI 接口的视觉模型。
+
+<details>
+<summary>查看更多安卓手机截图与 CarPlay 开发演示</summary>
+
 <p align="center">
-  <img src="docs/screenshots/android-carousel.jpg" alt="Android GTA VI 横向电台条" width="28%" />
-  <img src="docs/screenshots/android-wheel.jpg" alt="Android 圆形轮盘" width="28%" />
+  <img src="docs/screenshots/android-carousel.jpg" alt="安卓手机版横排选台" width="35%" />
+  <img src="docs/screenshots/android-wheel.jpg" alt="安卓手机版经典轮盘" width="35%" />
 </p>
 
-### CarPlay 实车演示
+**CarPlay 开发演示**　仓库保留了 [CarPlay 界面代码](GTA6Radio/CarPlay/CarPlaySceneDelegate.swift)，默认 iOS 工程未启用该功能。上方的安卓车机版可独立安装运行。
+
 <p align="center">
-  <img src="docs/screenshots/carplay-demo.jpg" alt="CarPlay 实车播放界面" width="68%" />
+  <img src="docs/screenshots/carplay-demo.jpg" alt="CarPlay 实车开发演示，默认 iOS 构建未启用" width="68%" />
 </p>
 
----
+</details>
 
-## 主要功能
+## 桌面快捷键
 
-### 通用播放与电台体验
-- **23 个直播电台 + 7 档官方播客**：包含 `Drunk Kings`、`Final Act`、`Fuck, Marry, Murder`、`The Safe Trap`、`Vice City True Stories`、`The Sniper of La Perle`、`Thrillbilly Mud Club Radio`，支持进度拖拽与原地点击当前电台开关静音。
-- **双模式切台界面**：支持 GTA VI 横向电台条与经典 GTA V 圆形轮盘两种样式切换。
-- **电台细节还原**：24/7 时间轴同步、双轨 DJ 叠播混音（歌尾切入 DJ 旁白 / 新歌前奏渐入）、2.4kHz 模拟 FM 调频电流声与档位按键音、自动音量均衡（AGC）、定时关闭（`15 / 30 / 45 / 60 / 90` 分钟，最后 3 秒渐弱）。
-- **多种音源、自建本地电台与离线缓存**：支持 **Self Radio 自建本地电台**（自定义台标、本地音乐文件夹/多音频导入、内嵌封面与专辑解析、手动切歌与进度拖拽）、内置试用播放源、自定义 `manifest.json` / 音频目录链接（详见 [`docs/CUSTOM_SOURCE_GUIDE.md`](docs/CUSTOM_SOURCE_GUIDE.md)），以及按电台手动离线缓存。
+在 Windows 和 macOS 上，长按快捷键即可在当前窗口上方呼出电台。横排模式可从屏幕顶部滑出，轮盘模式下松开快捷键即可选台。
 
-### Windows 桌面端（`windows/`）
-- **全屏虚化 HUD**：调用系统 DWM 实时虚化背景；GTA VI 横排样式支持屏幕顶部悬停或快捷键呼出，GTA V 轮盘样式支持 30 槽位（23 电台 + 7 播客）悬浮圆形轮盘。
-- **游戏习惯交互**：默认长按全局快捷键呼出、松开按键隐藏（轮盘模式下松手自动切台，默认 `Alt+R`，可在设置中改为短按或自定义键位）；鼠标停留在电台条或轮盘上时不会自动隐藏。
-- **直接导入本地音频包**：无需转码或复制文件，直接选择本地目录即可读取 `.ogg` / `.m4a` / `.mp3` / `.flac` / `.wav`，按 `根目录/<电台名>/<音频文件>` 和 `DJ & Idents` 子目录自动分类。
-- **独立设置窗口**：点击系统托盘图标单独打开，适配高分屏（Per-Monitor HiDPI）与 Windows 深/浅色模式；安装器自动识别已有安装路径。
+<p align="center">
+  <img src="docs/screenshots/windows-gta6-bar.jpg" alt="Windows 桌面顶部的横排电台条" width="49%" />
+  <img src="docs/screenshots/windows-gta5-wheel.jpg" alt="Windows 桌面中央的悬浮轮盘" width="49%" />
+</p>
 
-#### Windows 默认快捷键（均可在设置中自定义）
+| 默认操作 | Windows | macOS |
+| :--- | :--- | :--- |
+| 长按呼出，松开隐藏 | `Alt + R` | `Option + R` |
+| 上一个 / 下一个电台 | `Alt + ← / →` | `Option + ← / →` |
+| 上一部 / 下一部作品 | `Alt + ↑ / ↓` | `Option + ↑ / ↓` |
+| 开关广播 | `Alt + P` | `Option + 空格` |
+| 切换横排与轮盘 | `Alt + M` | `Option + Shift + G` |
 
-| 快捷键 / 操作 | 功能 |
-| :--- | :--- |
-| `Alt + R`（长按） | 呼出全屏虚化电台 HUD，松开隐藏（轮盘模式松手自动切台；可在设置改为短按切换） |
-| `Alt + ←` / `Alt + →` | 全局切换上 / 下一个电台 |
-| `Alt + P` | 全局开启 / 静音广播 |
-| `Alt + M` | 全局切换 GTA VI 顶部横排 / GTA V 悬浮轮盘 |
-| `←` / `→` 或 鼠标滚轮 | HUD 呼出时切换电台 / 播客（左右键可在设置中自定义） |
-| `↑` / `↓` | 横排模式下切换 `收藏` / `电台` / `随选收听` |
-| `Space` / `X` 或点击当前台标 | 原地开启 / 静音广播 |
-| `Ctrl + 滚轮` 或 `+` / `-` | 调节主音量 |
-| 鼠标靠近屏幕顶部 | 横排模式下自动滑出电台条 |
-| `Esc` / 点击空白虚化区 | 隐藏 HUD（左键点击托盘图标打开设置） |
+**多显示器**　可固定在指定显示器、使用主屏或跟随鼠标。设置里能预览位置，也可从菜单栏或托盘快速切换。断开显示器后会自动回退。开启全屏防误触后，游戏或视频全屏时会停用顶部悬停，快捷键仍然可用。
 
-### macOS 原生桌面端（`macos/`）
-- **原生全屏液态玻璃 HUD**：直接调用 macOS `NSGlassEffectView` 全屏折射模糊（macOS 14–15 自动回退系统毛玻璃），复刻 **GTA VI 顶部横向电台条**（收藏 / 电台 / 随选收听）与 **GTA V 30 槽位悬浮圆形轮盘**（23 电台 + 7 播客）；安装包仅约 6.9 MB，常驻内存约 60 MB。
-- **零权限全局快捷键 & 菜单栏常驻**：通过 Carbon 注册全局快捷键（无需申请辅助功能权限），默认 `Option+R` 长按呼出 / 松开隐藏、`Option+←/→` 切台、`Option+Space` 开关、`Option+Shift+G` 切换横排/轮盘风格，并支持屏幕顶部悬停呼出、系统控制中心 `Now Playing` 与 Mac 媒体键控制。
-- **本地音频包 & 独立设置窗**：支持导入本地电台目录（`.m4a` / `.mp3` / `.flac` / `.wav` / `.aac`；本机装有 `ffmpeg` 时支持 `.ogg` 自动转码），通过顶部菜单栏图标打开设置窗口。
+**macOS**　从菜单栏打开「音源与音频包」，统一管理在线音源、离线缓存和本地目录。支持系统媒体键和控制中心，底部作品栏位于程序坞上方。
 
-### iOS & Android 移动端（`GTA6Radio/`、`android/`）
-- **系统媒体控制**：iOS 接入 `MPNowPlayingInfoCenter`（支持灵动岛与锁屏全屏封面），Android 接入 Media3 锁屏与蓝牙耳机切台控制。
-- **WAiNK 望尻相机（首页入口）**：车辆轮廓扫描、原厂/游戏恶搞车标切换、音效循环、历史记录与分享卡片；支持切换自建 Cloudflare Worker 或任意 OpenAI 兼容视觉大模型 API（内置提示词，配置说明见 [`docs/WAINK_SCANNER_GUIDE.md`](docs/WAINK_SCANNER_GUIDE.md)）。
-- **CarPlay 代码预留**：`GTA6Radio/CarPlay/CarPlaySceneDelegate.swift` 已包含 CarPlay 界面代码，默认关闭 Entitlement 以便免费 Apple ID 签名，拥有付费开发者账号后可在工程配置中开启。
+**Windows**　从系统托盘打开设置，可修改快捷键和呼出方式。显示电台界面时，用左右键或滚轮切台，上下键切换收藏、电台和点播，`Ctrl + 滚轮` 调节音量，`Esc` 收起界面。
 
----
+## 音源与离线收听
 
-## 自建 Cloudflare R2 / NAS 音源
-
-项目附带 [`scripts/prepare_radio_pack.py`](scripts/prepare_radio_pack.py) 和 [`scripts/upload_to_r2.py`](scripts/upload_to_r2.py)，可将本地 `.ogg` / `.m4a` 音频包批量转码、生成 `manifest.json` 并上传至 Cloudflare R2（密钥仅通过环境变量传入）：
-
-```bash
-export R2_ACCOUNT_ID="your-account-id"
-export R2_ACCESS_KEY_ID="your-access-key-id"
-export R2_SECRET_ACCESS_KEY="your-secret-access-key"
-python3 scripts/upload_to_r2.py --pack-dir /path/to/pack --bucket your-bucket
-```
-
-上传后在客户端设置中填入 `https://your-domain/manifest.json` 并保存同步即可。
-
----
+- **在线收听**　可使用内置试用源，或在设置中填写自建音频目录或 `manifest.json` 地址。使用 Cloudflare R2、NAS 或静态服务器时，请参阅[自定义音源指南](docs/CUSTOM_SOURCE_GUIDE.md)。
+- **离线缓存**　可以手动缓存常听的电台。新版加强了 iOS、Android 和 macOS 的下载完整性检查，遇到损坏的缓存会清理并尝试回退。手机端还修复了自动缓存误清理手动下载内容的问题。
+- **本地音频包**　已有按电台整理的录音，可以直接导入音频包。需要整理或上传自有音源时，可使用[音频包处理脚本](scripts/prepare_radio_pack.py)和 [R2 上传脚本](scripts/upload_to_r2.py)。
 
 ## 本地编译
+
+<details>
+<summary>展开查看 iOS、Android 手机版、macOS 和 Windows 的构建步骤</summary>
 
 ### iOS（Xcode + XcodeGen）
 
@@ -119,9 +148,9 @@ xcodegen generate
 open GTA6Radio.xcodeproj
 ```
 
-在 **Signing & Capabilities** 选择自己的 Apple ID 或开发者 Team 即可编译运行。
+在 Xcode 的「签名与功能」中选择自己的开发团队，再编译运行。
 
-### Android（Gradle / JDK 17）
+### Android 手机版（Gradle / JDK 17）
 
 ```bash
 cd android
@@ -136,7 +165,7 @@ brew install xcodegen
 # 生成文件：build/Vice Radio.app 与 build/ViceRadio-macOS.dmg
 ```
 
-### Windows（PowerShell，无需额外 SDK）
+### Windows（PowerShell）
 
 依赖 Windows 自带的 `.NET Framework 4.8` 编译器，首次运行会自动拉取 WebView2 依赖并复用 `GTA6Radio/Resources/` 素材：
 
@@ -146,18 +175,16 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 # 生成文件：windows\dist\ViceRadio-Setup.exe
 ```
 
----
+</details>
 
-## 致谢与社区
+## 项目与致谢
 
-- 灵感、电台元数据、部分台标与备用测试音源来自 **ShrikarT** 的开源项目 [ShrikarT/gta-radio-player](https://github.com/ShrikarT/gta-radio-player)（[gtamusic.fun](https://gtamusic.fun)），详见 [`CREDITS.md`](CREDITS.md)。
-- 社区交流与友链：[LINUX DO](https://linux.do/)（[https://linux.do](https://linux.do)）
+Vice Radio 由 [PorkLegoGuy](https://github.com/PorkLegoGuy) 开发，早期版本使用 Google Antigravity 与 Gemini 辅助开发。项目灵感、电台元数据、部分台标及备用测试音源来自 ShrikarT 的开源项目 [gta-radio-player](https://github.com/ShrikarT/gta-radio-player)（[gtamusic.fun](https://gtamusic.fun)）。详见[致谢名单](CREDITS.md)。
 
----
+[提交问题或建议](https://github.com/PorkLegoGuy/GTA6Radio/issues) · [社区交流 · LINUX DO](https://linux.do/) · [MIT 许可证](LICENSE)
 
 ## 免责声明
 
-1. 本项目为个人开源学习与兴趣项目，与 **Rockstar Games**、**Take-Two Interactive** 及任何相关方无任何官方关联、授权或背书。
-2. 项目中提及的游戏名称、电台名称、台标、视觉设计等相关商标及著作权均归 **Rockstar Games** 及其各自合法权利人所有。
-3. 本仓库**不包含、也不分发任何受版权保护的游戏音频文件**。程序仅提供播放器界面与通用音频流/本地文件播放能力；用户自行导入的本地音频包（`.ogg` / `.m4a` 等）或自行配置的第三方远端音频源，其合法性与版权责任均由用户自行承担。
-4. 本项目基于 [MIT License](LICENSE) 按“现状”提供，仅限个人学习、技术交流与非商业用途，请勿用于任何商业分发或侵犯他人合法权益的用途。如权利人认为仓库中的任何素材涉及侵权，请提交 Issue 联系，确认后将及时删除或替换。
+本项目为非商业的粉丝作品，供个人学习和技术交流，与 Rockstar Games、Take-Two Interactive 无隶属、合作或官方背书关系。Grand Theft Auto 及相关名称、台标、图片和音频的权利归各自权利人所有，部分台标由粉丝制作。
+
+仓库不包含受版权保护的游戏音频文件。请仅导入或使用你有权使用的音频及第三方音源。项目代码按 [MIT 许可证](LICENSE) 提供，该许可不涵盖第三方素材。如有权利方面的问题，请通过 [GitHub Issues](https://github.com/PorkLegoGuy/GTA6Radio/issues) 联系，我们会在核实后及时处理。

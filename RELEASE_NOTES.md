@@ -1,5 +1,15 @@
 ## Vice Radio v1.0.18 (Build 23)
 
+### 新增安卓车机精简版
+
+[下载车机精简版 APK（22.5 MiB）](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.18/ViceRadioCar-v1.0.18-optimized.apk) · Android 8.0 及以上 · ARM 32 / 64 位
+
+- 默认横屏启动，竖屏和分屏复用横屏背景并居中裁切。矮屏首页可滚动，播放条不会遮挡「进入电台」。
+- 首页可直接收藏、暂停和切台。保留横排选台、经典轮盘、后台播放、定时关闭和自建电台，移除相机功能及权限。
+- 保留 28 张横屏轮播图、48 张主题背景和全部台标，移除竖屏图库并压缩代码与资源，安装包从 39.8 MiB 减至 22.5 MiB，缩小约 43.4%。
+
+> **升级提醒**　精简版与旧车机测试版签名不同，无法直接覆盖。卸载旧版会清除本地收藏、设置和缓存。两款车机安装包均可与手机版共存。
+
 ### 新增与优化
 - **四端全平台自建本地电台（Self Radio）**：
   - **iOS / Android / macOS / Windows 全面支持**：支持自定义电台名称、频率（默认 `108.0 FM`）、自定义台标图片以及本地音乐文件夹或多选音频文件（`MP3` / `FLAC` / `M4A` / `OGG` / `WAV` / `AAC`），自动出现在 GTA VI 电台列表末尾及专属「自建本地电台 / Self FM」时代分类，支持切换 24/7 随机轮播或按曲目顺序播放。
@@ -24,4 +34,6 @@
 - `ViceRadio.ipa`：iOS 17.0+ 客户端安装包（`v1.0.18` Build `23`）
 - `ViceRadio-macOS.dmg`：macOS 14.0+ 原生液态玻璃桌面端安装包（`v1.0.18` Build `23`）
 - `ViceRadio-v1.0.18.apk`：Android 8.0+ 签名压缩安装包（`arm64-v8a` + `armeabi-v7a`，`v1.0.18` Build `23`）
+- `ViceRadioCar-v1.0.18-optimized.apk`：Android 8.0+ 车机精简版（推荐，22.5 MiB，调试签名，Build `23`）
+- `ViceRadioCar-v1.0.18-beta.apk`：旧版车机测试包（39.8 MiB，保留供旧版用户使用，与精简版签名不同）
 - `ViceRadio-Setup.exe`：Windows 10/11 原生双架构通用安装包（`x64 + ARM64`，`v1.0.18` Build `23`）
