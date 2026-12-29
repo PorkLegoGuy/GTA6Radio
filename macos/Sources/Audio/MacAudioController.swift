@@ -73,12 +73,14 @@ final class MacAudioController: ObservableObject {
     private var activeOverlaySegment: ResolvedBroadcastSegment?
     private var isPrimaryPlayingMusicBedForOverlay = false
     private var overlayDuckTriggerTask: Task<Void, Never>?
+    private var resolvingTask: Task<Void, Never>?
     private var tuningTimeoutTask: Task<Void, Never>?
     private var volumeRampTimers: [ObjectIdentifier: Timer] = [:]
     private var timelineTimer: Timer?
     private var activePlayingURL: URL?
     private var sleepFadeTriggered = false
 
+    private var primaryItemObserver: NSKeyValueObservation?
     private var periodicTimeObserver: Any?
     private var endOfItemObserver: NSObjectProtocol?
     private var failedToEndObserver: NSObjectProtocol?
@@ -114,7 +116,7 @@ final class MacAudioController: ObservableObject {
         bindTimeControlObserver()
         startTimelineTicker()
 
-        MacLogoCache.shared.preloadAll()
+        MacLogoCache.shared.preload(stations: stations)
         rescanPacksAndRebuild(shouldAutoSyncRemote: loaded.useCustomRemoteSource)
         refreshMetadataPreviewOnly()
     }
@@ -389,7 +391,7 @@ final class MacAudioController: ObservableObject {
                 staticNoise.stop()
             } else {
                 isPlaying = true
-                if player.currentItem != nil {
+                if let item = player.currentItem, item.status != .failed {
                     player.play()
                 } else {
                     playEpisode(ep)
@@ -406,7 +408,7 @@ final class MacAudioController: ObservableObject {
                 isCustomPaused = true
                 player.pause()
                 staticNoise.stop()
-            } else if isCustomPaused, player.currentItem != nil {
+            } else if isCustomPaused, let item = player.currentItem, item.status != .failed {
                 isPlaying = true
                 isCustomPaused = false
                 player.play()
@@ -440,7 +442,7 @@ final class MacAudioController: ObservableObject {
         ) else { return }
         isCustomPaused = false
         triggerDetentClick()
-        startLiveSegment(nextSeg, library: lib, playStatic: false, initialVolume: Float(config.volume))
+        startLiveSegment(nextSeg, playStatic: false, initialVolume: Float(config.volume))
     }
 
     func seekCustomTrack(to seconds: TimeInterval) {
@@ -498,15 +500,20 @@ final class MacAudioController: ObservableObject {
            let nextSeg = BroadcastTimelineEngine.nextSegment(for: station, library: library, cadence: config.resolvedCadence) {
             segment = nextSeg
         }
-        startLiveSegment(segment, library: library, playStatic: playStatic, initialVolume: Float(config.volume))
+        startLiveSegment(segment, playStatic: playStatic, initialVolume: Float(config.volume))
     }
 
     private func startLiveSegment(
         _ segment: ResolvedBroadcastSegment,
-        library: StationAudioLibrary?,
         playStatic: Bool,
         initialVolume: Float
     ) {
+        resolvingTask?.cancel()
+        tuningTimeoutTask?.cancel()
+        cleanupPrimaryObservers()
+        activePlayingURL = nil
+        player.pause()
+        player.replaceCurrentItem(with: nil)
         activeSegment = segment
         activeScheduleIndex = segment.scheduleIndex
         overlapTriggeredForCurrentSegment = false
@@ -529,9 +536,11 @@ final class MacAudioController: ObservableObject {
             if url.isFileURL && playStatic && config.staticSFXEnabled {
                 staticNoise.triggerTuningBurst(duration: 0.20, includeClick: true)
             }
-            Task { @MainActor [weak self] in
-                guard let self, self.isPlaying, self.currentStation.id == (library?.stationId ?? self.currentStation.id) else { return }
-                guard let resolved = await MacLocalPackScanner.resolvePlayableURL(for: url) else {
+            resolvingTask = Task { @MainActor [weak self] in
+                guard !Task.isCancelled else { return }
+                let result = await MacLocalPackScanner.resolvePlayableURL(for: url)
+                guard !Task.isCancelled, let self, self.isPlaying else { return }
+                guard let resolved = result else {
                     self.fallbackToDemo(for: self.currentStation, playStatic: false)
                     return
                 }
@@ -674,7 +683,7 @@ final class MacAudioController: ObservableObject {
         let cfg = config
         Task.detached(priority: .utility) { [weak self] in
             let scan = MacLocalPackScanner.scanAll(config: cfg)
-            await MainActor.run {
+            await MainActor.run { [weak self] in
                 guard let self else { return }
                 self.scanResult = scan
                 self.localEpisodes = scan.podcasts
@@ -930,9 +939,9 @@ final class MacAudioController: ObservableObject {
         }
 
         var didHandleReady = false
-        let token = item.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
+        primaryItemObserver = item.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
             Task { @MainActor [weak self] in
-                guard let self, self.player.currentItem === item else { return }
+                guard let self, self.isPlaying, self.player.currentItem === item else { return }
                 switch item.status {
                 case .readyToPlay:
                     guard !didHandleReady else { return }
@@ -960,11 +969,10 @@ final class MacAudioController: ObservableObject {
                 }
             }
         }
-        objc_setAssociatedObject(item, "statusObs", token, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
 
         endOfItemObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak self] _ in
             Task { @MainActor [weak self] in
-                guard let self else { return }
+                guard let self, self.isPlaying, self.player.currentItem === item else { return }
                 if self.hudTier == .onDemand {
                     self.stepActive(delta: 1)
                 } else if segment?.isContinuousRecording == true {
@@ -979,7 +987,8 @@ final class MacAudioController: ObservableObject {
 
         failedToEndObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemFailedToPlayToEndTime, object: item, queue: .main) { [weak self] _ in
             Task { @MainActor [weak self] in
-                self?.fallbackAfterNetworkFailure(failedURL: expectedURL)
+                guard let self, self.player.currentItem === item else { return }
+                self.fallbackAfterNetworkFailure(failedURL: expectedURL)
             }
         }
     }
@@ -1014,6 +1023,7 @@ final class MacAudioController: ObservableObject {
     }
 
     private func fallbackAfterNetworkFailure(failedURL: URL) {
+        guard isPlaying, activePlayingURL == failedURL else { return }
         tuningTimeoutTask?.cancel()
         tuningTimeoutTask = nil
         cleanupPrimaryObservers()
@@ -1053,7 +1063,7 @@ final class MacAudioController: ObservableObject {
         guard config.djVoiceOverMixEnabled, !segment.isContinuousRecording else { return }
         periodicTimeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.25, preferredTimescale: 600), queue: .main) { [weak self] time in
             Task { @MainActor [weak self] in
-                guard let self, self.isPlaying, !self.overlapTriggeredForCurrentSegment else { return }
+                guard let self, self.isPlaying, self.player.currentItem === item, !self.overlapTriggeredForCurrentSegment else { return }
                 let lib = self.libraries[self.currentStation.id]
                 guard let nextSeg = BroadcastTimelineEngine.nextSegment(for: self.currentStation, library: lib, cadence: self.config.resolvedCadence),
                       let cue = BroadcastTimelineEngine.mixCue(current: segment, next: nextSeg) else { return }
@@ -1097,7 +1107,7 @@ final class MacAudioController: ObservableObject {
 
         overlayEndObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak self] _ in
             Task { @MainActor [weak self] in
-                guard let self else { return }
+                guard let self, self.isPlaying, self.djOverlayPlayer.currentItem === item else { return }
                 self.isPrimaryPlayingMusicBedForOverlay = false
                 self.rampVolume(of: self.player, to: Float(self.config.volume), duration: 0.45)
                 self.cleanupOverlayObservers()
@@ -1120,11 +1130,12 @@ final class MacAudioController: ObservableObject {
             cleanupOverlayObservers()
             djOverlayPlayer.replaceCurrentItem(with: nil)
             cleanupPrimaryObservers()
-            if let transferred {
+            if let transferred, let url = overlaySeg.clip?.localURL ?? overlaySeg.clip?.remoteURL {
+                activePlayingURL = url
                 player.replaceCurrentItem(with: transferred)
                 rampVolume(of: player, to: Float(config.volume), duration: 0.4)
                 player.play()
-                attachPrimaryObservers(for: transferred, segment: overlaySeg, expectedURL: (overlaySeg.clip?.localURL ?? overlaySeg.clip?.remoteURL)!)
+                attachPrimaryObservers(for: transferred, segment: overlaySeg, expectedURL: url)
                 updateNowPlayingInfo()
                 return
             }
@@ -1132,10 +1143,10 @@ final class MacAudioController: ObservableObject {
 
         if let nextIdx = activeScheduleIndex.map({ $0 + 1 }),
            let nextSeg = BroadcastTimelineEngine.segment(for: currentStation, library: lib, cadence: config.resolvedCadence, atIndex: nextIdx) {
-            startLiveSegment(nextSeg, library: lib, playStatic: false, initialVolume: Float(config.volume))
+            startLiveSegment(nextSeg, playStatic: false, initialVolume: Float(config.volume))
         } else {
             let seg = BroadcastTimelineEngine.currentSegment(for: currentStation, library: lib, cadence: config.resolvedCadence)
-            startLiveSegment(seg, library: lib, playStatic: false, initialVolume: Float(config.volume))
+            startLiveSegment(seg, playStatic: false, initialVolume: Float(config.volume))
         }
     }
 
@@ -1156,7 +1167,9 @@ final class MacAudioController: ObservableObject {
             tp.volume = startVol + (targetVolume - startVol) * frac
             if step >= steps {
                 t.invalidate()
-                Task { @MainActor in self.volumeRampTimers.removeValue(forKey: key) }
+                MainActor.assumeIsolated {
+                    self.volumeRampTimers[key] = nil
+                }
             }
         }
         volumeRampTimers[key] = timer
@@ -1174,6 +1187,8 @@ final class MacAudioController: ObservableObject {
     }
 
     private func cleanupPrimaryObservers() {
+        primaryItemObserver?.invalidate()
+        primaryItemObserver = nil
         if let obs = periodicTimeObserver {
             player.removeTimeObserver(obs)
             periodicTimeObserver = nil
@@ -1190,6 +1205,8 @@ final class MacAudioController: ObservableObject {
     }
 
     private func stopDualDeckOverlayAndTimers() {
+        resolvingTask?.cancel()
+        resolvingTask = nil
         overlayDuckTriggerTask?.cancel()
         overlayDuckTriggerTask = nil
         cancelVolumeRamps()

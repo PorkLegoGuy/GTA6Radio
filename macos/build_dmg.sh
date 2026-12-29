@@ -37,7 +37,6 @@ xcodebuild \
   CODE_SIGN_IDENTITY="-" \
   CODE_SIGN_STYLE=Manual \
   DEVELOPMENT_TEAM="" \
-  -quiet \
   build
 
 BUILT_APP="$DERIVED_MAC/Build/Products/Release/Vice Radio.app"
@@ -61,6 +60,6 @@ rm -rf "$DMG_STAGE" "$DMG_OUT"
 mkdir -p "$STAGE_DMG_DIR"
 ditto --norsrc "$STAGE_APP" "$STAGE_DMG_DIR/Vice Radio.app"
 ln -s /Applications "$STAGE_DMG_DIR/Applications"
-hdiutil create -volname "Vice Radio" -srcfolder "$STAGE_DMG_DIR" -ov -format UDZO "$DMG_OUT" >/dev/null
+hdiutil create -volname "Vice Radio" -srcfolder "$STAGE_DMG_DIR" -ov -format UDZO -imagekey zlib-level=9 "$DMG_OUT" >/dev/null
 
 ls -lh "$APP_OUT" "$DMG_OUT"

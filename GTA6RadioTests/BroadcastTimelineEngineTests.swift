@@ -1,3 +1,5 @@
+import CoreAudio
+import ImageIO
 import XCTest
 @testable import GTA6Radio
 
@@ -33,6 +35,30 @@ final class BroadcastTimelineEngineTests: XCTestCase {
         XCTAssertEqual(BroadcastTimelineEngine.stepStation(ids: ids, currentID: "flash-fm", delta: -1), 2)
         XCTAssertEqual(BroadcastTimelineEngine.stepStation(ids: ids, currentID: nil, delta: 1), 0)
         XCTAssertEqual(BroadcastTimelineEngine.stepStation(ids: ids, currentID: nil, delta: -1), 2)
+    }
+
+    func testScheduleReflectsCacheChangesAndReplacementTracks() throws {
+        let station = try XCTUnwrap(RadioCatalog.shared.station(id: "flash-fm"))
+        var library = StationAudioLibrary(stationId: station.id, tracks: ListTrackHelper.sampleTracks(count: 3))
+        func scheduledClips() -> [AudioClip] {
+            BroadcastTimelineEngine.upcomingSegments(for: station, library: library, cadence: .musicOnly,
+                                                      fromIndex: 0, count: 3).compactMap(\.clip)
+        }
+        let original = scheduledClips()
+        let cacheURL = URL(fileURLWithPath: "/tmp/cache/track.m4a")
+        library.tracks[1] = library.tracks[1].withLocalURL(cacheURL)
+        XCTAssertEqual(scheduledClips().first { $0.id == "t-1" }?.localURL, cacheURL)
+        library.tracks[1] = library.tracks[1].withLocalURL(nil)
+        XCTAssertEqual(scheduledClips(), original)
+
+        let replacement = AudioClip(id: "new", title: "New", artist: "Artist", kind: .music,
+                                    duration: 50, localURL: nil, remoteURL: nil, relativePath: "new.m4a", byteSize: 10)
+        library.tracks[1] = replacement
+        XCTAssertTrue(scheduledClips().contains(replacement))
+        let wrapped = BroadcastTimelineEngine.currentSegment(for: station, library: library, cadence: .musicOnly,
+                                                             now: Date(timeIntervalSince1970: 411))
+        XCTAssertEqual(wrapped.scheduleIndex, 0)
+        XCTAssertEqual(wrapped.offsetInSegment, 1, accuracy: 0.001)
     }
 
     func testDynamicScheduleInterleavesDJAndAdsDeterministically() {
@@ -295,6 +321,8 @@ final class BroadcastTimelineEngineTests: XCTestCase {
 
         try FileManager.default.createDirectory(at: fakeCacheTarget.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data(repeating: 0xAB, count: 8192).write(to: fakeCacheTarget)
+        XCTAssertNil(manager.existingContinuousCachedURL(for: stationID, relativePath: "flash-fm.m4a", remoteURL: testURL))
+        try Data(repeating: 0xAB, count: 32_768).write(to: fakeCacheTarget)
 
         manager.saveCustomRemoteURL("https://example.com/v101-test/")
         manager.useCustomRemoteSource = true
@@ -414,6 +442,26 @@ final class BroadcastTimelineEngineTests: XCTestCase {
         let schedule = BroadcastTimelineEngine.buildDynamicSchedule(for: station, library: lib, cadence: .authentic)
         XCTAssertTrue(schedule.contains(where: { $0.id == "into-ads-only" }))
         XCTAssertTrue(schedule.contains(where: { $0.id == "ident-01" }))
+    }
+
+    func testLinkedGainMatchesContiguousSamplesWithoutTouchingPadding() {
+        let buffers = AudioBufferList.allocate(maximumBuffers: 2)
+        defer { buffers.unsafeMutablePointer.deallocate() }
+        var left: [Float] = [0.1, -0.4, 0.5, 99]
+        var right: [Float] = [-0.04, 0.3, 0.08, 99]
+        var expected = Array(left.prefix(3) + right.prefix(3))
+        expected.withUnsafeMutableBufferPointer { samples in
+            AudioLevelingProcessor().processSamples(samples.baseAddress!, count: samples.count, isEnabled: true)
+        }
+        left.withUnsafeMutableBytes { l in
+            right.withUnsafeMutableBytes { r in
+                buffers[0] = AudioBuffer(mNumberChannels: 1, mDataByteSize: UInt32(l.count), mData: l.baseAddress)
+                buffers[1] = AudioBuffer(mNumberChannels: 1, mDataByteSize: UInt32(r.count), mData: r.baseAddress)
+                AudioLevelingProcessor().processStereoLinked(buffers, frames: 3, isEnabled: true)
+            }
+        }
+        XCTAssertEqual(left, Array(expected.prefix(3)) + [99])
+        XCTAssertEqual(right, Array(expected.suffix(3)) + [99])
     }
 
     func testStereoLinkedAudioLevelingBoostsDJTargetHigherThanMusicTarget() {
@@ -819,6 +867,76 @@ final class BroadcastTimelineEngineTests: XCTestCase {
         }
     }
 
+    func testBundledArtworkAndBothBackdropOrientations() {
+        for orientation in ["Portrait", "Landscape"] {
+            let urls = BundledArtwork.backdrops(in: "Backdrops/\(orientation)")
+            XCTAssertEqual(urls.count, 28)
+            XCTAssertEqual(Set(urls.map { $0.deletingPathExtension().lastPathComponent }).count, urls.count)
+            for url in urls {
+                let path = "Backdrops/\(orientation)/\(url.lastPathComponent)"
+                XCTAssertNotNil(StationLogoLoader.backdropImage(atAssetPath: path, maxPixelSize: 128), path)
+            }
+        }
+        for game in RadioCatalog.shared.games {
+            XCTAssertNotNil(StationLogoLoader.image(atAssetPath: game.logoAsset), game.id)
+            for station in game.stations where !station.isRadioOff {
+                XCTAssertNotNil(StationLogoLoader.image(for: station), station.id)
+            }
+        }
+        XCTAssertNotNil(StationLogoLoader.image(atAssetPath: "StationLogos/app-brand-mark.png"))
+        XCTAssertNotNil(StationLogoLoader.fullResolutionImage(named: "flash-fm"))
+    }
+
+    @MainActor
+    func testPausingEpisodePreservesPositionAndSleepTimer() throws {
+        let ctrl = RadioAudioController.shared
+        let localURL = try XCTUnwrap(Bundle.main.url(forResource: "scanner_scan_loop", withExtension: "wav"))
+        let episode = OnDemandEpisode(id: "test-local", showName: "Show", title: "Test", host: "Host",
+                                      duration: 120, description: "", localFileURL: localURL)
+        defer { ctrl.turnRadioOff() }
+        ctrl.playEpisode(episode)
+        ctrl.seekEpisode(to: 42)
+        ctrl.setSleepTimer(minutes: 15)
+        let counter = ctrl.staticFlashCounter
+        ctrl.togglePlayPause()
+        XCTAssertFalse(ctrl.isPlaying)
+        XCTAssertEqual(ctrl.sleepTimerRemainingSeconds, 900)
+        ctrl.togglePlayPause()
+        XCTAssertTrue(ctrl.isPlaying)
+        XCTAssertEqual(ctrl.currentEpisode?.id, episode.id)
+        XCTAssertEqual(ctrl.episodeElapsed, 42)
+        XCTAssertEqual(ctrl.staticFlashCounter, counter)
+    }
+
+    @MainActor
+    func testSelectingPreviousStationDuringPodcastTunesLiveInsteadOfPausingPodcast() throws {
+        let manager = RadioLibraryManager.shared
+        let ctrl = RadioAudioController.shared
+        let backup = manager.useGTAMusicFunSource
+        let custom = manager.useCustomRemoteSource
+        manager.useGTAMusicFunSource = false
+        manager.useCustomRemoteSource = false
+        defer {
+            ctrl.turnRadioOff()
+            manager.useGTAMusicFunSource = backup
+            manager.useCustomRemoteSource = custom
+        }
+        let station = ctrl.currentStation
+        let local = try XCTUnwrap(Bundle.main.url(forResource: "scanner_scan_loop", withExtension: "wav"))
+        let episode = OnDemandEpisode(id: "test-preview", showName: "Show", title: "Preview", host: "Host",
+                                      duration: 120, description: "", localFileURL: local)
+        ctrl.playEpisode(episode)
+        XCTAssertNotNil(ctrl.stationPreviewHint)
+        ctrl.selectStation(station)
+        XCTAssertEqual(ctrl.activeTier, .liveRadio)
+        XCTAssertNil(ctrl.stationPreviewHint)
+        XCTAssertNil(ctrl.currentEpisode)
+        XCTAssertEqual(ctrl.currentStation.id, station.id)
+        XCTAssertTrue(ctrl.isPlaying)
+        ctrl.selectStation(station)
+        XCTAssertFalse(ctrl.isPlaying)
+    }
+
     func testBuiltInPodcastsMapToAll7R2MirrorEpisodesAndArtwork() {
         let episodes = RadioCatalog.shared.builtInEpisodes
         XCTAssertEqual(episodes.count, 7)
@@ -895,7 +1013,15 @@ final class BroadcastTimelineEngineTests: XCTestCase {
         XCTAssertFalse(libMgr.isCachedStationFile(outsideCache))
 
         let ctrl = RadioAudioController.shared
-        defer { ctrl.turnRadioOff() }
+        let wasUsingTrial = libMgr.useGTAMusicFunSource
+        let wasUsingCustom = libMgr.useCustomRemoteSource
+        libMgr.useGTAMusicFunSource = false
+        libMgr.useCustomRemoteSource = false
+        defer {
+            ctrl.turnRadioOff()
+            libMgr.useGTAMusicFunSource = wasUsingTrial
+            libMgr.useCustomRemoteSource = wasUsingCustom
+        }
         let vi = RadioCatalog.shared.defaultGame
         ctrl.enterGame(vi, autoPlay: true)
         let flashBefore = ctrl.staticFlashCounter

@@ -4,6 +4,32 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// The default remains a universal APK. -PsplitByAbi=true also builds smaller per-ABI APKs.
+val splitByAbi = providers.gradleProperty("splitByAbi").orNull.toBoolean()
+val supportedAbis = listOf("arm64-v8a", "armeabi-v7a")
+
+fun findTool(name: String): File? = (System.getenv("PATH").orEmpty().split(File.pathSeparator)
+    + listOf("/opt/homebrew/bin", "/usr/local/bin"))
+    .map { File(it, name) }.firstOrNull { it.isFile && it.canExecute() }
+
+val python = findTool("python3")
+val webp = findTool("cwebp")
+val artworkScript = rootProject.file("../scripts/prepare_client_artwork.py")
+val compactArtwork = python != null && webp != null && artworkScript.isFile
+val compactAssetDir = layout.buildDirectory.dir("generated/compactAssets")
+if (compactArtwork) {
+    val prepareCompactAssets = tasks.register<Exec>("prepareCompactAssets") {
+        val source = file("src/main/assets")
+        inputs.dir(source)
+        inputs.file(artworkScript)
+        inputs.file(requireNotNull(webp))
+        outputs.dir(compactAssetDir)
+        commandLine(requireNotNull(python), artworkScript, source, compactAssetDir.get().asFile,
+            "android", "Release", "--encoder", webp)
+    }
+    tasks.matching { it.name == "preReleaseBuild" }.configureEach { dependsOn(prepareCompactAssets) }
+}
+
 android {
     namespace = "com.leonida.viceradio"
     compileSdk = 35
@@ -18,8 +44,23 @@ android {
         buildConfigField("String", "VICE_SCANNER_HOST", "\"$scannerHost\"")
         val modelManifestUrl = (project.findProperty("VICE_MODEL_MANIFEST_URL") as? String)?.trim().orEmpty()
         buildConfigField("String", "VICE_MODEL_MANIFEST_URL", "\"$modelManifestUrl\"")
-        ndk {
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        if (!splitByAbi) ndk { abiFilters += supportedAbis }
+    }
+
+    splits {
+        abi {
+            isEnable = splitByAbi
+            reset()
+            include(*supportedAbis.toTypedArray())
+            isUniversalApk = true
+        }
+    }
+
+    if (compactArtwork) {
+        sourceSets {
+            getByName("main").assets.setSrcDirs(emptyList<File>())
+            getByName("debug").assets.srcDir("src/main/assets")
+            getByName("release").assets.srcDir(compactAssetDir)
         }
     }
 
@@ -35,6 +76,7 @@ android {
     buildTypes {
         val hasReleaseKeystore = file("../keystore/viceradio-release.jks").exists()
         release {
+            buildConfigField("boolean", "COMPACT_ARTWORK", compactArtwork.toString())
             isMinifyEnabled = true
             isShrinkResources = true
             signingConfig = if (hasReleaseKeystore) {
@@ -48,6 +90,7 @@ android {
             )
         }
         debug {
+            buildConfigField("boolean", "COMPACT_ARTWORK", "false")
             isMinifyEnabled = false
         }
     }
@@ -69,6 +112,8 @@ android {
     packaging {
         jniLibs {
             useLegacyPackaging = true
+            // ABI splits otherwise put every transitive x86 library in the universal APK.
+            if (splitByAbi) excludes += setOf("**/x86/**", "**/x86_64/**")
         }
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"

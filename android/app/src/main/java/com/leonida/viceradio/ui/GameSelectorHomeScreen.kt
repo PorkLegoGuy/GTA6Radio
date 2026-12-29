@@ -126,7 +126,7 @@ fun GameSelectorHomeScreen(
         // Full-screen swipeable 12-game pager with full-bleed per-page artwork
         HorizontalPager(
             state = pagerState,
-            beyondViewportPageCount = 2,
+            beyondViewportPageCount = 1,
             modifier = Modifier.fillMaxSize()
         ) { page ->
             val game = games[page]

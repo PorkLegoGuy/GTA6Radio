@@ -278,7 +278,11 @@ struct MacAppConfig: Codable, Equatable {
 }
 
 enum MacConfigStore {
+    private static let testDirectory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("ViceRadioTests-" + UUID().uuidString, isDirectory: true)
+
     static var appSupportDir: URL {
+        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil { return testDirectory }
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support", isDirectory: true)
         return base.appendingPathComponent("ViceRadio", isDirectory: true)

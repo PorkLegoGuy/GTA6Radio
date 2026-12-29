@@ -72,7 +72,7 @@ struct GameSelectorHomeView: View {
 
                     Spacer(minLength: 0)
 
-                    if !controller.isRadioMuted || controller.isCustomPaused {
+                    if !controller.isRadioMuted || controller.hasPausedMedia {
                         nowPlayingBar(isLandscape: isLandscape)
                             .padding(.bottom, isEraStripVisible ? 8 : 2)
                             .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -101,24 +101,21 @@ struct GameSelectorHomeView: View {
             }
             .frame(width: geo.size.width, height: geo.size.height)
             .animation(.spring(response: 0.28, dampingFraction: 0.86), value: isEraStripVisible)
-            .animation(.snappy(duration: 0.24), value: !controller.isRadioMuted || controller.isCustomPaused)
+            .animation(.snappy(duration: 0.24), value: !controller.isRadioMuted || controller.hasPausedMedia)
         }
         .onChange(of: scrolledGameID) { _, newID in
             guard didAppear, newID != nil else { return }
             HapticManager.shared.detent()
             revealEraStripTemporarily()
         }
-        .task {
-            StationLogoLoader.preloadHomeAssets(games: games)
-        }
         .onAppear {
-            StationLogoLoader.preloadHomeAssets(games: games)
-            if (!controller.isRadioMuted || controller.isCustomPaused)
+            if (!controller.isRadioMuted || controller.hasPausedMedia)
                 && games.contains(where: { $0.id == controller.currentGame.id }) {
                 scrolledGameID = controller.currentGame.id
             } else {
                 scrolledGameID = RadioCatalog.shared.defaultGame.id
             }
+            StationLogoLoader.preloadHomeAssets(games: games, selectedID: scrolledGameID)
             DispatchQueue.main.async {
                 didAppear = true
             }
@@ -231,18 +228,11 @@ struct GameSelectorHomeView: View {
                 } label: {
                     HStack(spacing: 10) {
                         Group {
-                            if isOnDemand,
-                               let ep = controller.currentEpisode,
-                               let epImg = StationLogoLoader.image(named: ep.artworkName) {
-                                Image(uiImage: epImg)
-                                    .resizable()
-                                    .scaledToFill()
-                            } else if let trkImg = controller.currentTrackArtworkImage {
-                                Image(uiImage: trkImg)
-                                    .resizable()
-                                    .scaledToFill()
-                            } else if let stImg = StationLogoLoader.image(for: controller.currentStation) {
-                                Image(uiImage: stImg)
+                            let artwork = isOnDemand
+                                ? StationLogoLoader.image(named: controller.currentEpisode?.artworkName)
+                                : (controller.currentTrackArtworkImage ?? StationLogoLoader.image(for: controller.currentStation))
+                            if let artwork {
+                                Image(uiImage: artwork)
                                     .resizable()
                                     .scaledToFill()
                             } else {
@@ -252,7 +242,7 @@ struct GameSelectorHomeView: View {
                                     endPoint: .bottomTrailing
                                 )
                                 .overlay {
-                                    Image(systemName: "dot.radiowaves.left.and.right")
+                                    Image(systemName: isOnDemand ? "headphones" : "dot.radiowaves.left.and.right")
                                         .font(.system(size: 15, weight: .bold))
                                         .foregroundStyle(.white)
                                 }
@@ -268,7 +258,7 @@ struct GameSelectorHomeView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             HStack(spacing: 5) {
                                 Circle()
-                                    .fill(controller.isCustomPaused ? Color.orange : LeonidaTheme.cyanGlow)
+                                    .fill(controller.hasPausedMedia ? Color.orange : LeonidaTheme.cyanGlow)
                                     .frame(width: 6, height: 6)
 
                                 Text(stationTitle)

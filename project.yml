@@ -38,16 +38,23 @@ targets:
         buildPhase: resources
       - path: GTA6Radio/Resources/gta_games_catalog.json
         buildPhase: resources
-      - path: GTA6Radio/Resources/StationLogos
-        type: folder
-        buildPhase: resources
-      - path: GTA6Radio/Resources/Backdrops
-        type: folder
-        buildPhase: resources
       - path: GTA6Radio/Resources/GameAssets
         type: folder
         buildPhase: resources
+    postBuildScripts:
+      - name: Prepare client artwork
+        basedOnDependencyAnalysis: false
+        script: |
+          /usr/bin/python3 "$SRCROOT/scripts/prepare_client_artwork.py" "$SRCROOT/GTA6Radio/Resources" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH" ios "$CONFIGURATION"
     settings:
+      configs:
+        Release:
+          SWIFT_OPTIMIZATION_LEVEL: "-Osize"
+          DEAD_CODE_STRIPPING: YES
+          DEPLOYMENT_POSTPROCESSING: YES
+          STRIP_INSTALLED_PRODUCT: YES
+          STRIP_STYLE: all
+          ASSETCATALOG_COMPILER_OPTIMIZATION: space
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.leonida.gta6radio
         PRODUCT_NAME: GTA6Radio

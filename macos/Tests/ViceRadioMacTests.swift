@@ -4,6 +4,20 @@ import XCTest
 
 final class ViceRadioMacTests: XCTestCase {
 
+    func testMacArtworkIncludesAllGamesStationsAndPodcasts() {
+        let cache = MacLogoCache.shared
+        for game in RadioCatalog.shared.games {
+            XCTAssertNotNil(cache.image(atAssetPath: game.logoAsset), game.id)
+            for station in game.stations where !station.isRadioOff {
+                XCTAssertNotNil(cache.image(for: station), station.id)
+            }
+        }
+        for episode in RadioCatalog.shared.builtInEpisodes {
+            XCTAssertNotNil(cache.image(named: episode.artworkName), episode.id)
+        }
+        XCTAssertNotNil(cache.image(atAssetPath: "StationLogos/app-brand-mark.png"))
+    }
+
     func testCatalogLoadsAll23StationsAnd7OfficialPodcasts() {
         let catalog = RadioCatalog.shared
         XCTAssertEqual(catalog.playableStations.count, 23)
@@ -52,7 +66,13 @@ final class ViceRadioMacTests: XCTestCase {
         let prevGame = ctrl.currentGame
         defer { ctrl.selectGame(prevGame, autoPlay: false) }
         ctrl.selectGame(RadioCatalog.shared.defaultGame, autoPlay: false)
-        ctrl.updateConfig { $0.displayMode = "gta6" }
+        let previousConfig = ctrl.config
+        defer { ctrl.config = previousConfig }
+        ctrl.config.displayMode = "gta6"
+        ctrl.config.staticSFXEnabled = false
+        ctrl.config.useCustomRemoteSource = false
+        ctrl.config.useGTAMusicFunSource = true
+        ctrl.config.trialSourceBaseURL = MacConfigStore.appSupportDir.absoluteString
         ctrl.setHudTier(.onDemand)
         XCTAssertEqual(ctrl.hudTier, .onDemand)
         XCTAssertEqual(ctrl.stripItems.count, 7)

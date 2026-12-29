@@ -112,7 +112,7 @@ struct AudioClip: Identifiable, Hashable, Sendable {
     }
 }
 
-struct StationAudioLibrary: Sendable {
+struct StationAudioLibrary: Equatable, Sendable {
     let stationId: String
     var continuous: AudioClip?
     var tracks: [AudioClip] = []

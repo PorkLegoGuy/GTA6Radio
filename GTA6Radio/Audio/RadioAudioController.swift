@@ -41,7 +41,12 @@ final class RadioAudioController: ObservableObject {
         !isPlaying || currentStation.isRadioOff
     }
 
-    @Published var activeTier: RadioTier = .liveRadio {
+    var hasPausedMedia: Bool {
+        isCustomPaused || (!isPlaying && activeTier == .onDemand && currentEpisode != nil && currentSegmentKind != .off)
+    }
+
+    // Only a change of playback source may change the media controls and timeline.
+    @Published private(set) var activeTier: RadioTier = .liveRadio {
         didSet {
             if oldValue != activeTier {
                 HapticManager.shared.heavySwitch()
@@ -158,7 +163,8 @@ final class RadioAudioController: ObservableObject {
     private var currentClipStartedAt: Date = Date()
     private var consecutivePrimaryFailures: Int = 0
     private var sleepFadeTriggered: Bool = false
-    private var isAudioSessionActive: Bool = false
+    private var isAudioSessionActive = false
+    private var audioSessionActivation: Task<Void, Never>?
 
     private init() {
         let defaults = UserDefaults.standard
@@ -215,6 +221,8 @@ final class RadioAudioController: ObservableObject {
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
                 guard let self else { return }
+                self.preloadedNextSegment = nil
+                self.prewarmedAsset = nil
                 if let refreshedGame = self.catalog.game(id: self.currentGame.id) {
                     self.currentGame = refreshedGame
                 } else {
@@ -275,7 +283,7 @@ final class RadioAudioController: ObservableObject {
     // MARK: - Public Controls
 
     func enterGame(_ game: GTAGame, autoPlay: Bool = true) {
-        if autoPlay && (isPlaying || isCustomPaused) && currentGame.id == game.id {
+        if autoPlay && (isPlaying || hasPausedMedia) && currentGame.id == game.id {
             if !game.hasOnDemand && activeTier == .onDemand {
                 activeTier = .liveRadio
             }
@@ -320,37 +328,38 @@ final class RadioAudioController: ObservableObject {
     }
 
     func togglePlayPause() {
-        if activeTier == .liveRadio && isCustomStationControllable {
-            if isPlaying {
-                isCustomPaused = true
-                pausePlayback()
-            } else if isCustomPaused, player.currentItem != nil {
-                activateAudioSessionForPlayback()
-                isCustomPaused = false
-                isPlaying = true
-                player.playImmediately(atRate: 1.0)
-                updateNowPlayingInfo()
-                NotificationCenter.default.post(name: .gta6RadioStateDidChange, object: nil)
-            } else {
-                isCustomPaused = false
-                tuneToStation(currentStation, playStatic: true)
-            }
-            return
-        }
-        if isRadioMuted {
-            let target = currentStation.isRadioOff
-                ? (currentGame.stations.first(where: { $0.id == lastPlayableStationID }) ?? currentGame.stations.first ?? .radioOff)
-                : currentStation
-            if activeTier == .onDemand, let ep = currentEpisode {
-                playEpisode(ep)
-            } else {
-                tuneToStation(target, playStatic: true)
-            }
+        if !isPlaying {
+            resumePlayback(playStatic: true)
+        } else if (activeTier == .onDemand && currentEpisode != nil) || isCustomStationControllable {
+            pausePlayback()
         } else if activeTier == .liveRadio && player.currentItem == nil && djOverlayPlayer.currentItem == nil && currentSourceStatus != .builtInDemo {
             // Recover automatically if both decks became idle unexpectedly.
             tuneToStation(currentStation, playStatic: true)
         } else {
             turnRadioOff()
+        }
+    }
+
+    private func resumePlayback(playStatic: Bool) {
+        guard !isPlaying else { return }
+        if hasPausedMedia, let item = player.currentItem, item.status != .failed {
+            activateAudioSessionForPlayback()
+            isCustomPaused = false
+            isPlaying = true
+            if let url = activePlayingURL, !url.isFileURL {
+                isBuffering = true
+                scheduleTuningTimeout(for: url)
+            }
+            player.playImmediately(atRate: 1.0)
+            updateNowPlayingInfo()
+            NotificationCenter.default.post(name: .gta6RadioStateDidChange, object: nil)
+        } else if activeTier == .onDemand, let episode = currentEpisode {
+            playEpisode(episode, startOffset: hasPausedMedia ? episodeElapsed : 0)
+        } else {
+            let target = currentStation.isRadioOff
+                ? (currentGame.stations.first(where: { $0.id == lastPlayableStationID }) ?? currentGame.stations.first ?? .radioOff)
+                : currentStation
+            tuneToStation(target, playStatic: playStatic)
         }
     }
 
@@ -434,6 +443,9 @@ final class RadioAudioController: ObservableObject {
 
     func pausePlayback() {
         guard isPlaying else { return }
+        isCustomPaused = activeTier == .liveRadio && isCustomStationControllable
+        stallWatchdogTask?.cancel()
+        stallWatchdogTask = nil
         tuningTimeoutTask?.cancel()
         tuningTimeoutTask = nil
         autoCacheTriggerTask?.cancel()
@@ -447,6 +459,14 @@ final class RadioAudioController: ObservableObject {
         isBuffering = false
         updateNowPlayingInfo()
         NotificationCenter.default.post(name: .gta6RadioStateDidChange, object: nil)
+    }
+
+    func selectStation(_ station: RadioStation) {
+        if activeTier == .liveRadio && station.id == currentStation.id {
+            togglePlayPause()
+        } else {
+            tuneToStation(station)
+        }
     }
 
     func tuneToStation(_ station: RadioStation, playStatic: Bool = true) {
@@ -564,7 +584,7 @@ final class RadioAudioController: ObservableObject {
         favoriteStationIDs.contains(stationID)
     }
 
-    func playEpisode(_ episode: OnDemandEpisode) {
+    func playEpisode(_ episode: OnDemandEpisode, startOffset: TimeInterval = 0) {
         activeTier = .onDemand
         currentEpisode = episode
         isCustomStationControllable = false
@@ -573,7 +593,7 @@ final class RadioAudioController: ObservableObject {
         currentYear = ""
         currentTrackArtworkImage = nil
         activateAudioSessionForPlayback()
-        episodeElapsed = 0
+        episodeElapsed = min(max(0, startOffset), episode.duration)
         episodeDuration = episode.duration
         isPlaying = true
         currentTrackTitle = episode.title
@@ -595,7 +615,7 @@ final class RadioAudioController: ObservableObject {
             currentSourceStatus = episode.localFileURL != nil ? .localFiles : .remoteStream
             playAVURL(
                 url,
-                startOffset: 0,
+                startOffset: episodeElapsed,
                 duration: episode.duration,
                 isLooping: false,
                 initialVolume: 1.0,
@@ -658,25 +678,39 @@ final class RadioAudioController: ObservableObject {
 
     // MARK: - Audio Session & Remote Commands
 
-    private func activateAudioSessionForPlayback(force: Bool = false) {
-        if isAudioSessionActive && !force {
+    private func activateAudioSessionForPlayback() {
+        guard !isAudioSessionActive, audioSessionActivation == nil else { return }
+        let session = AVAudioSession.sharedInstance()
+        #if compiler(>=6.4)
+        if #available(iOS 27.0, *) {
+            audioSessionActivation = Task { @MainActor [weak self] in
+                guard !Task.isCancelled else { return }
+                let activated = (try? await session.activate(options: [])) ?? false
+                // An interruption may have invalidated this request while awaiting the route.
+                guard !Task.isCancelled, let self else { return }
+                self.audioSessionActivation = nil
+                self.isAudioSessionActive = activated
+            }
             return
         }
-        let session = AVAudioSession.sharedInstance()
+        #endif
         do {
-            try session.setCategory(.playback, mode: .default, policy: .longFormAudio, options: [])
             try session.setActive(true)
             isAudioSessionActive = true
         } catch {
-            try? session.setCategory(.playback, mode: .default, options: [])
-            try? session.setActive(true)
-            isAudioSessionActive = true
+            isAudioSessionActive = false
         }
-        UIApplication.shared.beginReceivingRemoteControlEvents()
     }
 
     private func configureAudioSession() {
-        activateAudioSessionForPlayback(force: true)
+        let session = AVAudioSession.sharedInstance()
+        do {
+            try session.setCategory(.playback, mode: .default, policy: .longFormAudio, options: [])
+        } catch {
+            try? session.setCategory(.playback, mode: .default, options: [])
+        }
+        UIApplication.shared.beginReceivingRemoteControlEvents()
+        activateAudioSessionForPlayback()
 
         NotificationCenter.default.addObserver(
             forName: AVAudioSession.interruptionNotification,
@@ -687,27 +721,9 @@ final class RadioAudioController: ObservableObject {
             guard let info = note.userInfo,
                   let typeRaw = info[AVAudioSessionInterruptionTypeKey] as? UInt,
                   let type = AVAudioSession.InterruptionType(rawValue: typeRaw) else { return }
-            if type == .began {
-                self.isAudioSessionActive = false
-                self.cancelVolumeRamps()
-                self.player.pause()
-                self.djOverlayPlayer.pause()
-                self.staticNoise.stop()
-                self.demoSynth.stop()
-            } else if type == .ended {
-                if self.isPlaying && !self.currentStation.isRadioOff {
-                    self.activateAudioSessionForPlayback(force: true)
-                    if self.player.currentItem != nil {
-                        self.player.play()
-                    }
-                    if self.djOverlayPlayer.currentItem != nil {
-                        self.djOverlayPlayer.play()
-                    }
-                    if self.player.currentItem == nil && self.djOverlayPlayer.currentItem == nil {
-                        self.demoSynth.start(genre: self.currentStation.synthGenre)
-                    }
-                    self.updateNowPlayingInfo()
-                }
+            let options = AVAudioSession.InterruptionOptions(rawValue: info[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0)
+            MainActor.assumeIsolated {
+                self.handleInterruption(type, options: options)
             }
         }
 
@@ -716,14 +732,34 @@ final class RadioAudioController: ObservableObject {
             object: nil,
             queue: .main
         ) { [weak self] note in
-            guard let self else { return }
-            guard let info = note.userInfo,
-                  let reasonRaw = info[AVAudioSessionRouteChangeReasonKey] as? UInt,
-                  let reason = AVAudioSession.RouteChangeReason(rawValue: reasonRaw),
-                  reason == .oldDeviceUnavailable else { return }
-            Task { @MainActor [weak self] in
-                self?.pausePlayback()
+            guard let reasonRaw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
+                  AVAudioSession.RouteChangeReason(rawValue: reasonRaw) == .oldDeviceUnavailable else { return }
+            MainActor.assumeIsolated { self?.pausePlayback() }
+        }
+    }
+
+    private func handleInterruption(_ type: AVAudioSession.InterruptionType, options: AVAudioSession.InterruptionOptions) {
+        if type == .began {
+            audioSessionActivation?.cancel()
+            audioSessionActivation = nil
+            isAudioSessionActive = false
+            cancelVolumeRamps()
+            player.pause()
+            djOverlayPlayer.pause()
+            staticNoise.stop()
+            demoSynth.stop()
+        } else if type == .ended && isPlaying {
+            guard options.contains(.shouldResume) else {
+                pausePlayback()
+                return
             }
+            activateAudioSessionForPlayback()
+            if player.currentItem != nil { player.play() }
+            if djOverlayPlayer.currentItem != nil { djOverlayPlayer.play() }
+            if player.currentItem == nil && djOverlayPlayer.currentItem == nil {
+                demoSynth.start(genre: currentEpisode?.synthGenre ?? currentStation.synthGenre)
+            }
+            updateNowPlayingInfo()
         }
     }
 
@@ -740,20 +776,7 @@ final class RadioAudioController: ObservableObject {
         center.playCommand.isEnabled = true
         center.playCommand.addTarget { [weak self] _ in
             Task { @MainActor in
-                guard let self else { return }
-                if !self.isPlaying {
-                    self.activateAudioSessionForPlayback()
-                    if !self.currentStation.isRadioOff, self.player.currentItem != nil, self.activeTier == .liveRadio {
-                        self.tuneToStation(self.currentStation, playStatic: false)
-                    } else if self.activeTier == .onDemand, self.player.currentItem != nil {
-                        self.isPlaying = true
-                        self.player.playImmediately(atRate: 1.0)
-                        self.updateNowPlayingInfo()
-                        NotificationCenter.default.post(name: .gta6RadioStateDidChange, object: nil)
-                    } else {
-                        self.togglePlayPause()
-                    }
-                }
+                self?.resumePlayback(playStatic: false)
             }
             return .success
         }
@@ -774,17 +797,7 @@ final class RadioAudioController: ObservableObject {
                 if self.isPlaying {
                     self.pausePlayback()
                 } else {
-                    self.activateAudioSessionForPlayback()
-                    if !self.currentStation.isRadioOff, self.activeTier == .liveRadio {
-                        self.tuneToStation(self.currentStation, playStatic: false)
-                    } else if self.activeTier == .onDemand, self.player.currentItem != nil {
-                        self.isPlaying = true
-                        self.player.playImmediately(atRate: 1.0)
-                        self.updateNowPlayingInfo()
-                        NotificationCenter.default.post(name: .gta6RadioStateDidChange, object: nil)
-                    } else {
-                        self.togglePlayPause()
-                    }
+                    self.resumePlayback(playStatic: false)
                 }
             }
             return .success
@@ -923,11 +936,7 @@ final class RadioAudioController: ObservableObject {
             staticNoise.startContinuousTuningStatic(includeClick: includeStaticClick)
         }
 
-        tuningTimeoutTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 30_000_000_000)
-            guard !Task.isCancelled else { return }
-            self?.handleTuningTimeout(expectedURL: url)
-        }
+        scheduleTuningTimeout(for: url)
 
         attachPrimaryObservers(
             for: item,
@@ -956,12 +965,11 @@ final class RadioAudioController: ObservableObject {
         var didHandleReady = false
         playerItemObserver = item.observe(\.status, options: [.initial, .new]) { [weak self] observedItem, _ in
             Task { @MainActor [weak self] in
-                guard let self, observedItem === self.player.currentItem else { return }
+                guard let self, self.isPlaying, observedItem === self.player.currentItem else { return }
                 switch observedItem.status {
                 case .readyToPlay:
                     guard !didHandleReady else { return }
                     didHandleReady = true
-                    guard self.isPlaying else { return }
                     self.activateAudioSessionForPlayback()
 
                     let targetOffset: TimeInterval = {
@@ -1122,6 +1130,15 @@ final class RadioAudioController: ObservableObject {
                 let priorityClips = upcoming.compactMap(\.clip)
                 self.libraryManager.scheduleAutoCache(for: stationID, priorityClips: priorityClips)
             }
+        }
+    }
+
+    private func scheduleTuningTimeout(for url: URL) {
+        tuningTimeoutTask?.cancel()
+        tuningTimeoutTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 30_000_000_000)
+            guard !Task.isCancelled else { return }
+            self?.handleTuningTimeout(expectedURL: url)
         }
     }
 
@@ -1788,7 +1805,6 @@ final class RadioAudioController: ObservableObject {
 
     func refreshNowPlayingOnBackground() {
         guard isPlaying else { return }
-        activateAudioSessionForPlayback(force: true)
         updateNowPlayingInfo()
     }
 

@@ -28,8 +28,8 @@
 		5898FC6DE253B9C4C938CCBE /* PhotosUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 711BF170C57C9B4CDF062552 /* PhotosUI.framework */; };
 		5DE7B86D4719A95D8411A8DE /* StaticNoiseGenerator.swift in Sources */ = {isa = PBXBuildFile; fileRef = F37BAB5C1AD1DBD69ED2B5F4 /* StaticNoiseGenerator.swift */; };
 		5F2EB08E82B67203978D691A /* VehicleIdentifierService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47616C2AD8892A6F499648BB /* VehicleIdentifierService.swift */; };
+		643DFBB9FE343F0F5E411892 /* BundledArtwork.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3F630C251AD3AEECD38BD5FD /* BundledArtwork.swift */; };
 		663A901B2E4926FA984ED69F /* ClassicRadioWheelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7991A3D5F8178FDF4B0C44E8 /* ClassicRadioWheelView.swift */; };
-		664317BB53DE7DD3A2111FDE /* StationLogos in Resources */ = {isa = PBXBuildFile; fileRef = DC951256F7D40BB98B74345C /* StationLogos */; };
 		6F02CEF0FD2D7540146FBC23 /* SignalWaveformView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0BEB0392C22EC02A756AA212 /* SignalWaveformView.swift */; };
 		707F29B94078802B3B131420 /* AudioLevelingTap.swift in Sources */ = {isa = PBXBuildFile; fileRef = B80DE5908F76DB5685CD1C0B /* AudioLevelingTap.swift */; };
 		75F9ACD6FB396DB4574165FD /* UniformTypeIdentifiers.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 05CF59B3733511E50F1F75D4 /* UniformTypeIdentifiers.framework */; };
@@ -51,7 +51,6 @@
 		BDAE9C972F85C5CF8299AE64 /* GTA6RadioCarouselView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9EADF6878F1112826F8CB23 /* GTA6RadioCarouselView.swift */; };
 		BE2E922C8234FE2D30FB8C4A /* BroadcastTimelineEngineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 19F6736B394E29ECB77C27F1 /* BroadcastTimelineEngineTests.swift */; };
 		C08914FD3FB8655FC8C5D2E5 /* GameSelectorHomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00EC4B507BC3272DA96E5475 /* GameSelectorHomeView.swift */; };
-		C351CC76462A6379C4839492 /* Backdrops in Resources */ = {isa = PBXBuildFile; fileRef = 62A81A295590DF20C0FF6E10 /* Backdrops */; };
 		C7A0D980CA7E96C654C01B4D /* Accelerate.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 2E6B735853C4107845F0B0CB /* Accelerate.framework */; };
 		CCF79A9019C60C6904172A0A /* MediaPlayer.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 4A0987327A109D6251D55B4A /* MediaPlayer.framework */; };
 		CE27069F95A5FFBD08F517D2 /* RadioCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85F5CAFFD530CFA1CAC78DE3 /* RadioCatalog.swift */; };
@@ -83,6 +82,7 @@
 		2E6B735853C4107845F0B0CB /* Accelerate.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Accelerate.framework; path = System/Library/Frameworks/Accelerate.framework; sourceTree = SDKROOT; };
 		3069674DE1AB0CAD67986CA2 /* OnDemandView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnDemandView.swift; sourceTree = "<group>"; };
 		3E8EEEE9AA9C238ACCE9E95A /* VehicleBrandEmblems.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VehicleBrandEmblems.swift; sourceTree = "<group>"; };
+		3F630C251AD3AEECD38BD5FD /* BundledArtwork.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BundledArtwork.swift; sourceTree = "<group>"; };
 		3FC7EC48A26C2C8EEB2E3CA0 /* RadioAudioController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RadioAudioController.swift; sourceTree = "<group>"; };
 		47616C2AD8892A6F499648BB /* VehicleIdentifierService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VehicleIdentifierService.swift; sourceTree = "<group>"; };
 		4A0987327A109D6251D55B4A /* MediaPlayer.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = MediaPlayer.framework; path = System/Library/Frameworks/MediaPlayer.framework; sourceTree = SDKROOT; };
@@ -91,7 +91,6 @@
 		54FEDE150D608532B5BF79CE /* RadioDisplayMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RadioDisplayMode.swift; sourceTree = "<group>"; };
 		58801F5EC742F43A182D12B3 /* SlowMoBackdropView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SlowMoBackdropView.swift; sourceTree = "<group>"; };
 		60898E448A9E2821ACFEC66F /* RadioStation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RadioStation.swift; sourceTree = "<group>"; };
-		62A81A295590DF20C0FF6E10 /* Backdrops */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Backdrops; path = GTA6Radio/Resources/Backdrops; sourceTree = SOURCE_ROOT; };
 		6772A2F43226EAC1857167ED /* GameAssets */ = {isa = PBXFileReference; lastKnownFileType = folder; name = GameAssets; path = GTA6Radio/Resources/GameAssets; sourceTree = SOURCE_ROOT; };
 		6D437FF021A5C3CFCF619E94 /* GTA6Radio.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = GTA6Radio.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		711BF170C57C9B4CDF062552 /* PhotosUI.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = PhotosUI.framework; path = System/Library/Frameworks/PhotosUI.framework; sourceTree = SDKROOT; };
@@ -115,7 +114,6 @@
 		D5FABF4FB425D2FF581B6935 /* CarPlayArtworkRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CarPlayArtworkRenderer.swift; sourceTree = "<group>"; };
 		DA08864D2560D6427F9DC9E9 /* AVFoundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AVFoundation.framework; path = System/Library/Frameworks/AVFoundation.framework; sourceTree = SDKROOT; };
 		DA3C129DC28C49D7DFEE34EB /* MainRadioView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainRadioView.swift; sourceTree = "<group>"; };
-		DC951256F7D40BB98B74345C /* StationLogos */ = {isa = PBXFileReference; lastKnownFileType = folder; name = StationLogos; path = GTA6Radio/Resources/StationLogos; sourceTree = SOURCE_ROOT; };
 		DDFF9A903E240D94448E487F /* StationEmblemView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StationEmblemView.swift; sourceTree = "<group>"; };
 		EA5D897084EB7E0595C1D65D /* Vision.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Vision.framework; path = System/Library/Frameworks/Vision.framework; sourceTree = SDKROOT; };
 		ECDA5592FD667779D5D1845A /* VehicleScanModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VehicleScanModels.swift; sourceTree = "<group>"; };
@@ -220,12 +218,10 @@
 			isa = PBXGroup;
 			children = (
 				B089453A3AE87C2C0CD6D220 /* Assets.xcassets */,
-				62A81A295590DF20C0FF6E10 /* Backdrops */,
 				6772A2F43226EAC1857167ED /* GameAssets */,
 				EF01E198F3C641B11D36DF8C /* gta_games_catalog.json */,
 				2DDF0A03CEA12733EF96C5B4 /* gtavi_data.json */,
 				B71184B65C3EFC0DD6024E4A /* scanner_scan_loop.wav */,
-				DC951256F7D40BB98B74345C /* StationLogos */,
 			);
 			path = Resources;
 			sourceTree = "<group>";
@@ -251,6 +247,7 @@
 			isa = PBXGroup;
 			children = (
 				B9DE1B24AEDF045CB17B2564 /* AppLocalization.swift */,
+				3F630C251AD3AEECD38BD5FD /* BundledArtwork.swift */,
 			);
 			path = Shared;
 			sourceTree = "<group>";
@@ -363,6 +360,7 @@
 				D46D5BFED4B4D91BD4E4BBC3 /* Sources */,
 				0100A42F02C00BE067E03FEC /* Resources */,
 				07D1C7C5F282515969C0FBDF /* Frameworks */,
+				0532B99264B680ADA5C77A45 /* Prepare client artwork */,
 			);
 			buildRules = (
 			);
@@ -433,9 +431,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				2D590FD8FCD6709B7ADB171F /* Assets.xcassets in Resources */,
-				C351CC76462A6379C4839492 /* Backdrops in Resources */,
 				019C29FF607DAF2657FD90BC /* GameAssets in Resources */,
-				664317BB53DE7DD3A2111FDE /* StationLogos in Resources */,
 				B2AF07628E2E3E479F3C3150 /* gta_games_catalog.json in Resources */,
 				B8046D297313B72B99551FAA /* gtavi_data.json in Resources */,
 				3790349BD0B412C5383E341D /* scanner_scan_loop.wav in Resources */,
@@ -443,6 +439,28 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		0532B99264B680ADA5C77A45 /* Prepare client artwork */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Prepare client artwork";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "/usr/bin/python3 \"$SRCROOT/scripts/prepare_client_artwork.py\" \"$SRCROOT/GTA6Radio/Resources\" \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH\" ios \"$CONFIGURATION\"\n";
+		};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		8CD9CB0C79F722A1A513EBFE /* Sources */ = {
@@ -464,6 +482,7 @@
 				A400B434043F0DFE41DC642B /* BinocularCameraSession.swift in Sources */,
 				0C9618294F83F4B23BDF8157 /* BinocularScannerView.swift in Sources */,
 				851C6B55BFCC8108A03F0ABD /* BroadcastTimelineEngine.swift in Sources */,
+				643DFBB9FE343F0F5E411892 /* BundledArtwork.swift in Sources */,
 				17C05482BD7727F66CF8AF3A /* CarPlayArtworkRenderer.swift in Sources */,
 				663A901B2E4926FA984ED69F /* ClassicRadioWheelView.swift in Sources */,
 				3EE4E19C909E3E6D1496CE2F /* CoreMLVehicleModelManager.swift in Sources */,
@@ -510,8 +529,11 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				ASSETCATALOG_COMPILER_OPTIMIZATION = space;
 				CODE_SIGN_ENTITLEMENTS = GTA6Radio/Entitlements/GTA6Radio.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
+				DEAD_CODE_STRIPPING = YES;
+				DEPLOYMENT_POSTPROCESSING = YES;
 				DEVELOPMENT_TEAM = "";
 				INFOPLIST_FILE = GTA6Radio/App/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
@@ -522,6 +544,9 @@
 				PRODUCT_BUNDLE_IDENTIFIER = com.leonida.gta6radio;
 				PRODUCT_NAME = GTA6Radio;
 				SDKROOT = iphoneos;
+				STRIP_INSTALLED_PRODUCT = YES;
+				STRIP_STYLE = all;
+				SWIFT_OPTIMIZATION_LEVEL = "-Osize";
 				TARGETED_DEVICE_FAMILY = "1,2";
 				VICE_MODEL_MANIFEST_URL = "";
 				VICE_SCANNER_HOST = "";

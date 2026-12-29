@@ -4,6 +4,8 @@ struct MainRadioView: View {
     @ObservedObject private var controller = RadioAudioController.shared
     @ObservedObject private var libraryManager = RadioLibraryManager.shared
     @ObservedObject private var l10n = LocalizationManager.shared
+    // Browsing another tab must keep the current audio session and its metadata intact.
+    @State private var selectedTier: RadioTier = .liveRadio
     @State private var showFavoritesOnly = false
     @State private var showSettings = false
     @State private var showCustomSleepAlert = false
@@ -36,11 +38,13 @@ struct MainRadioView: View {
                     onEnterGame: { game in
                         showFavoritesOnly = false
                         controller.enterGame(game, autoPlay: true)
+                        selectedTier = controller.activeTier
                         withAnimation(.snappy(duration: 0.28)) {
                             isShowingHome = false
                         }
                     },
                     onResumeNowPlaying: {
+                        selectedTier = controller.activeTier
                         showFavoritesOnly = false
                         withAnimation(.snappy(duration: 0.28)) {
                             isShowingHome = false
@@ -82,6 +86,9 @@ struct MainRadioView: View {
             }()
             BinocularScannerView(initialMode: mode)
         }
+        .onChange(of: controller.activeTier) { _, tier in
+            selectedTier = tier
+        }
         .preferredColorScheme(.dark)
     }
 
@@ -94,7 +101,7 @@ struct MainRadioView: View {
                 topHUDHeader(width: geo.size.width, isLandscape: isLandscape)
 
                 Group {
-                    if controller.activeTier == .liveRadio || !controller.currentGame.hasOnDemand {
+                    if selectedTier == .liveRadio || !controller.currentGame.hasOnDemand {
                         if showFavoritesOnly && favoriteStations.isEmpty {
                             emptyFavoritesView(isLandscape: isLandscape)
                         } else if controller.displayMode == .gta6Carousel {
@@ -226,10 +233,12 @@ struct MainRadioView: View {
                     // Strictly centered dual-tier switch right beneath Dynamic Island
                     HStack(spacing: 2) {
                         ForEach(RadioTier.allCases) { tier in
-                            let active = controller.activeTier == tier
+                            let active = selectedTier == tier
                             Button {
+                                guard !active else { return }
+                                HapticManager.shared.heavySwitch()
                                 withAnimation(.snappy(duration: 0.22)) {
-                                    controller.activeTier = tier
+                                    selectedTier = tier
                                 }
                             } label: {
                                 Text(tier.localizedTitle)
@@ -268,7 +277,7 @@ struct MainRadioView: View {
 
         LiquidGlassContainer(spacing: 6) {
             HStack(spacing: 6) {
-                if controller.activeTier == .liveRadio {
+                if selectedTier == .liveRadio {
                     Button {
                         HapticManager.shared.softTap()
                         withAnimation(.snappy(duration: 0.25)) {

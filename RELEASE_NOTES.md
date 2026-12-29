@@ -1,5 +1,16 @@
 ## Vice Radio v1.0.18 (Build 23)
 
+### iOS、macOS 与 Android 轻量测试包补充
+
+- iOS 24.43 MB、macOS Apple 芯片版 9.72 MB、Android 通用版 39.32 MB，另提供 33.18 MB 的 arm64-v8a 和 32.71 MB 的 armeabi-v7a APK。
+- Release 构建压缩客户端图片、清理未使用资源和代码；保留共享原图。56 张横竖屏背景保持尺寸，32 张台标、播客封面与品牌图使用无损压缩。
+- 修复 iOS 播客暂停续播、浏览页面后首页播放信息错位和无封面播客图标；改善音频会话激活及媒体库刷新后的播放时间轴缓存。
+- 更新中英文首页与五组 iOS 模拟器实测截图。已有验证记录为 iOS 38 项单元测试和 1 项界面测试、macOS 9 项测试、Android Debug JVM 16 项测试通过。
+- iOS 未签名；macOS 使用 ad hoc 签名且未公证；Android 是调试签名的 Release 构建，覆盖安装前须确认签名一致。手机包未注入私人扫描服务地址。
+- 在线音源、真机蓝牙与锁屏、云端相机识别和旧版 iOS 未在本轮验证。
+
+下载、校验值和重新构建说明见 [轻量版说明](docs/LIGHTWEIGHT_BUILDS.md)。版本号沿用 v1.0.18，作为现有发布的补充附件。
+
 ### 新增安卓车机精简版
 
 [下载车机精简版 APK（22.5 MiB）](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.18/ViceRadioCar-v1.0.18-optimized.apk) · Android 8.0 及以上 · ARM 32 / 64 位

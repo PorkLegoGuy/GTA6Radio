@@ -5,20 +5,19 @@ import UIKit
 enum StationLogoLoader {
     private static let cache: NSCache<NSString, UIImage> = {
         let c = NSCache<NSString, UIImage>()
-        c.countLimit = 220
+        c.countLimit = 48
         return c
     }()
     private static let backdropCache: NSCache<NSString, UIImage> = {
         let c = NSCache<NSString, UIImage>()
-        c.countLimit = 8
+        c.countLimit = 3
         return c
     }()
     private static var hasPreloadedStations = false
-    private static var hasPreloadedHomeAssets = false
 
     private static let fullResCache: NSCache<NSString, UIImage> = {
         let c = NSCache<NSString, UIImage>()
-        c.countLimit = 16
+        c.countLimit = 8
         return c
     }()
 
@@ -64,8 +63,7 @@ enum StationLogoLoader {
         if let cached = cache.object(forKey: cacheKey) {
             return cached
         }
-        guard let resURL = Bundle.main.resourceURL?.appendingPathComponent(assetPath),
-              FileManager.default.fileExists(atPath: resURL.path) else {
+        guard let resURL = BundledArtwork.url(for: assetPath) else {
             return nil
         }
         let decoded = downsampledImage(at: resURL, maxPixelSize: maxPixelSize) ?? UIImage(contentsOfFile: resURL.path)
@@ -82,7 +80,7 @@ enum StationLogoLoader {
         if let cached = cache.object(forKey: cacheKey) {
             return cached
         }
-        guard let url = Bundle.main.url(forResource: stem, withExtension: "png", subdirectory: "StationLogos") else {
+        guard let url = BundledArtwork.url(for: "StationLogos/\(stem).png") else {
             return nil
         }
         let decoded = downsampledImage(at: url, maxPixelSize: 512) ?? UIImage(contentsOfFile: url.path)
@@ -99,7 +97,7 @@ enum StationLogoLoader {
         if let cached = fullResCache.object(forKey: cacheKey) {
             return cached
         }
-        guard let url = Bundle.main.url(forResource: stem, withExtension: "png", subdirectory: "StationLogos"),
+        guard let url = BundledArtwork.url(for: "StationLogos/\(stem).png"),
               let img = UIImage(contentsOfFile: url.path) else {
             return nil
         }
@@ -121,8 +119,7 @@ enum StationLogoLoader {
         if let cached = backdropCache.object(forKey: cacheKey) {
             return cached
         }
-        guard let resURL = Bundle.main.resourceURL?.appendingPathComponent(assetPath),
-              FileManager.default.fileExists(atPath: resURL.path) else {
+        guard let resURL = BundledArtwork.url(for: assetPath) else {
             return nil
         }
         let decoded = downsampledImage(at: resURL, maxPixelSize: maxPixelSize) ?? UIImage(contentsOfFile: resURL.path)
@@ -132,15 +129,14 @@ enum StationLogoLoader {
         return decoded
     }
 
-    static func preloadHomeAssets(games: [GTAGame]) {
-        guard !hasPreloadedHomeAssets else { return }
-        hasPreloadedHomeAssets = true
-        let items: [(logo: String, backdrop: String?)] = games.map { ($0.logoAsset, $0.backdropAssets.first) }
-        Task.detached(priority: .userInitiated) {
-            for item in items.prefix(6) {
-                _ = image(atAssetPath: item.logo, maxPixelSize: 640)
-                if let bd = item.backdrop {
-                    _ = backdropImage(atAssetPath: bd, maxPixelSize: 1920)
+    static func preloadHomeAssets(games: [GTAGame], selectedID: String?) {
+        guard let index = games.firstIndex(where: { $0.id == selectedID }) else { return }
+        let neighbors = [index - 1, index + 1].filter { games.indices.contains($0) }.map { games[$0] }
+        Task.detached(priority: .utility) {
+            for game in neighbors {
+                _ = image(atAssetPath: game.logoAsset, maxPixelSize: 640)
+                if let backdrop = game.backdropAssets.first {
+                    _ = backdropImage(atAssetPath: backdrop, maxPixelSize: 1920)
                 }
             }
         }

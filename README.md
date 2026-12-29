@@ -18,6 +18,22 @@ Vice Radio 是一款免费的非官方 GTA 电台播放器。选一部作品，�
 | Mac | macOS 14.0+ | [下载 DMG](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.18/ViceRadio-macOS.dmg) | 将 Vice Radio 拖入「应用程序」 |
 | Windows 电脑 | Windows 10 / 11，x64 或 ARM64 | [下载 EXE](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.18/ViceRadio-Setup.exe) | 运行安装程序，支持覆盖更新 |
 
+### iOS、macOS 与 Android 轻量测试版
+
+v1.0.18 新增五个轻量测试安装包，版本号仍为 1.0.18。iOS、macOS、Android 通用包分别为 24.43、9.72、39.32 MB；Android 也可按手机架构选择更小的包。1 MB = 1,000,000 字节。
+
+| 平台 | 下载 | 大小（MB） | 安装说明 |
+| :--- | :--- | ---: | :--- |
+| iOS | [ViceRadio-iOS-unsigned.ipa](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.18/ViceRadio-iOS-unsigned.ipa) | 24.43 | 未签名，需自行签名 |
+| macOS · Apple 芯片 | [ViceRadio-macOS-arm64-adhoc.dmg](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.18/ViceRadio-macOS-arm64-adhoc.dmg) | 9.72 | ad hoc 签名，未公证 |
+| Android · 通用 | [ViceRadio-Android-universal-test.apk](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.18/ViceRadio-Android-universal-test.apk) | 39.32 | Release 构建，调试签名 |
+| Android · arm64-v8a | [ViceRadio-Android-arm64-v8a-test.apk](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.18/ViceRadio-Android-arm64-v8a-test.apk) | 33.18 | Release 构建，调试签名 |
+| Android · armeabi-v7a | [ViceRadio-Android-armeabi-v7a-test.apk](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.18/ViceRadio-Android-armeabi-v7a-test.apk) | 32.71 | Release 构建，调试签名 |
+
+Android 测试包使用调试证书，无法覆盖不同签名的已安装版本；卸载会清除数据，升级前请先确认签名。公共手机构建未预置私人扫描服务地址。
+
+[轻量版说明、验证范围和重新构建](docs/LIGHTWEIGHT_BUILDS.md) · [SHA-256 校验值](docs/LIGHTWEIGHT_SHA256SUMS.txt)
+
 > [!IMPORTANT]
 > **已经装过 39.8 MiB 的车机测试版？** 旧版和精简版包名相同、签名不同，无法直接覆盖安装。卸载旧版会清除本地收藏、设置和缓存。想保留数据，可以继续使用旧版。首次安装请直接选车机精简版，无需卸载手机版。
 
@@ -79,6 +95,20 @@ iOS、Android、macOS 和 Windows 均支持 **Self Radio**。以安卓端为例�
 支持 MP3、FLAC、M4A、OGG、WAV 和 AAC 等格式，具体取决于平台解码能力。播放器会读取内嵌封面、歌名、歌手和专辑信息，也能使用文件夹里的 `cover.jpg` 或 `folder.png`。播放时可以切歌、暂停续播或拖动进度条。
 
 ## 手机与平板
+
+以下为轻量版在 iPhone 17 / iOS 27.2 模拟器上的 Release 实测截图；播放验证使用本地静音样本。
+
+![iOS 实测：首页、横条选台、经典轮盘与首页播放条](docs/screenshots/ios-radio-tested.jpg)
+
+<details>
+<summary>查看横屏、播客进度、预览与收藏实测截图</summary>
+
+![横屏布局](docs/screenshots/ios-landscape-tested.jpg)
+![播客暂停、续播与快进快退](docs/screenshots/ios-playback-tested.jpg)
+![页面预览与播放状态](docs/screenshots/ios-preview-tested.jpg)
+![收藏筛选与电台开关](docs/screenshots/ios-favorites-tested.jpg)
+
+</details>
 
 <p align="center">
   <img src="docs/screenshots/ios-carousel.jpg" alt="iOS 横排选台" width="28%" />

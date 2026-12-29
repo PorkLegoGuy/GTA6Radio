@@ -111,11 +111,7 @@ struct ClassicRadioWheelView: View {
                 .offset(x: x, y: y)
                 .onTapGesture {
                     hoveredIndex = index
-                    if isSelected {
-                        controller.togglePlayPause()
-                    } else {
-                        controller.tuneToStation(station, playStatic: true)
-                    }
+                    controller.selectStation(station)
                 }
             }
 
@@ -133,7 +129,7 @@ struct ClassicRadioWheelView: View {
 
                 Text(isDragging
                      ? controller.livePreviewSubtitle(for: displayedStation)
-                     : controller.currentTrackTitle)
+                     : (controller.stationPreviewHint ?? controller.currentTrackTitle))
                     .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(LeonidaTheme.mutedIvory)
                     .multilineTextAlignment(.center)
@@ -163,7 +159,7 @@ struct ClassicRadioWheelView: View {
                     }
                 } else {
                     SignalWaveformView(
-                        isActive: !controller.isRadioMuted,
+                        isActive: controller.activeTier == .liveRadio && !controller.isRadioMuted,
                         accentColor: Color(hex: displayedStation.accentHex),
                         barCount: 8
                     )
@@ -173,7 +169,7 @@ struct ClassicRadioWheelView: View {
             .frame(width: side * 0.46, height: side * 0.46)
             .liquidGlassCircle(tint: Color(hex: displayedStation.accentHex).opacity(0.65), interactive: true)
             .onTapGesture {
-                controller.togglePlayPause()
+                controller.selectStation(displayedStation)
             }
         }
         .frame(width: side, height: side)
@@ -215,8 +211,7 @@ struct ClassicRadioWheelView: View {
 
         return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                SegmentBadge(text: controller.currentSegmentKind.localizedBadge, color: accent)
-                SegmentBadge(text: controller.currentSourceStatus.localizedBadgeText, color: LeonidaTheme.deepLagoon)
+                StationStatusBadges(controller: controller, accent: accent)
                 Spacer()
                 if !station.isRadioOff {
                     Button {
@@ -244,7 +239,7 @@ struct ClassicRadioWheelView: View {
 
             Divider().overlay(Color.white.opacity(0.14))
 
-            Text(isDragging ? controller.livePreviewSubtitle(for: station) : controller.currentTrackTitle)
+            Text(isDragging ? controller.livePreviewSubtitle(for: station) : (controller.stationPreviewHint ?? controller.currentTrackTitle))
                 .font(.system(size: 16, weight: .bold, design: .rounded))
                 .foregroundStyle(LeonidaTheme.warmIvory)
                 .lineLimit(2)
@@ -262,7 +257,7 @@ struct ClassicRadioWheelView: View {
 
             HStack {
                 SignalWaveformView(
-                    isActive: !controller.isRadioMuted,
+                    isActive: controller.activeTier == .liveRadio && !controller.isRadioMuted,
                     accentColor: accent,
                     barCount: 22
                 )

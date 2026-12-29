@@ -26,6 +26,7 @@ import com.leonida.viceradio.model.RadioDisplayMode
 import com.leonida.viceradio.model.RadioStation
 import com.leonida.viceradio.model.RadioTier
 import com.leonida.viceradio.model.StationSourceStatus
+import com.leonida.viceradio.model.openArtwork
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -1215,7 +1216,7 @@ class RadioController private constructor(private val appContext: Context) {
         artworkBytesCache.get(assetPath)?.let { return it }
 
         val bytes = runCatching {
-            val rawBitmap = appContext.assets.open(assetPath).use { BitmapFactory.decodeStream(it) } ?: return null
+            val rawBitmap = appContext.assets.openArtwork(assetPath).use { BitmapFactory.decodeStream(it) } ?: return null
             encodeScaledPngBytes(rawBitmap)
         }.getOrNull() ?: return null
 

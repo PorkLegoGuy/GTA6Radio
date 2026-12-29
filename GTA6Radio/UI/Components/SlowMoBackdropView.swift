@@ -12,7 +12,7 @@ private enum BackdropImageStore {
     private static let ciContext = CIContext(options: [.useSoftwareRenderer: false])
     private static let sharpCache: NSCache<NSString, UIImage> = {
         let c = NSCache<NSString, UIImage>()
-        c.countLimit = 8
+        c.countLimit = 3
         return c
     }()
     private static let blurCache: NSCache<NSString, UIImage> = {
@@ -21,8 +21,8 @@ private enum BackdropImageStore {
         return c
     }()
 
-    static let portraitURLs: [URL] = urls(inSubdir: "Backdrops/Portrait")
-    static let landscapeURLs: [URL] = urls(inSubdir: "Backdrops/Landscape")
+    static let portraitURLs: [URL] = BundledArtwork.backdrops(in: "Backdrops/Portrait")
+    static let landscapeURLs: [URL] = BundledArtwork.backdrops(in: "Backdrops/Landscape")
 
     static func cachedPair(forIndex index: Int, isLandscape: Bool, customURLs: [URL] = []) -> BackdropPair? {
         guard let url = url(forIndex: index, isLandscape: isLandscape, customURLs: customURLs) else { return nil }
@@ -73,11 +73,6 @@ private enum BackdropImageStore {
         let list = primary.isEmpty ? fallback : primary
         guard !list.isEmpty else { return nil }
         return list[abs(index) % list.count]
-    }
-
-    private static func urls(inSubdir subdir: String) -> [URL] {
-        let found = Bundle.main.urls(forResourcesWithExtension: "jpg", subdirectory: subdir) ?? []
-        return found.sorted { $0.lastPathComponent < $1.lastPathComponent }
     }
 
     private static func downsample(at url: URL, maxPixelSize: CGFloat) -> UIImage? {

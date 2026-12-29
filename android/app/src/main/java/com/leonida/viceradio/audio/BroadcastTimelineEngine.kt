@@ -6,6 +6,7 @@ import com.leonida.viceradio.model.DJCadence
 import com.leonida.viceradio.model.RadioStation
 import com.leonida.viceradio.model.StationAudioLibrary
 import com.leonida.viceradio.model.TimedTrack
+import java.text.Normalizer
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.max
 import kotlin.math.min
@@ -40,7 +41,7 @@ data class RadioMixCue(
 object BroadcastTimelineEngine {
 
     private data class CachedSchedule(
-        val signature: String,
+        val library: StationAudioLibrary,
         val clips: List<AudioClip>,
         val cumulativeEndTimes: DoubleArray,
         val totalDuration: Double
@@ -339,13 +340,10 @@ object BroadcastTimelineEngine {
         }
         if (cadence == DJCadence.MUSIC_ONLY) return tracks
 
-        val songIntros = allDJs.filter { it.title.lowercase().startsWith("dj intro - ") }
-        val songOutros = allDJs.filter { it.title.lowercase().startsWith("dj outro - ") }
-        val generalDJs = allDJs.filter {
-            val lower = it.title.lowercase()
-            !lower.startsWith("dj intro - ") && !lower.startsWith("dj outro - ")
-        }
-        val fallbackDJs = generalDJs.ifEmpty { allDJs }
+        // Never use a song-specific announcement as generic banter for another track.
+        val songIntros = allDJs.filter { it.isSongCue("intro") }.map(::DjCandidate)
+        val songOutros = allDJs.filter { it.isSongCue("outro") }.map(::DjCandidate)
+        val generalDJs = allDJs.filterNot { it.isSongCue("intro") || it.isSongCue("outro") }
 
         val intoAdClips = allAds.filter { isIntoAdsClip(it) }
         val commercialClips = allAds.filter { !isIntoAdsClip(it) }
@@ -368,17 +366,17 @@ object BroadcastTimelineEngine {
                 identIdx++
             }
 
-            val matchingIntro = matchingDJClip(track, songIntros)
+            val matchingIntro = matchingDJClip(track, songIntros, rng)
             if (matchingIntro != null) {
                 schedule += matchingIntro
-            } else if (fallbackDJs.isNotEmpty() && i % djEvery == 0) {
-                schedule += fallbackDJs[djIdx % fallbackDJs.size]
+            } else if (generalDJs.isNotEmpty() && i % djEvery == 0) {
+                schedule += generalDJs[djIdx % generalDJs.size]
                 djIdx++
             }
 
             schedule += track
 
-            val matchingOutro = matchingDJClip(track, songOutros)
+            val matchingOutro = matchingDJClip(track, songOutros, rng)
             if (matchingOutro != null) {
                 schedule += matchingOutro
             }
@@ -417,11 +415,36 @@ object BroadcastTimelineEngine {
             lowerPath.contains("into_ads")
     }
 
-    private fun matchingDJClip(track: AudioClip, candidates: List<AudioClip>): AudioClip? {
+    private fun AudioClip.isSongCue(kind: String): Boolean =
+        title.startsWith("dj $kind -", ignoreCase = true) || title.contains("$kind - ", ignoreCase = true) ||
+            relativePath.contains("dj-$kind-", ignoreCase = true)
+
+    private val marksAndApostrophes = Regex("""[\p{M}'’]""")
+    private val separators = Regex("""[^\p{L}\p{N}]+""")
+    private val artistStopWords = setOf("feat", "and", "the")
+
+    private fun normalizeForMatch(raw: String): String = Normalizer.normalize(raw, Normalizer.Form.NFD)
+        .lowercase().replace(marksAndApostrophes, "").replace(separators, " ").trim()
+
+    private class DjCandidate(val clip: AudioClip) {
+        val paddedTitle = " " + normalizeForMatch(clip.title) + " "
+    }
+
+    private fun matchingDJClip(track: AudioClip, candidates: List<DjCandidate>, rng: SeededGenerator): AudioClip? {
         if (candidates.isEmpty()) return null
-        val needle = track.title.lowercase().trim()
-        if (needle.length < 3) return null
-        return candidates.firstOrNull { it.title.lowercase().contains(needle) }
+        val title = normalizeForMatch(track.title)
+        if (title.length < 3) return null
+        val needle = " $title "
+        val artistTokens = if (title.length < 7) {
+            normalizeForMatch(track.artist).split(' ').filter { it.length >= 3 && it !in artistStopWords }
+        } else emptyList()
+        val matches = candidates.filter { candidate ->
+            val text = candidate.paddedTitle
+            (needle in text || (title.length >= 8 && title in text)) &&
+                (artistTokens.isEmpty() || artistTokens.any { " $it " in text })
+        }
+        if (matches.isEmpty()) return null
+        return matches[(rng.next() % matches.size.toULong()).toInt()].clip
     }
 
     private fun stableSeed(text: String): ULong {
@@ -439,8 +462,8 @@ object BroadcastTimelineEngine {
         cadence: DJCadence
     ): CachedSchedule {
         val key = "${station.id}|${cadence.key}|${if (station.shuffle) 1 else 0}"
-        val sig = "${library.tracks.size}:${library.djClips.size}:${library.ads.size}:${library.idents.size}:${library.news.size}:${library.tracks.firstOrNull()?.id.orEmpty()}:${library.tracks.lastOrNull()?.id.orEmpty()}"
-        scheduleCache[key]?.let { if (it.signature == sig) return it }
+        // The manager publishes a new immutable library on every cache update or rescan.
+        scheduleCache[key]?.let { if (it.library === library) return it }
 
         val clips = buildDynamicSchedule(station, library, cadence)
         val endTimes = DoubleArray(clips.size)
@@ -449,7 +472,7 @@ object BroadcastTimelineEngine {
             running += max(1.0, clips[i].duration)
             endTimes[i] = running
         }
-        val built = CachedSchedule(sig, clips, endTimes, running)
+        val built = CachedSchedule(library, clips, endTimes, running)
         scheduleCache[key] = built
         return built
     }

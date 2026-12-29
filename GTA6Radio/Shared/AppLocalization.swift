@@ -20,7 +20,7 @@ enum AppLanguage: String, CaseIterable, Identifiable {
 @MainActor
 final class LocalizationManager: ObservableObject {
     static let shared = LocalizationManager()
-    static let languageKey = "gta6.appLanguage"
+    nonisolated static let languageKey = "gta6.appLanguage"
 
     @Published var language: AppLanguage {
         didSet {

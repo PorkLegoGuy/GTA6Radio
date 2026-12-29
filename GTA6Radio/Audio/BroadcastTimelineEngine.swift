@@ -371,8 +371,8 @@ enum BroadcastTimelineEngine {
         }
 
         // Partition DJ clips strictly: song-specific Intros/Outros MUST NEVER fall back to random banter
-        let songSpecificIntros = allDJs.filter { isSongIntroClip($0) }
-        let songSpecificOutros = allDJs.filter { isSongOutroClip($0) }
+        let songSpecificIntros = allDJs.filter(isSongIntroClip).map(DJCandidate.init)
+        let songSpecificOutros = allDJs.filter(isSongOutroClip).map(DJCandidate.init)
         let generalDJs = allDJs.filter { !isSongIntroClip($0) && !isSongOutroClip($0) }
 
         // Partition ad & news clips into lead-ins vs actual segments
@@ -504,9 +504,20 @@ enum BroadcastTimelineEngine {
             .joined(separator: " ")
     }
 
+    // Normalize each candidate once per schedule, even for packs with hundreds of tracks.
+    private struct DJCandidate {
+        let clip: AudioClip
+        let paddedTitle: String
+
+        init(_ clip: AudioClip) {
+            self.clip = clip
+            paddedTitle = " \(normalizeForMatch(clip.title)) "
+        }
+    }
+
     private static func matchingDJClip(
         for track: AudioClip,
-        from candidates: [AudioClip],
+        from candidates: [DJCandidate],
         using rng: inout SeededGenerator
     ) -> AudioClip? {
         guard !candidates.isEmpty else { return nil }
@@ -522,11 +533,10 @@ enum BroadcastTimelineEngine {
             tok.count >= 3 && !stopWords.contains(tok)
         }
 
-        let matches = candidates.filter { clip in
-            let normClip = normalizeForMatch(clip.title)
-            let paddedClip = " \(normClip) "
+        let matches = candidates.filter { candidate in
+            let paddedClip = candidate.paddedTitle
             let titleMatched = paddedClip.contains(paddedTitle)
-                || (normTitle.count >= 8 && normClip.contains(normTitle))
+                || (normTitle.count >= 8 && paddedClip.contains(normTitle))
             guard titleMatched else { return false }
 
             if normTitle.count < 7 && !artistTokens.isEmpty {
@@ -536,7 +546,7 @@ enum BroadcastTimelineEngine {
         }
         guard !matches.isEmpty else { return nil }
         let pick = Int(rng.next() % UInt64(matches.count))
-        return matches[pick]
+        return matches[pick].clip
     }
 
     private static func stableSeed(for text: String) -> UInt64 {
@@ -549,7 +559,7 @@ enum BroadcastTimelineEngine {
     }
 
     private struct CachedSchedule {
-        let signature: String
+        let library: StationAudioLibrary
         let clips: [AudioClip]
         let cumulativeEndTimes: [TimeInterval]
         let totalDuration: TimeInterval
@@ -564,14 +574,10 @@ enum BroadcastTimelineEngine {
         cadence: DJCadence
     ) -> CachedSchedule {
         let key = "\(station.id)|\(cadence.rawValue)|\(station.shuffle ? 1 : 0)"
-        let signature = "\(library.tracks.count):\(library.djClips.count):\(library.ads.count):\(library.idents.count):\(library.news.count):\(library.tracks.first?.id ?? ""):\(library.tracks.last?.id ?? "")"
-
-        scheduleLock.lock()
-        if let hit = scheduleCache[key], hit.signature == signature {
-            scheduleLock.unlock()
-            return hit
-        }
-        scheduleLock.unlock()
+        // A download or a rescan can change URLs, durations and artwork without changing any IDs.
+        // Unchanged library snapshots share their array storage via copy-on-write.
+        let hit = scheduleLock.withLock { scheduleCache[key] }
+        if let hit, hit.library == library { return hit }
 
         let clips = buildDynamicSchedule(for: station, library: library, cadence: cadence)
         var endTimes: [TimeInterval] = []
@@ -581,11 +587,9 @@ enum BroadcastTimelineEngine {
             running += max(1.0, clip.duration)
             endTimes.append(running)
         }
-        let built = CachedSchedule(signature: signature, clips: clips, cumulativeEndTimes: endTimes, totalDuration: running)
+        let built = CachedSchedule(library: library, clips: clips, cumulativeEndTimes: endTimes, totalDuration: running)
 
-        scheduleLock.lock()
-        scheduleCache[key] = built
-        scheduleLock.unlock()
+        scheduleLock.withLock { scheduleCache[key] = built }
         return built
     }
 

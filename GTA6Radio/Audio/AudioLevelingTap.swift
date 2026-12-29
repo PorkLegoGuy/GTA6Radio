@@ -39,55 +39,43 @@ final class AudioLevelingProcessor {
     /// Processes a single contiguous buffer (or mono array in tests).
     func processSamples(_ samples: UnsafeMutablePointer<Float>, count: Int, isEnabled: Bool) {
         guard count > 0, isEnabled else { return }
-        let gain = updateEnvelopeAndGain(channelPointers: [samples], counts: [count])
-        for i in 0..<count {
-            samples[i] = Self.softLimit(samples[i] * gain, threshold: limiterThreshold)
-        }
+        let buffer = UnsafeMutableBufferPointer(start: samples, count: count)
+        var sumSq: Float = 0
+        for sample in buffer { sumSq += sample * sample }
+        applyGain(updateEnvelopeAndGain(sumSq: sumSq, totalCount: count), to: buffer)
     }
 
-    /// Stereo-linked multi-channel processing: computes 1 RMS & 1 gain across all channels so L/R never drift.
+    /// Walk the original buffers twice to share one gain across channels without allocating arrays.
     func processStereoLinked(_ bufferList: UnsafeMutableAudioBufferListPointer, frames: Int, isEnabled: Bool) {
         guard frames > 0, isEnabled else { return }
-
-        var pointers: [UnsafeMutablePointer<Float>] = []
-        var counts: [Int] = []
-        pointers.reserveCapacity(bufferList.count)
-        counts.reserveCapacity(bufferList.count)
-
-        for buf in bufferList {
-            guard let mData = buf.mData else { continue }
-            let channels = max(1, Int(buf.mNumberChannels))
-            let sampleCount = min(frames * channels, Int(buf.mDataByteSize) / MemoryLayout<Float>.size)
-            guard sampleCount > 0 else { continue }
-            pointers.append(mData.assumingMemoryBound(to: Float.self))
-            counts.append(sampleCount)
+        var sumSq: Float = 0
+        var totalCount = 0
+        for buffer in bufferList {
+            guard let samples = Self.samples(in: buffer, frames: frames) else { continue }
+            for sample in samples { sumSq += sample * sample }
+            totalCount += samples.count
         }
-        guard !pointers.isEmpty else { return }
-
-        let gain = updateEnvelopeAndGain(channelPointers: pointers, counts: counts)
-        for ch in 0..<pointers.count {
-            let ptr = pointers[ch]
-            let count = counts[ch]
-            for i in 0..<count {
-                ptr[i] = Self.softLimit(ptr[i] * gain, threshold: limiterThreshold)
-            }
+        guard totalCount > 0 else { return }
+        let gain = updateEnvelopeAndGain(sumSq: sumSq, totalCount: totalCount)
+        for buffer in bufferList {
+            guard let samples = Self.samples(in: buffer, frames: frames) else { continue }
+            applyGain(gain, to: samples)
         }
     }
 
-    private func updateEnvelopeAndGain(channelPointers: [UnsafeMutablePointer<Float>], counts: [Int]) -> Float {
-        var sumSq: Float = 0.0
-        var totalCount = 0
-        for ch in 0..<channelPointers.count {
-            let ptr = channelPointers[ch]
-            let count = counts[ch]
-            for i in 0..<count {
-                let s = ptr[i]
-                sumSq += s * s
-            }
-            totalCount += count
-        }
-        guard totalCount > 0 else { return currentGain }
+    private static func samples(in buffer: AudioBuffer, frames: Int) -> UnsafeMutableBufferPointer<Float>? {
+        guard let data = buffer.mData else { return nil }
+        let count = min(frames * max(1, Int(buffer.mNumberChannels)), Int(buffer.mDataByteSize) / MemoryLayout<Float>.size)
+        return UnsafeMutableBufferPointer(start: data.assumingMemoryBound(to: Float.self), count: count)
+    }
 
+    private func applyGain(_ gain: Float, to samples: UnsafeMutableBufferPointer<Float>) {
+        for index in samples.indices {
+            samples[index] = Self.softLimit(samples[index] * gain, threshold: limiterThreshold)
+        }
+    }
+
+    private func updateEnvelopeAndGain(sumSq: Float, totalCount: Int) -> Float {
         let blockRMS = sqrtf(sumSq / Float(totalCount))
         let alpha: Float = blockRMS > smoothedRMS ? 0.22 : 0.05
         smoothedRMS = smoothedRMS + alpha * (blockRMS - smoothedRMS)
@@ -136,7 +124,7 @@ enum AudioLevelingTapFactory {
 
     static func attachLevelingMix(to item: AVPlayerItem, kind: BroadcastSegmentKind = .music) {
         let targetRMS = AudioLevelingProcessor.targetRMS(for: kind)
-        Task {
+        Task { @MainActor in
             guard let tracks = try? await item.asset.loadTracks(withMediaType: .audio),
                   let track = tracks.first,
                   let tap = makeTap(targetRMS: targetRMS) else {
@@ -146,10 +134,8 @@ enum AudioLevelingTapFactory {
             params.audioTapProcessor = tap
             let mix = AVMutableAudioMix()
             mix.inputParameters = [params]
-            await MainActor.run {
-                if item.status != .failed && item.audioMix == nil {
-                    item.audioMix = mix
-                }
+            if item.status != .failed && item.audioMix == nil {
+                item.audioMix = mix
             }
         }
     }

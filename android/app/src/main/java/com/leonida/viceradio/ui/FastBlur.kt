@@ -5,7 +5,9 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import com.leonida.viceradio.model.openArtwork
 
 object FastBlur {
     fun blurBitmap(source: Bitmap, radius: Int = 10, scaleDown: Float = 0.35f): Bitmap {
@@ -88,9 +90,17 @@ data class AssetBitmapPair(
 )
 
 object AssetImageCache {
-    private val logoCache = LruCache<String, AssetBitmapPair>(64)
-    private val rawAssetCache = LruCache<String, ImageBitmap>(32)
-    private val backdropCache = LruCache<String, AssetBitmapPair>(8)
+    // Full-resolution backdrops can use 8 MiB per frame. Bound each cache by decoded bytes.
+    private fun pairCache(mebibytes: Int) = object : LruCache<String, AssetBitmapPair>(mebibytes * 1024 * 1024) {
+        override fun sizeOf(key: String, value: AssetBitmapPair) =
+            value.sharp.asAndroidBitmap().allocationByteCount + value.blurred.asAndroidBitmap().allocationByteCount
+    }
+
+    private val logoCache = pairCache(36)
+    private val rawAssetCache = object : LruCache<String, ImageBitmap>(28 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: ImageBitmap) = value.asAndroidBitmap().allocationByteCount
+    }
+    private val backdropCache = pairCache(28)
     private var badgeBitmap: ImageBitmap? = null
     private var brandMarkBitmap: ImageBitmap? = null
     private var landscapeNames: List<String>? = null
@@ -99,7 +109,7 @@ object AssetImageCache {
     fun gtaVIBadge(context: Context): ImageBitmap? {
         badgeBitmap?.let { return it }
         val bmp = runCatching {
-            context.assets.open("StationLogos/gta-vi-badge.png").use(BitmapFactory::decodeStream)
+            context.assets.openArtwork("StationLogos/gta-vi-badge.png").use(BitmapFactory::decodeStream)
                 ?.asImageBitmap()
         }.getOrNull()
         badgeBitmap = bmp
@@ -109,7 +119,7 @@ object AssetImageCache {
     fun appBrandMark(context: Context): ImageBitmap? {
         brandMarkBitmap?.let { return it }
         val bmp = runCatching {
-            context.assets.open("StationLogos/app-brand-mark.png").use(BitmapFactory::decodeStream)
+            context.assets.openArtwork("StationLogos/app-brand-mark.png").use(BitmapFactory::decodeStream)
                 ?.asImageBitmap()
         }.getOrNull()
         brandMarkBitmap = bmp
@@ -122,7 +132,7 @@ object AssetImageCache {
         rawAssetCache.get(key)?.let { return it }
         val bmp = runCatching {
             val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
-            context.assets.open(assetPath).use { BitmapFactory.decodeStream(it, null, opts) }?.asImageBitmap()
+            context.assets.openArtwork(assetPath).use { BitmapFactory.decodeStream(it, null, opts) }?.asImageBitmap()
         }.getOrNull() ?: return null
         rawAssetCache.put(key, bmp)
         return bmp
@@ -172,7 +182,7 @@ object AssetImageCache {
         if (!path.isNullOrBlank()) {
             logoCache.get(path)?.let { return it }
             val bmp = runCatching {
-                context.assets.open(path).use(BitmapFactory::decodeStream)
+                context.assets.openArtwork(path).use(BitmapFactory::decodeStream)
             }.getOrNull()
             if (bmp != null) {
                 val blurred = FastBlur.blurBitmap(bmp, radius = 8, scaleDown = 0.45f)
@@ -188,7 +198,7 @@ object AssetImageCache {
         if (filename.isNullOrBlank()) return null
         logoCache.get(filename)?.let { return it }
         val bmp = runCatching {
-            context.assets.open("StationLogos/$filename").use(BitmapFactory::decodeStream)
+            context.assets.openArtwork("StationLogos/$filename").use(BitmapFactory::decodeStream)
         }.getOrNull() ?: return null
         val blurred = FastBlur.blurBitmap(bmp, radius = 8, scaleDown = 0.45f)
         val pair = AssetBitmapPair(bmp.asImageBitmap(), blurred.asImageBitmap())
@@ -214,7 +224,7 @@ object AssetImageCache {
             backdropCache.get(assetPath)?.let { return it }
             val bmp = runCatching {
                 val opts = BitmapFactory.Options().apply { inSampleSize = 1 }
-                context.assets.open(assetPath).use { BitmapFactory.decodeStream(it, null, opts) }
+                context.assets.openArtwork(assetPath).use { BitmapFactory.decodeStream(it, null, opts) }
             }.getOrNull()
             if (bmp != null) {
                 val blurred = FastBlur.blurBitmap(bmp, radius = 14, scaleDown = 0.25f)
@@ -233,7 +243,7 @@ object AssetImageCache {
 
         val bmp = runCatching {
             val opts = BitmapFactory.Options().apply { inSampleSize = 1 }
-            context.assets.open("Backdrops/$key").use { BitmapFactory.decodeStream(it, null, opts) }
+            context.assets.openArtwork("Backdrops/$key").use { BitmapFactory.decodeStream(it, null, opts) }
         }.getOrNull() ?: return null
 
         val blurred = FastBlur.blurBitmap(bmp, radius = 14, scaleDown = 0.25f)
@@ -247,7 +257,7 @@ object AssetImageCache {
         if (cached != null) return cached
         val folder = if (isLandscape) "Backdrops/Landscape" else "Backdrops/Portrait"
         val files = runCatching {
-            context.assets.list(folder)?.filter { it.endsWith(".jpg", ignoreCase = true) }?.sorted().orEmpty()
+            context.assets.list(folder)?.filter { it.endsWith(".jpg", true) || it.endsWith(".webp", true) }?.sorted().orEmpty()
         }.getOrElse { emptyList() }
         if (isLandscape) landscapeNames = files else portraitNames = files
         return files

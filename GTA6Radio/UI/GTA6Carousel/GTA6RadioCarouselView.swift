@@ -19,6 +19,16 @@ struct GTA6RadioCarouselView: View {
         return controller.currentStation
     }
 
+    private var stationSubtitle: String {
+        if let hint = controller.stationPreviewHint { return hint }
+        if controller.isRadioMuted { return l10n.isChinese ? "广播已静音" : "AUDIO MUTED" }
+        return controller.currentTrackTitle
+    }
+
+    private var stationArtist: String {
+        controller.activeTier == .liveRadio && !controller.isRadioMuted ? controller.currentArtist : ""
+    }
+
     private var activeIndex: Int {
         stations.firstIndex(where: { $0.id == activeStation.id }) ?? 0
     }
@@ -38,6 +48,7 @@ struct GTA6RadioCarouselView: View {
             previewStationID = controller.currentStation.id
             syncScrollTarget(animated: false)
         }
+        .onDisappear { swipeTuneTask?.cancel() }
         .onChange(of: controller.currentStation.id) { _, newID in
             if !isUserScrolling {
                 previewStationID = newID
@@ -149,7 +160,6 @@ struct GTA6RadioCarouselView: View {
         let scrollWidth = max(220, width - chevronPad * 2 - 12)
         let sideInset = max(12, (scrollWidth - itemSize) / 2)
         let canStep = stations.count > 1
-        let listKey = stations.map(\.id).joined(separator: ",")
 
         HStack(spacing: 4) {
             Button {
@@ -208,12 +218,8 @@ struct GTA6RadioCarouselView: View {
                     Button {
                         swipeTuneTask?.cancel()
                         isUserScrolling = false
-                        if station.id == controller.currentStation.id {
-                            controller.togglePlayPause()
-                        } else {
-                            previewStationID = station.id
-                            controller.tuneToStation(station, playStatic: true)
-                        }
+                        previewStationID = station.id
+                        controller.selectStation(station)
                     } label: {
                         StationEmblemView(
                             station: station,
@@ -324,15 +330,15 @@ struct GTA6RadioCarouselView: View {
                 }
             }
 
-            Text((controller.isRadioMuted ? (l10n.isChinese ? "广播已静音" : "AUDIO MUTED") : controller.currentTrackTitle).uppercased())
+            Text(stationSubtitle.uppercased())
                 .font(.system(size: isLandscape ? 13 : 15, weight: .bold, design: .rounded))
                 .tracking(0.6)
                 .foregroundStyle(LeonidaTheme.warmIvory)
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
 
-            if !controller.isRadioMuted && !controller.currentArtist.isEmpty {
-                Text(controller.currentArtist.uppercased())
+            if !stationArtist.isEmpty {
+                Text(stationArtist.uppercased())
                     .font(.system(size: isLandscape ? 11 : 13, weight: .semibold, design: .rounded))
                     .tracking(0.5)
                     .foregroundStyle(Color.white.opacity(0.86))
@@ -383,7 +389,7 @@ struct GTA6RadioCarouselView: View {
 
             HStack {
                 SignalWaveformView(
-                    isActive: !controller.isRadioMuted,
+                    isActive: controller.activeTier == .liveRadio && !controller.isRadioMuted,
                     accentColor: accent,
                     barCount: 28
                 )
@@ -400,24 +406,19 @@ struct GTA6RadioCarouselView: View {
         return HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
-                    SegmentBadge(text: controller.currentSegmentKind.localizedBadge, color: accent)
-                    SegmentBadge(text: controller.currentSourceStatus.localizedBadgeText, color: LeonidaTheme.deepLagoon)
+                    StationStatusBadges(controller: controller, accent: accent)
                     Text(activeStation.name.uppercased())
                         .font(.system(size: 15, weight: .black, design: .rounded))
                         .foregroundStyle(Color.white)
                         .lineLimit(1)
-                    if controller.isBuffering {
+                    if controller.activeTier == .liveRadio && controller.isBuffering {
                         ProgressView()
                             .controlSize(.mini)
                             .tint(accent)
                     }
                 }
 
-                Text(controller.isRadioMuted
-                     ? (l10n.isChinese ? "广播已静音" : "AUDIO MUTED")
-                     : (controller.currentArtist.isEmpty
-                        ? controller.currentTrackTitle
-                        : "\(controller.currentTrackTitle) — \(controller.currentArtist)"))
+                Text(stationArtist.isEmpty ? stationSubtitle : "\(stationSubtitle) — \(stationArtist)")
                     .font(.system(size: 12, weight: .semibold, design: .rounded))
                     .foregroundStyle(LeonidaTheme.warmIvory.opacity(0.95))
                     .lineLimit(1)
@@ -436,7 +437,7 @@ struct GTA6RadioCarouselView: View {
 
             HStack(spacing: 10) {
                 SignalWaveformView(
-                    isActive: !controller.isRadioMuted,
+                    isActive: controller.activeTier == .liveRadio && !controller.isRadioMuted,
                     accentColor: accent,
                     barCount: 16
                 )
@@ -463,15 +464,8 @@ struct GTA6RadioCarouselView: View {
     @ViewBuilder
     private func badgeRow(accent: Color) -> some View {
         HStack(spacing: 6) {
-            SegmentBadge(
-                text: controller.currentSegmentKind.localizedBadge,
-                color: accent
-            )
-            SegmentBadge(
-                text: controller.currentSourceStatus.localizedBadgeText,
-                color: LeonidaTheme.deepLagoon
-            )
-            if controller.isBuffering {
+            StationStatusBadges(controller: controller, accent: accent)
+            if controller.activeTier == .liveRadio && controller.isBuffering {
                 HStack(spacing: 4) {
                     ProgressView()
                         .controlSize(.mini)
@@ -600,6 +594,26 @@ struct SelfRadioTrackControlBar: View {
     private func formatTime(_ sec: TimeInterval) -> String {
         let s = max(0, Int(sec))
         return String(format: "%d:%02d", s / 60, s % 60)
+    }
+}
+
+extension RadioAudioController {
+    var stationPreviewHint: String? {
+        activeTier == .onDemand ? LocalizationManager.t("点按台标收听", "Tap a station to tune in") : nil
+    }
+}
+
+struct StationStatusBadges: View {
+    @ObservedObject var controller: RadioAudioController
+    let accent: Color
+
+    var body: some View {
+        if controller.activeTier == .onDemand {
+            SegmentBadge(text: LocalizationManager.t("电台预览", "Preview"), color: accent)
+        } else {
+            SegmentBadge(text: controller.currentSegmentKind.localizedBadge, color: accent)
+            SegmentBadge(text: controller.currentSourceStatus.localizedBadgeText, color: LeonidaTheme.deepLagoon)
+        }
     }
 }
 

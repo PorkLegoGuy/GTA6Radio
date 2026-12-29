@@ -1,5 +1,4 @@
 -keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
--keep class com.leonida.viceradio.** { *; }
 -keep class ai.onnxruntime.** { *; }
 -dontwarn androidx.media3.**
 -dontwarn ai.onnxruntime.**

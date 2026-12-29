@@ -39,11 +39,16 @@ struct OnDemandView: View {
 
     @ViewBuilder
     private func episodeRow(episode: OnDemandEpisode) -> some View {
-        let isSelected = controller.currentEpisode?.id == episode.id && controller.isPlaying
+        let isCurrent = controller.activeTier == .onDemand && controller.currentEpisode?.id == episode.id
+        let isSelected = isCurrent && controller.isPlaying
         let accent = Color(hex: episode.accentHex)
 
         Button {
-            controller.playEpisode(episode)
+            if isCurrent {
+                controller.togglePlayPause()
+            } else {
+                controller.playEpisode(episode)
+            }
         } label: {
             HStack(spacing: 12) {
                 podcastArtworkView(episode: episode, size: 54, isSelected: isSelected)

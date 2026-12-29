@@ -1,0 +1,5 @@
+685df3a15ae14aba27e990c9243b0ca10afc74eff3176366da9c9237dcecc3b9  ViceRadio-Android-arm64-v8a-test.apk
+107c1cdbadf3514da2421637776eb6591d909e2cc044426d80f530dbfb5cb02c  ViceRadio-Android-armeabi-v7a-test.apk
+1e8209320eb677e5cf7df467b9836ce5d23b909adaa6edfd1a6a93652948dcc7  ViceRadio-Android-universal-test.apk
+bd031dc843415ee72e531d08dc33a4778945ccb96ce2bb8f5b2467fac2bc54d9  ViceRadio-iOS-unsigned.ipa
+9121fa350c765c32280cf24501c89293813f9c69b30d46cc09db9944f9038ae8  ViceRadio-macOS-arm64-adhoc.dmg

@@ -22,10 +22,10 @@ final class MacLogoCache {
 
     private init() {}
 
-    func preloadAll() {
+    func preload(stations: [RadioStation]) {
         guard !didPreload else { return }
         didPreload = true
-        let stationKeys = RadioCatalog.shared.allPlayableStations.compactMap { st -> String? in
+        let stationKeys = stations.prefix(24).compactMap { st -> String? in
             if let asset = st.logoAssetPath, !asset.isEmpty {
                 return asset
             }
@@ -33,9 +33,12 @@ final class MacLogoCache {
         }
         let episodeKeys = RadioCatalog.shared.builtInEpisodes.compactMap { $0.artworkName }
         let gameKeys = RadioCatalog.shared.games.compactMap { $0.logoAsset.isEmpty ? nil : $0.logoAsset }
-        let allKeys = stationKeys + episodeKeys + gameKeys
+        let allKeys = stationKeys + episodeKeys
 
         Task.detached(priority: .utility) {
+            for game in gameKeys {
+                _ = self.image(atAssetPath: game, maxPixelSize: 200)
+            }
             for key in allKeys {
                 if key.contains("/") {
                     _ = self.image(atAssetPath: key)
@@ -87,10 +90,8 @@ final class MacLogoCache {
         if let hit = thumbCache.object(forKey: cacheKey) {
             return hit
         }
-        guard let resourceRoot = Bundle.main.resourceURL else { return nil }
         let clean = rawPath.hasPrefix("/") ? String(rawPath.dropFirst()) : rawPath
-        let fileURL = resourceRoot.appendingPathComponent(clean)
-        guard FileManager.default.fileExists(atPath: fileURL.path) else {
+        guard let fileURL = BundledArtwork.url(for: clean) else {
             return nil
         }
         let img = downsampleImage(at: fileURL, maxPixelSize: CGFloat(maxPixelSize)) ?? NSImage(contentsOf: fileURL)
@@ -117,7 +118,7 @@ final class MacLogoCache {
         if let hit = thumbCache.object(forKey: key) {
             return hit
         }
-        guard let url = Bundle.main.url(forResource: stem, withExtension: "png", subdirectory: "StationLogos") else {
+        guard let url = BundledArtwork.url(for: "StationLogos/\(stem).png") else {
             return nil
         }
         let img = downsampleImage(at: url, maxPixelSize: 240) ?? NSImage(contentsOf: url)

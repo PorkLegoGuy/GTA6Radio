@@ -25,6 +25,22 @@ Prebuilt packages are available on the [Releases](https://github.com/PorkLegoGuy
 
 ---
 
+## Lightweight test builds · v1.0.18
+
+Five additional test packages keep version 1.0.18. Sizes use decimal MB (1 MB = 1,000,000 bytes).
+
+| Platform | Download | Size (MB) | Installation |
+| :--- | :--- | ---: | :--- |
+| iOS | [ViceRadio-iOS-unsigned.ipa](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.18/ViceRadio-iOS-unsigned.ipa) | 24.43 | Unsigned; sign before installation |
+| macOS · Apple silicon | [ViceRadio-macOS-arm64-adhoc.dmg](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.18/ViceRadio-macOS-arm64-adhoc.dmg) | 9.72 | Apple silicon; ad hoc signed, not notarized |
+| Android · universal | [ViceRadio-Android-universal-test.apk](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.18/ViceRadio-Android-universal-test.apk) | 39.32 | Release build, debug signed |
+| Android · arm64-v8a | [ViceRadio-Android-arm64-v8a-test.apk](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.18/ViceRadio-Android-arm64-v8a-test.apk) | 33.18 | Release build, debug signed |
+| Android · armeabi-v7a | [ViceRadio-Android-armeabi-v7a-test.apk](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.18/ViceRadio-Android-armeabi-v7a-test.apk) | 32.71 | Release build, debug signed |
+
+The Android test packages cannot replace an installed app signed with a different certificate. Uninstalling clears local data. Public mobile builds do not include a private scanner service address.
+
+[Build notes, validation scope and rebuilding](docs/LIGHTWEIGHT_BUILDS.md) · [SHA-256 checksums](docs/LIGHTWEIGHT_SHA256SUMS.txt)
+
 ## Screenshots
 
 ### Windows Desktop (GTA VI Top Strip / GTA V 30-Slot Floating Wheel)
@@ -34,6 +50,13 @@ Prebuilt packages are available on the [Releases](https://github.com/PorkLegoGuy
 </p>
 
 ### iOS & WAiNK Vehicle Scanner
+
+Release build tested on the iPhone 17 simulator running iOS 27.2, using local silent audio for playback checks.
+
+![Tested iOS home, carousel, classic wheel and now-playing bar](docs/screenshots/ios-radio-tested.jpg)
+
+[Landscape](docs/screenshots/ios-landscape-tested.jpg) · [Podcast pause, resume and seeking](docs/screenshots/ios-playback-tested.jpg) · [Page preview](docs/screenshots/ios-preview-tested.jpg) · [Favorites](docs/screenshots/ios-favorites-tested.jpg)
+
 <p align="center">
   <img src="docs/screenshots/ios-carousel.jpg" alt="iOS GTA VI Carousel" width="28%" />
   <img src="docs/screenshots/ios-wheel.jpg" alt="iOS Classic Wheel" width="28%" />

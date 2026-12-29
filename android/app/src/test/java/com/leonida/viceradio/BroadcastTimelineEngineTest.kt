@@ -57,6 +57,40 @@ class BroadcastTimelineEngineTest {
     }
 
     @Test
+    fun scheduleReflectsCacheChangesAndReplacementTracks() {
+        val station = sampleStation.copy(shuffle = false)
+        val tracks = List(3) { i ->
+            AudioClip("t$i", "Song $i", "Artist", BroadcastSegmentKind.MUSIC, 180.0, null, null, "$i.m4a")
+        }
+        val library = StationAudioLibrary(station.id, tracks = tracks)
+        fun middle(lib: StationAudioLibrary) = BroadcastTimelineEngine.segment(station, lib, DJCadence.MUSIC_ONLY, 1)?.clip
+        assertEquals(tracks[1], middle(library))
+        val cached = tracks[1].withLocalPath("/cache/1.m4a")
+        assertEquals(cached, middle(library.copy(tracks = listOf(tracks[0], cached, tracks[2]))))
+        assertEquals(tracks[1], middle(library))
+        val replacement = tracks[1].copy(id = "new", duration = 50.0)
+        val updated = library.copy(tracks = listOf(tracks[0], replacement, tracks[2]))
+        assertEquals(replacement, middle(updated))
+        val wrapped = BroadcastTimelineEngine.currentSegment(station, updated, DJCadence.MUSIC_ONLY, nowSeconds = 411.0)
+        assertEquals(0, wrapped.scheduleIndex)
+        assertEquals(1.0, wrapped.offsetInSegment, 0.001)
+    }
+
+    @Test
+    fun songSpecificIntrosNeverBecomeGenericBanter() {
+        val song = AudioClip("song", "Café Night", "Artist", BroadcastSegmentKind.MUSIC, 180.0, null, null, "song.m4a")
+        val dj = AudioClip("dj", "DJ Intro - Another Song", "Host", BroadcastSegmentKind.DJ, 7.0, null, null, "dj.m4a")
+        fun schedule(intro: AudioClip) = BroadcastTimelineEngine.buildDynamicSchedule(
+            sampleStation, StationAudioLibrary(sampleStation.id, tracks = listOf(song), djClips = listOf(intro)),
+            DJCadence.FREQUENT
+        )
+        assertEquals(listOf(song), schedule(dj))
+        assertEquals(listOf(song), schedule(dj.copy(title = "Station", relativePath = "dj-intro-other.m4a")))
+        val matched = dj.copy(title = "DJ Intro - Artist - Cafe_Night 01")
+        assertEquals(listOf(matched, song), schedule(matched))
+    }
+
+    @Test
     fun mixCueTriggersVoiceOverDuckingOnSongToDJAndIntroToSong() {
         val songSeg = ResolvedBroadcastSegment(
             clip = AudioClip("s1", "Track 1", "Artist", BroadcastSegmentKind.MUSIC, 210.0, null, null, "s1.m4a"),
