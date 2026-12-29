@@ -18,16 +18,16 @@
 A cross-platform GTA VI-style radio player for **iOS (SwiftUI / UIKit)**, **macOS (AppKit / SwiftUI Liquid Glass)**, **Android (Kotlin / Jetpack Compose)**, and **Windows (Win32 / WebView2)**. Includes 23 live stations and 7 On Demand podcasts, with 24/7 timeline sync, local audio pack support, custom Cloudflare R2 / NAS manifests, and offline caching.
 
 Prebuilt packages are available on the [Releases](https://github.com/PorkLegoGuy/GTA6Radio/releases) page:
-- **macOS**: `ViceRadio-macOS.dmg` (drag `Vice Radio.app` into `Applications`, native Liquid Glass HUD)
+- **macOS**: `ViceRadio-macOS-arm64-adhoc.dmg` (Apple silicon; ad hoc signed, not notarized; drag the app into Applications)
 - **Windows**: `ViceRadio-Setup.exe` (one-click installer & updater)
-- **Android**: `ViceRadio-v*.apk`
-- **iOS**: `ViceRadio.ipa` (install via AltStore / SideStore / Sideloadly / TrollStore, or build with Xcode)
+- **Android**: `ViceRadio-Android-universal-test.apk` (Release build, debug signed; per-ABI packages also available)
+- **iOS**: `ViceRadio-iOS-unsigned.ipa` (sign before installation, or build with Xcode)
 
 ---
 
 ## Lightweight test builds · v1.0.18
 
-Five additional test packages keep version 1.0.18. Sizes use decimal MB (1 MB = 1,000,000 bytes).
+Five lightweight test packages keep version 1.0.18. Superseded mobile, Mac and car beta packages have been removed. Sizes use decimal MB (1 MB = 1,000,000 bytes).
 
 | Platform | Download | Size (MB) | Installation |
 | :--- | :--- | ---: | :--- |

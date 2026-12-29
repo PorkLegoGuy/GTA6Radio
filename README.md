@@ -13,14 +13,14 @@ Vice Radio 是一款免费的非官方 GTA 电台播放器。选一部作品，�
 | 设备 | 系统要求 | 下载安装包 | 安装提示 |
 | :--- | :--- | :--- | :--- |
 | **安卓车机** | Android 8.0+，ARM 32 / 64 位 | **[车机精简版 APK · 22.5 MiB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.18/ViceRadioCar-v1.0.18-optimized.apk)** | 支持直接安装 APK 的车机，默认横屏 |
-| Android 手机、平板 | Android 8.0+，ARM 32 / 64 位 | [手机版 APK](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.18/ViceRadio-v1.0.18.apk) | 包含望尻相机 |
-| iPhone、iPad | iOS / iPadOS 17.0+ | [下载 IPA](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.18/ViceRadio.ipa) | 需自行签名安装，也可用 Xcode 编译 |
-| Mac | macOS 14.0+ | [下载 DMG](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.18/ViceRadio-macOS.dmg) | 将 Vice Radio 拖入「应用程序」 |
+| Android 手机、平板 | Android 8.0+，ARM 32 / 64 位 | [手机轻量版 APK](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.18/ViceRadio-Android-universal-test.apk) | 含望尻相机，调试签名 |
+| iPhone、iPad | iOS / iPadOS 17.0+ | [下载 IPA](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.18/ViceRadio-iOS-unsigned.ipa) | 需自行签名安装，也可用 Xcode 编译 |
+| Mac | macOS 14.0+，Apple 芯片 | [下载 DMG](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.18/ViceRadio-macOS-arm64-adhoc.dmg) | 拖入「应用程序」；ad hoc 签名，未公证 |
 | Windows 电脑 | Windows 10 / 11，x64 或 ARM64 | [下载 EXE](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.18/ViceRadio-Setup.exe) | 运行安装程序，支持覆盖更新 |
 
 ### iOS、macOS 与 Android 轻量测试版
 
-v1.0.18 新增五个轻量测试安装包，版本号仍为 1.0.18。iOS、macOS、Android 通用包分别为 24.43、9.72、39.32 MB；Android 也可按手机架构选择更小的包。1 MB = 1,000,000 字节。
+v1.0.18 提供五个轻量测试安装包，版本号仍为 1.0.18；已移除被替代的旧手机、Mac 与车机 beta 安装包。iOS、macOS、Android 通用包分别为 24.43、9.72、39.32 MB；Android 也可按手机架构选择更小的包。1 MB = 1,000,000 字节。
 
 | 平台 | 下载 | 大小（MB） | 安装说明 |
 | :--- | :--- | ---: | :--- |

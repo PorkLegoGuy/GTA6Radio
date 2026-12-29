@@ -19,7 +19,7 @@
 - 首页可直接收藏、暂停和切台。保留横排选台、经典轮盘、后台播放、定时关闭和自建电台，移除相机功能及权限。
 - 保留 28 张横屏轮播图、48 张主题背景和全部台标，移除竖屏图库并压缩代码与资源，安装包从 39.8 MiB 减至 22.5 MiB，缩小约 43.4%。
 
-> **升级提醒**　精简版与旧车机测试版签名不同，无法直接覆盖。卸载旧版会清除本地收藏、设置和缓存。两款车机安装包均可与手机版共存。
+> **升级提醒**　精简版与旧车机测试版签名不同，无法直接覆盖。卸载旧版会清除本地收藏、设置和缓存。当前车机精简版可与手机版共存；旧车机 beta 附件已移除。
 
 ### 新增与优化
 - **四端全平台自建本地电台（Self Radio）**：
@@ -42,9 +42,12 @@
   - 修复 iOS 冷启动播放本地缓存音频间歇无声的问题，同步加固 iOS / Android / macOS 离线缓存下载完整性校验与损坏缓存自动清理回退机制。
 
 ### 构建产物
-- `ViceRadio.ipa`：iOS 17.0+ 客户端安装包（`v1.0.18` Build `23`）
-- `ViceRadio-macOS.dmg`：macOS 14.0+ 原生液态玻璃桌面端安装包（`v1.0.18` Build `23`）
-- `ViceRadio-v1.0.18.apk`：Android 8.0+ 签名压缩安装包（`arm64-v8a` + `armeabi-v7a`，`v1.0.18` Build `23`）
+
+- `ViceRadio-iOS-unsigned.ipa`：iOS 17.0+ 轻量包，未签名，需自行签名（24.43 MB）
+- `ViceRadio-macOS-arm64-adhoc.dmg`：macOS 14.0+ Apple 芯片轻量包，ad hoc 签名，未公证（9.72 MB）
+- `ViceRadio-Android-universal-test.apk`：Android 8.0+ 通用轻量包，调试签名（39.32 MB）
+- `ViceRadio-Android-arm64-v8a-test.apk`：Android 64 位 ARM 轻量包，调试签名（33.18 MB）
+- `ViceRadio-Android-armeabi-v7a-test.apk`：Android 32 位 ARM 轻量包，调试签名（32.71 MB）
+
 - `ViceRadioCar-v1.0.18-optimized.apk`：Android 8.0+ 车机精简版（推荐，22.5 MiB，调试签名，Build `23`）
-- `ViceRadioCar-v1.0.18-beta.apk`：旧版车机测试包（39.8 MiB，保留供旧版用户使用，与精简版签名不同）
 - `ViceRadio-Setup.exe`：Windows 10/11 原生双架构通用安装包（`x64 + ARM64`，`v1.0.18` Build `23`）
