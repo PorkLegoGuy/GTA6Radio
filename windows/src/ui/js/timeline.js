@@ -221,14 +221,15 @@ export function buildDynamicSchedule(station, library, cadence) {
   return schedule;
 }
 
-const scheduleCache = new Map();
+// 扫描或缓存完成后会生成新曲库，旧曲库和对应节目表可一起回收。
+const scheduleCache = new WeakMap();
 
 function getCachedSchedule(station, library, cadence) {
   const shufFlag = station.shuffle !== false ? "1" : "0";
   const key = `${station.id}|${cadence}|${shufFlag}`;
   const sig = `${(library.tracks || []).length}:${(library.djClips || []).length}:${(library.ads || []).length}:${(library.idents || []).length}:${(library.news || []).length}:${library.tracks?.[0]?.id || ""}:${library.tracks?.[library.tracks.length - 1]?.id || ""}`;
-  const hit = scheduleCache.get(key);
-  if (hit && hit.sig === sig) return hit;
+  const hit = scheduleCache.get(library);
+  if (hit && hit.key === key && hit.sig === sig) return hit;
 
   const clips = buildDynamicSchedule(station, library, cadence);
   const cumulativeEndTimes = [];
@@ -237,8 +238,8 @@ function getCachedSchedule(station, library, cadence) {
     running += Math.max(1.0, Number(clip.duration) || 180);
     cumulativeEndTimes.push(running);
   }
-  const built = { sig, clips, cumulativeEndTimes, totalDuration: running };
-  scheduleCache.set(key, built);
+  const built = { key, sig, clips, cumulativeEndTimes, totalDuration: running };
+  scheduleCache.set(library, built);
   return built;
 }
 

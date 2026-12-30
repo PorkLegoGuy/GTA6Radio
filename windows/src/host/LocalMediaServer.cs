@@ -17,7 +17,7 @@ namespace ViceRadioWin
         private readonly string assetsRoot;
         private readonly OggPackScanner scanner;
         private readonly Func<AppConfig> getConfig;
-        private readonly Action<AppConfig> saveConfig;
+        private readonly Action<Dictionary<string, object>> saveConfig;
         private readonly Action<string> notifyUi;
         private readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = 64 * 1024 * 1024 };
 
@@ -37,7 +37,7 @@ namespace ViceRadioWin
             string assetsRoot,
             OggPackScanner scanner,
             Func<AppConfig> getConfig,
-            Action<AppConfig> saveConfig,
+            Action<Dictionary<string, object>> saveConfig,
             Action<string> notifyUi)
         {
             this.uiRoot = uiRoot;
@@ -163,7 +163,7 @@ namespace ViceRadioWin
             if (ctx.Request.HttpMethod == "POST")
             {
                 string body = ReadBody(ctx.Request);
-                var updated = json.Deserialize<AppConfig>(body);
+                var updated = json.Deserialize<Dictionary<string, object>>(body);
                 if (updated != null)
                 {
                     saveConfig(updated);

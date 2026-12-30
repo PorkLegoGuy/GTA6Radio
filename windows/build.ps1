@@ -165,7 +165,7 @@ $bBmp.Save($cutoutPath, [System.Drawing.Imaging.ImageFormat]::Png)
 $bBmp.Dispose()
 
 Write-Host '[3/5] Compiling ViceRadio.exe (Universal AnyCPU: Native x64 + Native ARM64)...'
-& $csc /nologo /target:winexe /platform:anycpu /optimize+ `
+& $csc /nologo /codepage:65001 /target:winexe /platform:anycpu /optimize+ `
   /win32icon:"$icoPath" `
   /win32manifest:"$winRoot\src\app.manifest" `
   /out:"$app\ViceRadio.exe" `
@@ -174,6 +174,8 @@ Write-Host '[3/5] Compiling ViceRadio.exe (Universal AnyCPU: Native x64 + Native
   /r:System.Windows.Forms.dll `
   /r:System.Drawing.dll `
   /r:System.Web.Extensions.dll `
+  "$winRoot\src\VersionInfo.cs" `
+  "$winRoot\src\host\MiniPlayerForm.cs" `
   "$winRoot\src\host\AppConfig.cs" `
   "$winRoot\src\host\AudioDurationProber.cs" `
   "$winRoot\src\host\AudioMetadataReader.cs" `
@@ -194,7 +196,7 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 
 Write-Host '[5/5] Building universal x64+ARM64 installer ViceRadio-Setup.exe...'
 $setupExe = Join-Path $dist 'ViceRadio-Setup.exe'
-& $csc /nologo /target:winexe /platform:anycpu /optimize+ `
+& $csc /nologo /codepage:65001 /target:winexe /platform:anycpu /optimize+ `
   /win32icon:"$icoPath" `
   /win32manifest:"$winRoot\src\app.manifest" `
   /resource:"$payloadZip,payload.zip" `
@@ -205,6 +207,7 @@ $setupExe = Join-Path $dist 'ViceRadio-Setup.exe'
   /r:System.Drawing.dll `
   /r:System.IO.Compression.dll `
   /r:System.IO.Compression.FileSystem.dll `
+  "$winRoot\src\VersionInfo.cs" `
   "$winRoot\src\installer\SetupProgram.cs"
 
 if ($LASTEXITCODE -ne 0) { throw "ViceRadio-Setup.exe compilation failed!" }

@@ -1110,3 +1110,47 @@ html, body {
 .disclaimer-btn:active {
   transform: scale(0.985);
 }
+
+/* 收藏轮盘独立于常用的横排和轮盘样式。 */
+.show-favorites :is(#gta6Hud,#gta5Hud,#gameDockWrap) { display:none !important; }
+.favorite-wheel {
+  --mint:#82f6d7;
+  position:fixed; inset:0; z-index:70; display:flex;
+  flex-direction:column; align-items:center; justify-content:center; gap:1.8vmin;
+  background:radial-gradient(circle at 50% 45%,#221930da,#110f1e99 52%,#080c1870);
+}
+.favorite-wheel:focus { outline:none; }
+.favorite-wheel button { cursor:pointer; border:0; color:inherit; background:none; font:inherit; }
+.favorite-wheel button:focus-visible { outline:2px solid white; outline-offset:4px; }
+.fav-dial {
+  position:relative; width:min(74vmin,680px); aspect-ratio:1; border-radius:50%;
+  background:radial-gradient(circle,#1d1a2a 0 40%,#ffffff15 40.2% 40.4%,#11142288 40.7% 67%,#ffffff21 67.3% 67.5%,transparent 67.8%);
+  filter:drop-shadow(0 10px 28px #09061166);
+}
+.fav-dial::before {
+  content:""; position:absolute; inset:0; border-radius:50%; pointer-events:none;
+  background:repeating-conic-gradient(#ffffff66 0 .23deg,transparent .26deg 3deg);
+  mask:radial-gradient(closest-side,transparent 96%,black 96%);
+}
+#favoriteSlots button {
+  position:absolute; width:var(--slot); aspect-ratio:1; border-radius:50%; padding:0;
+  transform:translate(-50%,-50%); transition:transform 120ms,opacity 120ms;
+  background:radial-gradient(circle,#4a445c,#191724 78%); opacity:.88; box-shadow:0 3px 14px #0007;
+}
+#favoriteSlots img { display:block; width:100%; height:100%; object-fit:contain; padding:7%; border-radius:25%; }
+#favoriteSlots .selected {
+  opacity:1; transform:translate(-50%,-50%) scale(1.1); z-index:1;
+  box-shadow:0 0 0 3px #141620,0 0 0 6px var(--mint),0 0 24px #6fe4d961;
+}
+.fav-core { position:absolute; inset:24%; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; gap:min(1vmin,10px); }
+.fav-star { color:#ff95bb; font-size:clamp(16px,3vmin,32px); }
+#favEra { color:var(--mint); font-weight:700; font-size:clamp(11px,1.65vmin,17px); letter-spacing:.05em; }
+#favTitle { font-size:clamp(16px,3.1vmin,31px); font-weight:750; line-height:1.15; max-width:100%; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; }
+#favFrequency,#favHint,#favManage { color:#dedbe9; font-size:clamp(11px,1.6vmin,15px); }
+#favTune { border-radius:24px; padding:.82vmin 3.5vmin; margin-top:.5vmin; background:var(--mint); color:#142321; font-size:clamp(12px,1.8vmin,17px); font-weight:700; }
+#favManage:hover { text-decoration:underline; }
+#favClose { position:absolute; top:5vmin; right:5vmin; font-size:30px; }
+#favPages { display:flex; align-items:center; gap:16px; font-variant-numeric:tabular-nums; }
+#favPages button,#favClose { width:40px; height:40px; border-radius:50%; background:#ffffff1a; font-size:26px; }
+#favPages button:hover,#favClose:hover,#favTune:hover { background:white; color:#171420; }
+@media (max-height:560px) { .fav-star,#favHint { display:none; } }

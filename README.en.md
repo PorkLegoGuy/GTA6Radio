@@ -19,7 +19,7 @@ A cross-platform GTA VI-style radio player for **iOS (SwiftUI / UIKit)**, **macO
 
 Prebuilt packages are available on the [Releases](https://github.com/PorkLegoGuy/GTA6Radio/releases) page:
 - **macOS**: `ViceRadio-macOS-arm64-adhoc.dmg` (Apple silicon; ad hoc signed, not notarized; drag the app into Applications)
-- **Windows**: `ViceRadio-Setup.exe` (one-click installer & updater)
+- **Windows**: [ViceRadio-Setup.exe · v1.0.19](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-Setup.exe) (one-click installer & updater)
 - **Android**: `ViceRadio-Android-universal-test.apk` (Release build, debug signed; per-ABI packages also available)
 - **iOS**: `ViceRadio-iOS-unsigned.ipa` (sign before installation, or build with Xcode)
 

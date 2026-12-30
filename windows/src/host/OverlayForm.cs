@@ -20,6 +20,13 @@ namespace ViceRadioWin
         private const int HK_SWITCH_STYLE = 9005;
         private const int HK_PREV_GAME = 9006;
         private const int HK_NEXT_GAME = 9007;
+        private const int HK_FAVORITES = 9008;
+        private MiniPlayerForm mini;
+        private Timer miniTimer;
+        private ToolStripMenuItem miMini, miFavorites, miQuiet;
+        private bool favoritesOpen;
+        private bool favoritesRegistered;
+        private string hotkeySignature;
 
         private const string WebView2BrowserArgs =
             "--autoplay-policy=no-user-gesture-required " +
@@ -83,8 +90,8 @@ namespace ViceRadioWin
         public OverlayForm(string appDir, bool startMinimized)
         {
             this.appDir = appDir;
-            this.startMinimized = startMinimized;
             this.config = ConfigStore.Load();
+            this.startMinimized = startMinimized || (config.gameModeEnabled && config.disclaimerAccepted);
             this.scanner = new OggPackScanner();
 
             string uiRoot = Path.Combine(appDir, "ui");
@@ -94,19 +101,29 @@ namespace ViceRadioWin
                 assetsRoot,
                 scanner,
                 delegate { return this.config; },
-                delegate(AppConfig updated)
+                delegate(Dictionary<string, object> patch)
                 {
-                    this.config = updated;
-                    ConfigStore.Save(updated);
-                    this.BeginInvoke((MethodInvoker)delegate
+                    // 主界面、托盘和设置窗口共用一个配置，只合并本次修改的字段。
+                    this.Invoke((MethodInvoker)delegate
                     {
+                        var fields = json.Deserialize<Dictionary<string, object>>(json.Serialize(config));
+                        foreach (var field in patch)
+                        {
+                            if (field.Key != "miniX" && field.Key != "miniY" && fields.ContainsKey(field.Key))
+                                fields[field.Key] = field.Value;
+                        }
+                        config = json.ConvertToType<AppConfig>(fields);
+                        ConfigStore.Save(config);
                         RegisterAllHotkeys();
+                        if (favoritesOpen && !config.favoritesWheelEnabled) HideHud();
+                        UpdateMiniPlayer();
                         RefreshCachedScreenTop();
                         SyncTrayMenuLabels();
                         UpdateWatcherCadence();
                         if (hudVisible)
                         {
-                            ApplyFullscreenBounds(ResolvePreferredScreen());
+                            activeScreen = ResolvePreferredScreen();
+                            ApplyFullscreenBounds(activeScreen);
                             NativeShell.ApplyFullscreenBlurBehind(this.Handle, true, config.backdropDim);
                         }
                         string syncPayload = json.Serialize(new Dictionary<string, object> { { "type", "config-sync" }, { "config", config } });
@@ -132,6 +149,7 @@ namespace ViceRadioWin
                 this.BeginInvoke((MethodInvoker)delegate
                 {
                     RefreshCachedScreenTop();
+                    UpdateMiniPlayer();
                     SyncTrayMenuLabels();
                     if (hudVisible)
                     {
@@ -185,6 +203,8 @@ namespace ViceRadioWin
             }
         }
 
+        protected override bool ShowWithoutActivation { get { return startMinimized && !hudVisible; } }
+
         private void InitializeWindow()
         {
             this.Text = "Vice Radio HUD";
@@ -207,13 +227,20 @@ namespace ViceRadioWin
 
             this.Load += OverlayForm_Load;
             this.FormClosing += OverlayForm_FormClosing;
-            ApplyFullscreenBounds(Screen.PrimaryScreen);
+            if (startMinimized && config.disclaimerAccepted)
+            {
+                // 首次显示由系统触发，先放在屏幕外，避免初始化时闪过全屏窗口。
+                Location = new Point(-32000, -32000);
+                Shown += delegate { if (!hudVisible) NativeShell.ShowWindow(Handle, NativeShell.SW_HIDE); };
+            }
+            else ApplyFullscreenBounds(Screen.PrimaryScreen);
         }
 
         private async void OverlayForm_Load(object sender, EventArgs e)
         {
             NativeShell.ApplyFullscreenBlurBehind(this.Handle, true, config.backdropDim);
             RegisterAllHotkeys();
+            SyncTrayMenuLabels();
 
             if (startMinimized && config.disclaimerAccepted)
             {
@@ -273,11 +300,11 @@ namespace ViceRadioWin
             e.Graphics.Clear(Color.FromArgb(0, 0, 0, 0));
         }
 
-        private void OpenStandaloneSettings()
+        private void OpenStandaloneSettings(bool desktop = false)
         {
             if (this.InvokeRequired)
             {
-                this.BeginInvoke((MethodInvoker)delegate { OpenStandaloneSettings(); });
+                this.BeginInvoke((MethodInvoker)delegate { OpenStandaloneSettings(desktop); });
                 return;
             }
             if (hudVisible && !disclaimerPending) HideHud();
@@ -288,6 +315,7 @@ namespace ViceRadioWin
                     server.BaseUrl,
                     icoPath,
                     sharedWebViewEnv,
+                    ResolvePreferredScreen(),
                     delegate(string raw) { HandleWebMessage(raw, true); },
                     delegate
                     {
@@ -297,12 +325,83 @@ namespace ViceRadioWin
                 );
             }
             settingsForm.ShowAndFocus();
+            if (desktop) settingsForm.OpenDesktop();
+        }
+
+        private void ToggleFavorites()
+        {
+            if (!config.favoritesWheelEnabled || !webReady || !config.disclaimerAccepted) return;
+            if (favoritesOpen && hudVisible) { HideHud(); return; }
+            pendingHoldSummon = activeHoldSession = false;
+            ShowHud(true, null);
+            favoritesOpen = true;
+            SendAction("favorites-wheel");
+        }
+
+        private void SaveDesktopSettings()
+        {
+            ConfigStore.Save(config);
+            SyncTrayMenuLabels();
+            UpdateWatcherCadence();
+            UpdateMiniPlayer();
+            BroadcastJson(json.Serialize(new Dictionary<string, object> { { "type", "config-sync" }, { "config", config } }));
+        }
+
+        private void UpdateMiniPlayer()
+        {
+            if (!webReady || !config.disclaimerAccepted || isQuitting || !config.miniPlayerEnabled)
+            {
+                if (mini != null) { mini.Dispose(); mini = null; }
+                if (miniTimer != null) miniTimer.Stop();
+                return;
+            }
+            bool created = mini == null;
+            if (created)
+            {
+                mini = new MiniPlayerForm(delegate(string action)
+                {
+                    if (action == "settings") OpenStandaloneSettings(true);
+                    else if (action == "hud") ShowHud(true, null);
+                    else SendAction(action);
+                }, delegate(Point p)
+                {
+                    config.miniX = p.X;
+                    config.miniY = p.Y;
+                    ConfigStore.Save(config);
+                    UpdateMiniVisibility();
+                });
+                if (miniTimer == null)
+                {
+                    miniTimer = new Timer { Interval = 500 };
+                    miniTimer.Tick += delegate { UpdateMiniVisibility(); };
+                }
+            }
+            mini.Configure(config, ResolvePreferredScreen());
+            miniTimer.Enabled = config.gameModeEnabled;
+            UpdateMiniVisibility();
+            if (created) SendToHud(new Dictionary<string, object> { { "type", "request-hud-state" } });
+        }
+
+        private void UpdateMiniVisibility()
+        {
+            if (mini == null || mini.IsDisposed || isQuitting) return;
+            Screen screen = Screen.FromControl(mini);
+            bool covered = ((hudVisible || (config.gameModeEnabled && hideFinishTimer.Enabled)) && activeScreen != null && activeScreen.DeviceName == screen.DeviceName)
+                || (config.gameModeEnabled && NativeShell.IsForegroundFullscreenOnScreen(screen, Handle));
+            if (covered && mini.Visible) mini.Hide();
+            else if (!covered && !mini.Visible) mini.Show();
+        }
+
+        private void ShowAfterShortcut()
+        {
+            if (!config.gameModeEnabled && !favoritesOpen) ShowHud(true, null);
         }
 
         private void InitializeTray()
         {
             trayMenu = new ContextMenuStrip();
             trayMenu.ShowImageMargin = false;
+            trayMenu.ShowCheckMargin = true;
 
             var miSettings = new ToolStripMenuItem("设置 / Settings", null, delegate { OpenStandaloneSettings(); });
             miToggleHud = new ToolStripMenuItem("", null, delegate { ToggleHud(); });
@@ -324,7 +423,13 @@ namespace ViceRadioWin
 
             var miQuit = new ToolStripMenuItem("退出 / Quit", null, delegate { QuitApplication(); });
 
+            miMini = new ToolStripMenuItem("", null, delegate { config.miniPlayerEnabled = !config.miniPlayerEnabled; SaveDesktopSettings(); });
+            miQuiet = new ToolStripMenuItem("", null, delegate { config.gameModeEnabled = !config.gameModeEnabled; SaveDesktopSettings(); });
+            miFavorites = new ToolStripMenuItem("", null, delegate { ToggleFavorites(); });
             trayMenu.Items.Add(miSettings);
+            trayMenu.Items.Add(miMini);
+            trayMenu.Items.Add(miQuiet);
+            trayMenu.Items.Add(miFavorites);
             trayMenu.Items.Add(miToggleHud);
             trayMenu.Items.Add(new ToolStripSeparator());
             trayMenu.Items.Add(miPlayPause);
@@ -369,6 +474,12 @@ namespace ViceRadioWin
             miStyleGta6.Checked = (config.displayMode == "gta6");
             miStyleGta5.Checked = (config.displayMode == "gta5");
             miStartup.Checked = config.launchAtStartup;
+            miMini.Text = zh ? "迷你播放器" : "Mini player";
+            miMini.Checked = config.miniPlayerEnabled;
+            miQuiet.Text = zh ? "游戏免打扰" : "Game mode";
+            miQuiet.Checked = config.gameModeEnabled;
+            miFavorites.Visible = config.favoritesWheelEnabled;
+            miFavorites.Text = (zh ? "跨作品收藏轮盘" : "Favorites wheel") + (favoritesRegistered ? "   " + config.hotkeyFavorites : "");
 
             if (miScreenRoot != null)
             {
@@ -413,6 +524,8 @@ namespace ViceRadioWin
         private void SwitchTargetScreen(string spec)
         {
             config.targetScreen = string.IsNullOrWhiteSpace(spec) ? "primary" : spec;
+            UpdateMiniPlayer();
+            UpdateMiniPlayer();
             ConfigStore.Save(config);
             RefreshCachedScreenTop();
             SyncTrayMenuLabels();
@@ -438,6 +551,7 @@ namespace ViceRadioWin
                 {
                     // Keep DWM acrylic & WebView2 surface intact (only SW_HIDE) to guarantee ZERO black flash!
                     NativeShell.ShowWindow(this.Handle, NativeShell.SW_HIDE);
+                    UpdateMiniVisibility();
                     NativeShell.TrimProcessWorkingSet();
                     UpdateWatcherCadence();
                 }
@@ -455,6 +569,7 @@ namespace ViceRadioWin
         {
             if (watcherTimer == null || isQuitting) return;
 
+            if (config.gameModeEnabled) topEdgeEnteredAt = null;
             int desiredInterval = 0;
             if (pendingHoldSummon || activeHoldSession || topEdgeEnteredAt.HasValue)
             {
@@ -464,7 +579,7 @@ namespace ViceRadioWin
             {
                 desiredInterval = (config.autoHideEnabled && !disclaimerPending) ? 250 : 0;
             }
-            else if (config.displayMode == "gta6" && config.topEdgeTriggerEnabled)
+            else if (!config.gameModeEnabled && config.displayMode == "gta6" && config.topEdgeTriggerEnabled)
             {
                 desiredInterval = 120;
             }
@@ -521,7 +636,7 @@ namespace ViceRadioWin
             if (!hudVisible)
             {
                 // Top-edge hover summon ONLY enabled in GTA VI horizontal mode (GTA V wheel is hotkey-only)
-                if (config.displayMode == "gta6" && config.topEdgeTriggerEnabled)
+                if (!config.gameModeEnabled && config.displayMode == "gta6" && config.topEdgeTriggerEnabled)
                 {
                     Point pt = NativeShell.GetMousePosition();
                     bool followCursor = string.Equals(config.targetScreen, "cursor", StringComparison.OrdinalIgnoreCase);
@@ -603,6 +718,7 @@ namespace ViceRadioWin
             ApplyFullscreenBounds(activeScreen);
 
             hudVisible = true;
+            UpdateMiniVisibility();
             lastInteractionAt = DateTime.UtcNow;
             UpdateWatcherCadence();
 
@@ -625,6 +741,8 @@ namespace ViceRadioWin
             if (disclaimerPending && !isQuitting) return;
             if (!hudVisible) return;
             hudVisible = false;
+            favoritesOpen = false;
+            if (!config.gameModeEnabled) UpdateMiniVisibility();
             pointerOnControls = false;
             pendingHoldSummon = false;
             activeHoldSession = false;
@@ -661,6 +779,11 @@ namespace ViceRadioWin
 
         private void RegisterAllHotkeys()
         {
+            string signature = string.Join("|", config.hotkeyToggleHud, config.hotkeyNextStation, config.hotkeyPrevStation,
+                config.hotkeyPlayPause, config.hotkeySwitchStyle, config.hotkeyPrevGame, config.hotkeyNextGame,
+                config.favoritesWheelEnabled ? config.hotkeyFavorites : "");
+            if (signature == hotkeySignature) return;
+            hotkeySignature = signature;
             NativeShell.UnregisterHotKey(this.Handle, HK_TOGGLE_HUD);
             NativeShell.UnregisterHotKey(this.Handle, HK_NEXT_STATION);
             NativeShell.UnregisterHotKey(this.Handle, HK_PREV_STATION);
@@ -668,6 +791,7 @@ namespace ViceRadioWin
             NativeShell.UnregisterHotKey(this.Handle, HK_SWITCH_STYLE);
             NativeShell.UnregisterHotKey(this.Handle, HK_PREV_GAME);
             NativeShell.UnregisterHotKey(this.Handle, HK_NEXT_GAME);
+            NativeShell.UnregisterHotKey(this.Handle, HK_FAVORITES);
 
             TryRegHotkey(HK_TOGGLE_HUD, config.hotkeyToggleHud);
             TryRegHotkey(HK_NEXT_STATION, config.hotkeyNextStation);
@@ -676,15 +800,24 @@ namespace ViceRadioWin
             TryRegHotkey(HK_SWITCH_STYLE, config.hotkeySwitchStyle);
             TryRegHotkey(HK_PREV_GAME, config.hotkeyPrevGame);
             TryRegHotkey(HK_NEXT_GAME, config.hotkeyNextGame);
+            favoritesRegistered = config.favoritesWheelEnabled && TryRegHotkey(HK_FAVORITES, config.hotkeyFavorites);
+            SendFavoritesStatus();
         }
 
-        private void TryRegHotkey(int id, string spec)
+        private void SendFavoritesStatus()
+        {
+            if (settingsForm != null && !settingsForm.IsDisposed)
+                settingsForm.PostJson(json.Serialize(new { type = "favorites-hotkey", ok = !config.favoritesWheelEnabled || favoritesRegistered }));
+        }
+
+        private bool TryRegHotkey(int id, string spec)
         {
             uint mod, vk;
             if (NativeShell.ParseHotkey(spec, out mod, out vk))
             {
-                NativeShell.RegisterHotKey(this.Handle, id, mod | NativeShell.MOD_NOREPEAT, vk);
+                return NativeShell.RegisterHotKey(this.Handle, id, mod | NativeShell.MOD_NOREPEAT, vk);
             }
+            return false;
         }
 
         protected override void WndProc(ref Message m)
@@ -697,6 +830,8 @@ namespace ViceRadioWin
                     return;
                 }
                 int id = m.WParam.ToInt32();
+                if (id == HK_FAVORITES) { ToggleFavorites(); return; }
+                if (id == HK_TOGGLE_HUD && favoritesOpen) { HideHud(); return; }
                 if (id == HK_TOGGLE_HUD)
                 {
                     if (config.holdToShowHotkey)
@@ -725,12 +860,12 @@ namespace ViceRadioWin
                 }
                 else if (id == HK_NEXT_STATION)
                 {
-                    ShowHud(true, null);
+                    ShowAfterShortcut();
                     SendAction("next-station");
                 }
                 else if (id == HK_PREV_STATION)
                 {
-                    ShowHud(true, null);
+                    ShowAfterShortcut();
                     SendAction("prev-station");
                 }
                 else if (id == HK_PLAY_PAUSE)
@@ -741,16 +876,16 @@ namespace ViceRadioWin
                 {
                     string nextMode = (config.displayMode == "gta6") ? "gta5" : "gta6";
                     SwitchDisplayMode(nextMode);
-                    ShowHud(true, null);
+                    ShowAfterShortcut();
                 }
                 else if (id == HK_PREV_GAME)
                 {
-                    ShowHud(true, null);
+                    ShowAfterShortcut();
                     SendAction("prev-game");
                 }
                 else if (id == HK_NEXT_GAME)
                 {
-                    ShowHud(true, null);
+                    ShowAfterShortcut();
                     SendAction("next-game");
                 }
                 return;
@@ -775,7 +910,7 @@ namespace ViceRadioWin
                         ShowHud(true, null);
                         SendToHud(new Dictionary<string, object> { { "type", "show-disclaimer" } });
                     }
-                    else if (!startMinimized)
+                    else if (!startMinimized && !config.gameModeEnabled)
                     {
                         ShowHud(true, null);
                     }
@@ -786,11 +921,27 @@ namespace ViceRadioWin
                         UpdateWatcherCadence();
                         NativeShell.TrimProcessWorkingSet();
                     }
+                    UpdateMiniPlayer();
+                }
+                else if (type == "open-favorites") ToggleFavorites();
+                else if (type == "manage-favorites")
+                {
+                    OpenStandaloneSettings(true);
+                }
+                else if (type == "mini-reset")
+                {
+                    config.miniX = config.miniY = null;
+                    SaveDesktopSettings();
+                }
+                else if (type == "mini-art" && !fromSettings && mini != null)
+                {
+                    mini.SetArt(Convert.ToString(msg["key"]), Convert.ToString(msg["png"]));
                 }
                 else if (type == "accept-disclaimer")
                 {
                     disclaimerPending = false;
                     config.disclaimerAccepted = true;
+                    UpdateMiniPlayer();
                     ConfigStore.Save(config);
                     lastInteractionAt = DateTime.UtcNow;
                     UpdateWatcherCadence();
@@ -835,11 +986,53 @@ namespace ViceRadioWin
                 }
                 else if (type == "request-hud-state")
                 {
+                    SendFavoritesStatus();
                     SendToHud(new Dictionary<string, object> { { "type", "request-hud-state" } });
                 }
                 else if (type == "sync-remote")
                 {
                     SendToHud(new Dictionary<string, object> { { "type", "sync-remote" } });
+                }
+                else if (type == "remote-sync-status" || type == "downloading-state")
+                {
+                    if (settingsForm != null && !settingsForm.IsDisposed && settingsForm.Visible)
+                    {
+                        settingsForm.PostJson(raw);
+                    }
+                }
+                else if (type == "tune-station")
+                {
+                    string sid = msg.ContainsKey("stationId") ? Convert.ToString(msg["stationId"]) : "";
+                    if (!string.IsNullOrEmpty(sid))
+                    {
+                        if (!fromSettings) ShowHud(true, null);
+                        SendToHud(new Dictionary<string, object> { { "type", "tune-station" }, { "stationId", sid } });
+                    }
+                }
+                else if (type == "move-custom-station")
+                {
+                    string cid = msg.ContainsKey("id") ? Convert.ToString(msg["id"]) : "";
+                    int delta = msg.ContainsKey("delta") ? Convert.ToInt32(msg["delta"]) : 0;
+                    MoveCustomStation(cid, delta);
+                }
+                else if (type == "dropped-paths")
+                {
+                    HandleDroppedPaths(msg);
+                }
+                else if (type == "remove-imported-files")
+                {
+                    if (config.importedFiles != null && config.importedFiles.Count > 0)
+                    {
+                        config.importedFiles.Clear();
+                        ConfigStore.Save(config);
+                        var scan = server.RescanLibrary();
+                        BroadcastJson(json.Serialize(new Dictionary<string, object>
+                        {
+                            { "type", "pack-rescanned" },
+                            { "config", config },
+                            { "library", scan }
+                        }));
+                    }
                 }
                 else if (type == "cache-station")
                 {
@@ -911,6 +1104,11 @@ namespace ViceRadioWin
                     isPlaying = msg.ContainsKey("isPlaying") && Convert.ToBoolean(msg["isPlaying"]);
                     string station = msg.ContainsKey("station") ? Convert.ToString(msg["station"]) : "Vice Radio";
                     string track = msg.ContainsKey("track") ? Convert.ToString(msg["track"]) : "";
+                    if (mini != null && !fromSettings)
+                    {
+                        mini.SetTrack(station, track, msg.ContainsKey("artist") ? Convert.ToString(msg["artist"]) : "",
+                            isPlaying, msg.ContainsKey("artKey") ? Convert.ToString(msg["artKey"]) : "");
+                    }
                     string tip = isPlaying ? (station + " — " + track) : "Vice Radio (OFF)";
                     if (tip.Length > 63) tip = tip.Substring(0, 60) + "...";
                     trayIcon.Text = tip;
@@ -1180,6 +1378,7 @@ namespace ViceRadioWin
                 }
                 return false;
             });
+            config.favoriteStationIDs.Remove(id);
             ConfigStore.Save(config);
             var scan = server.RescanLibrary();
             BroadcastJson(json.Serialize(new Dictionary<string, object>
@@ -1188,6 +1387,126 @@ namespace ViceRadioWin
                 { "config", config },
                 { "library", scan }
             }));
+        }
+
+        private void MoveCustomStation(string id, int delta)
+        {
+            if (string.IsNullOrWhiteSpace(id) || delta == 0 || config.customStations == null) return;
+            int idx = config.customStations.FindIndex(delegate(CustomStationConfig x)
+            {
+                return x != null && string.Equals(x.id, id, StringComparison.OrdinalIgnoreCase);
+            });
+            if (idx < 0) return;
+            int targetIdx = idx + delta;
+            if (targetIdx < 0 || targetIdx >= config.customStations.Count) return;
+
+            CustomStationConfig tmp = config.customStations[idx];
+            config.customStations[idx] = config.customStations[targetIdx];
+            config.customStations[targetIdx] = tmp;
+
+            ConfigStore.Save(config);
+            BroadcastJson(json.Serialize(new Dictionary<string, object>
+            {
+                { "type", "custom-stations-updated" },
+                { "config", config },
+                { "reordered", true },
+                { "library", server.GetLibrarySnapshot() }
+            }));
+        }
+
+        private void HandleDroppedPaths(Dictionary<string, object> msg)
+        {
+            string target = msg.ContainsKey("target") ? Convert.ToString(msg["target"]) : "pack";
+            var rawList = msg.ContainsKey("paths") ? msg["paths"] as System.Collections.ArrayList : null;
+            if (rawList == null || rawList.Count == 0) return;
+
+            if (target == "custom")
+            {
+                foreach (object item in rawList)
+                {
+                    string p = Convert.ToString(item);
+                    if (string.IsNullOrWhiteSpace(p)) continue;
+                    if (Directory.Exists(p))
+                    {
+                        int count = 0;
+                        try
+                        {
+                            foreach (string f in Directory.GetFiles(p, "*", SearchOption.AllDirectories))
+                            {
+                                string ext = Path.GetExtension(f).ToLowerInvariant();
+                                if (ext == ".ogg" || ext == ".oga" || ext == ".opus" || ext == ".m4a" || ext == ".mp3" || ext == ".wav" || ext == ".flac" || ext == ".aac" || ext == ".mp4") count++;
+                            }
+                        }
+                        catch { }
+                        if (settingsForm != null && !settingsForm.IsDisposed)
+                        {
+                            settingsForm.PostJson(json.Serialize(new Dictionary<string, object>
+                            {
+                                { "type", "picked-custom-folder" },
+                                { "path", p },
+                                { "suggestedName", Path.GetFileName(p.TrimEnd('\\', '/')) },
+                                { "audioCount", count }
+                            }));
+                        }
+                    }
+                    else if (File.Exists(p))
+                    {
+                        string ext = Path.GetExtension(p).ToLowerInvariant();
+                        if (ext == ".png" || ext == ".webp" || ext == ".jpg" || ext == ".jpeg" || ext == ".gif" || ext == ".bmp" || ext == ".svg")
+                        {
+                            if (settingsForm != null && !settingsForm.IsDisposed)
+                            {
+                                settingsForm.PostJson(json.Serialize(new Dictionary<string, object>
+                                {
+                                    { "type", "picked-custom-logo" },
+                                    { "path", p }
+                                }));
+                            }
+                        }
+                    }
+                }
+                return;
+            }
+
+            // Pack drop target: add folders to packFolders and audio files to importedFiles
+            bool changed = false;
+            foreach (object item in rawList)
+            {
+                string p = Convert.ToString(item);
+                if (string.IsNullOrWhiteSpace(p)) continue;
+                if (Directory.Exists(p))
+                {
+                    if (!config.packFolders.Exists(delegate(string s) { return s.Equals(p, StringComparison.OrdinalIgnoreCase); }))
+                    {
+                        config.packFolders.Add(p);
+                        changed = true;
+                    }
+                }
+                else if (File.Exists(p))
+                {
+                    string ext = Path.GetExtension(p).ToLowerInvariant();
+                    if (ext == ".ogg" || ext == ".oga" || ext == ".opus" || ext == ".m4a" || ext == ".mp3" || ext == ".wav" || ext == ".flac" || ext == ".aac" || ext == ".mp4")
+                    {
+                        if (!config.importedFiles.Exists(delegate(string s) { return s.Equals(p, StringComparison.OrdinalIgnoreCase); }))
+                        {
+                            config.importedFiles.Add(p);
+                            changed = true;
+                        }
+                    }
+                }
+            }
+
+            if (changed)
+            {
+                ConfigStore.Save(config);
+                var scan = server.RescanLibrary();
+                BroadcastJson(json.Serialize(new Dictionary<string, object>
+                {
+                    { "type", "pack-rescanned" },
+                    { "config", config },
+                    { "library", scan }
+                }));
+            }
         }
 
         private void SendAction(string action)
@@ -1240,6 +1559,8 @@ namespace ViceRadioWin
 
         private void CleanupAndExit()
         {
+            if (miniTimer != null) { miniTimer.Dispose(); miniTimer = null; }
+            if (mini != null) { mini.Dispose(); mini = null; }
             try { SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged; } catch { }
             try { if (watcherTimer != null) watcherTimer.Stop(); } catch { }
             try { if (hideFinishTimer != null) hideFinishTimer.Stop(); } catch { }
@@ -1252,6 +1573,7 @@ namespace ViceRadioWin
                 NativeShell.UnregisterHotKey(this.Handle, HK_SWITCH_STYLE);
                 NativeShell.UnregisterHotKey(this.Handle, HK_PREV_GAME);
                 NativeShell.UnregisterHotKey(this.Handle, HK_NEXT_GAME);
+                NativeShell.UnregisterHotKey(this.Handle, HK_FAVORITES);
             }
             catch { }
             try { if (settingsForm != null && !settingsForm.IsDisposed) { settingsForm.Close(); settingsForm.Dispose(); } } catch { }

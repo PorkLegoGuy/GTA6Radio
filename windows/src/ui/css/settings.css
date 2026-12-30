@@ -426,3 +426,42 @@ h2 {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+.drop-zone {
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+.drop-zone.drag-over {
+  border-color: var(--accent) !important;
+  box-shadow: 0 0 0 2px rgba(77, 166, 255, 0.25);
+}
+
+.st-item.playable {
+  cursor: pointer;
+  transition: border-color 140ms ease, background 140ms ease;
+}
+.st-item.playable:hover {
+  border-color: var(--border-strong);
+  background: var(--hover-bg);
+}
+.st-item.playing {
+  border-color: var(--accent);
+}
+
+.icon-btn {
+  padding: 5px 8px;
+  min-width: 28px;
+}
+
+.desktop-options .switch { flex: none; }
+.desktop-options .range { flex: 1; min-width: 80px; }
+#miniPct { width: 42px; text-align: right; font-variant-numeric: tabular-nums; }
+.fav-picker, .fav-row { gap: 8px; }
+.fav-picker .input { min-width: 0; flex: 2; }
+.fav-picker select { min-width: 0; flex: 3; width: 0; }
+.fav-row > span { width: 22px; text-align: center; }
+.fav-row img { width: 36px; height: 36px; object-fit: contain; background: #1f1a29; padding: 3px; border-radius: 6px; }
+.fav-label { flex: 1; min-width: 0; }
+.fav-label > div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fav-row .btn { font-size: 15px; padding: 4px 9px; }
+.fav-row .btn:disabled, .fav-picker .btn:disabled { opacity: .38; cursor: default; }
+.key-error { color: #e04f5f; }

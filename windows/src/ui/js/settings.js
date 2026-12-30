@@ -1,5 +1,7 @@
 import { loadMultiGameCatalog, mergeCatalogWithCustomStations, compactGameTitle, formatBytes, formatKeycapLabel, formatTime } from "./catalog.js";
 
+import { favoriteCatalog } from "./favorites.js";
+
 const $ = (id) => document.getElementById(id);
 
 function postHost(msg) {
@@ -18,7 +20,9 @@ class SettingsWindow {
     this.screens = [];
     this.selectedSourceGameId = "vi";
     this.sleepRemainingSeconds = null;
+    this.downloadingStations = new Set();
     this.feedback = "";
+    this.remoteFeedback = "";
     this.csFeedback = "";
     this.csDraft = { id: "", name: "", frequency: "108.0 FM", folderPath: "", logoPath: "", shuffle: true };
     this.recordingField = null;
@@ -38,6 +42,8 @@ class SettingsWindow {
   }
 
   async reloadAll() {
+    const prevGameId = this.config?.lastGameID;
+    const hadConfig = Boolean(this.config);
     const [baseCatalog, config, library, screens] = await Promise.all([
       loadMultiGameCatalog(),
       fetch("/api/config").then((r) => r.json()),
@@ -50,7 +56,8 @@ class SettingsWindow {
     this.screens = Array.isArray(screens) ? screens : [];
     const merged = mergeCatalogWithCustomStations(baseCatalog, config);
     this.games = merged.games || [];
-    if (config && config.lastGameID && this.games.some((g) => g.id === config.lastGameID)) {
+    if ((!hadConfig || config.lastGameID !== prevGameId || !this.games.some((g) => g.id === this.selectedSourceGameId)) &&
+        config && config.lastGameID && this.games.some((g) => g.id === config.lastGameID)) {
       this.selectedSourceGameId = config.lastGameID;
     }
   }
@@ -60,7 +67,7 @@ class SettingsWindow {
     await fetch("/api/config", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(this.config)
+      body: JSON.stringify(patch)
     });
     this.render();
   }
@@ -87,15 +94,29 @@ class SettingsWindow {
           await this.reloadAll();
           this.render();
           postHost({ type: "request-hud-state" });
+        } else if (msg.type === "open-desktop") {
+          this.tab = "desktop";
+          this.recordingField = null;
+          this.render();
+          $("contentPane").scrollTop = 0;
+        } else if (msg.type === "favorites-hotkey") {
+          this.favoritesHotkeyOK = msg.ok;
+          this._syncFavoriteHotkey();
         } else if (msg.type === "config-sync" && msg.config) {
+          this._captureCustomDraftInputs();
+          const prevGameId = this.config?.lastGameID;
           this.config = msg.config;
           if (this.baseCatalog) {
             this.games = mergeCatalogWithCustomStations(this.baseCatalog, this.config).games || [];
           }
-          if (msg.config.lastGameID && this.games.some((g) => g.id === msg.config.lastGameID)) {
-            this.selectedSourceGameId = msg.config.lastGameID;
+          if ((msg.config.lastGameID && msg.config.lastGameID !== prevGameId && this.games.some((g) => g.id === msg.config.lastGameID)) ||
+              !this.games.some((g) => g.id === this.selectedSourceGameId)) {
+            this.selectedSourceGameId = msg.config.lastGameID || "vi";
           }
           this.render();
+        } else if (msg.type === "downloading-state" && Array.isArray(msg.stationIds)) {
+          this.downloadingStations = new Set(msg.stationIds);
+          if (this.tab === "sources") this.render();
         } else if (msg.type === "screens-changed" && Array.isArray(msg.screens)) {
           this.screens = msg.screens;
           if (this.tab === "general") this.render();
@@ -123,7 +144,8 @@ class SettingsWindow {
           if (this.baseCatalog) {
             this.games = mergeCatalogWithCustomStations(this.baseCatalog, this.config).games || [];
           }
-          this.csDraft = { id: "", name: "", frequency: "108.0 FM", folderPath: "", logoPath: "", shuffle: true };
+          if (msg.reordered) this._captureCustomDraftInputs();
+          else this.csDraft = { id: "", name: "", frequency: "108.0 FM", folderPath: "", logoPath: "", shuffle: true };
           this.csFeedback = msg.savedId
             ? this.t("已保存自定义电台并开始调频播放", "Custom station saved and tuned")
             : this.t("已更新自定义电台列表", "Custom station list updated");
@@ -142,7 +164,11 @@ class SettingsWindow {
         } else if (msg.type === "import-feedback") {
           this.feedback = msg.message || "";
           this.render();
+        } else if (msg.type === "remote-sync-status") {
+          this.remoteFeedback = msg.message || "";
+          if (this.tab === "sources") this.render();
         } else if (msg.type === "cache-updated") {
+          if (msg.stationId) this.downloadingStations.delete(msg.stationId);
           this.library = await fetch("/api/library").then((r) => r.json());
           this.render();
         }
@@ -154,6 +180,8 @@ class SettingsWindow {
     $("sbNav").addEventListener("click", (e) => {
       const btn = e.target.closest(".nav-item");
       if (!btn) return;
+      this._captureCustomDraftInputs();
+      $("contentPane").scrollTop = 0;
       this.tab = btn.dataset.tab;
       this.recordingField = null;
       this.render();
@@ -189,15 +217,43 @@ class SettingsWindow {
       this.recordingField = null;
       this.savePatch({ [field]: parts.join("+") });
     });
+
+    // Native Windows Explorer drag-and-drop support (passes FileSystem handles via WebView2 postMessageWithAdditionalObjects)
+    document.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      const dz = e.target && e.target.closest ? e.target.closest(".drop-zone") : null;
+      document.querySelectorAll(".drop-zone.drag-over").forEach((el) => {
+        if (el !== dz) el.classList.remove("drag-over");
+      });
+      if (dz) dz.classList.add("drag-over");
+    });
+    document.addEventListener("dragleave", (e) => {
+      if (!e.relatedTarget) {
+        document.querySelectorAll(".drop-zone.drag-over").forEach((el) => el.classList.remove("drag-over"));
+      }
+    });
+    document.addEventListener("drop", (e) => {
+      e.preventDefault();
+      document.querySelectorAll(".drop-zone.drag-over").forEach((el) => el.classList.remove("drag-over"));
+      if (!e.dataTransfer || !e.dataTransfer.files || e.dataTransfer.files.length === 0) return;
+      const targetMode = this.tab === "custom" ? "custom" : "pack";
+      if (targetMode === "custom") this._captureCustomDraftInputs();
+      else if (this.tab !== "sources") this.tab = "sources";
+
+      if (window.chrome && window.chrome.webview && typeof window.chrome.webview.postMessageWithAdditionalObjects === "function") {
+        const files = Array.from(e.dataTransfer.files);
+        window.chrome.webview.postMessageWithAdditionalObjects(targetMode, files);
+      }
+    });
   }
 
   render() {
     if (!this.config) return;
     $("navGeneral").textContent = this.t("常规与外观", "General");
+    $("navDesktop").textContent = this.t("桌面与游戏", "Desktop & gaming");
     $("navCustom").textContent = this.t("自建电台", "Self Radio");
-    $("navPack").textContent = this.t("音频数据包", "Audio Pack");
-    $("navKeys").textContent = this.t("快捷键", "Shortcuts");
     $("navSources").textContent = this.t("音源与缓存", "Sources & Cache");
+    $("navKeys").textContent = this.t("快捷键", "Shortcuts");
     $("navAbout").textContent = this.t("关于", "About");
     $("btnQuit").textContent = this.t("退出程序", "Quit");
 
@@ -207,10 +263,10 @@ class SettingsWindow {
 
     const pane = $("contentPane");
     if (this.tab === "general") this._renderGeneral(pane);
+    else if (this.tab === "desktop") this._renderDesktop(pane);
     else if (this.tab === "custom") this._renderCustomStations(pane);
-    else if (this.tab === "pack") this._renderPack(pane);
-    else if (this.tab === "keys") this._renderKeys(pane);
     else if (this.tab === "sources") this._renderSources(pane);
+    else if (this.tab === "keys") this._renderKeys(pane);
     else this._renderAbout(pane);
   }
 
@@ -404,7 +460,7 @@ class SettingsWindow {
       ? `/api/custom-logo?path=${encodeURIComponent(d.logoPath)}`
       : "/assets/brand-mark-cutout.png";
 
-    const rowsHtml = list.map((cs) => {
+    const rowsHtml = list.map((cs, idx) => {
       const lib = scanMap[cs.id];
       const trackCount = lib
         ? ((lib.tracks?.length || 0) + (lib.djClips?.length || 0) + (lib.ads?.length || 0) + (lib.idents?.length || 0) + (lib.news?.length || 0) + (lib.continuous ? 1 : 0))
@@ -414,6 +470,8 @@ class SettingsWindow {
         : "/assets/brand-mark-cutout.png";
       const escId = String(cs.id).replace(/"/g, "&quot;");
       const escDir = String(cs.folderPath || "").replace(/"/g, "&quot;");
+      const canUp = idx > 0;
+      const canDown = idx < list.length - 1;
       return `
         <div class="cs-list-row">
           <img class="cs-list-logo" src="${logoUrl}" alt="" />
@@ -425,7 +483,12 @@ class SettingsWindow {
             </div>
             <div class="cs-list-meta">${this.t(`${trackCount} 首音频`, `${trackCount} track(s)`)} · ${cs.folderPath}</div>
           </div>
-          <div style="display:flex;gap:6px;flex-shrink:0;">
+          <div style="display:flex;gap:5px;flex-shrink:0;align-items:center;">
+            <button class="btn primary cs-btn-play" data-id="${escId}">${this.t("▶ 试听", "▶ Play")}</button>
+            ${list.length > 1 ? `
+              <button class="btn icon-btn cs-btn-move" data-id="${escId}" data-delta="-1" ${canUp ? "" : "disabled"} title="${this.t("上移", "Move Up")}">↑</button>
+              <button class="btn icon-btn cs-btn-move" data-id="${escId}" data-delta="1" ${canDown ? "" : "disabled"} title="${this.t("下移", "Move Down")}">↓</button>
+            ` : ""}
             <button class="btn cs-btn-edit" data-id="${escId}">${this.t("编辑", "Edit")}</button>
             <button class="btn cs-btn-open" data-dir="${escDir}">${this.t("目录", "Folder")}</button>
             <button class="btn danger cs-btn-del" data-id="${escId}">${this.t("删除", "Delete")}</button>
@@ -436,9 +499,9 @@ class SettingsWindow {
 
     pane.innerHTML = `
       <h2>${this.t("自建本地电台 (Self Radio)", "Custom Local Stations (Self Radio)")}</h2>
-      <div class="group">
+      <div class="group drop-zone">
         <div class="cs-editor">
-          <div id="btnPickCsLogo" class="cs-logo-picker" title="${this.t("点击选择自定义台标图片", "Click to pick custom station logo")}">
+          <div id="btnPickCsLogo" class="cs-logo-picker" title="${this.t("点击选择或直接拖入台标图片", "Click or drop station logo image")}">
             <img src="${logoPreviewSrc}" alt="Logo" />
             <div class="cs-logo-hint">${d.logoPath ? this.t("已选台标", "Logo Set") : this.t("选择台标", "Pick Logo")}</div>
           </div>
@@ -449,7 +512,7 @@ class SettingsWindow {
               <input id="inpCsFreq" class="input" style="max-width:118px;flex:0 0 118px;" value="${(d.frequency || "108.0 FM").replace(/"/g, "&quot;")}" placeholder="108.0 FM" />
             </div>
             <div class="cs-field-row">
-              <input id="inpCsFolder" class="input" value="${(d.folderPath || "").replace(/"/g, "&quot;")}" placeholder="${this.t("音频文件夹路径（支持 MP3 / FLAC / OGG / M4A / WAV）", "Audio folder path (MP3 / FLAC / OGG / M4A / WAV)")}" />
+              <input id="inpCsFolder" class="input" value="${(d.folderPath || "").replace(/"/g, "&quot;")}" placeholder="${this.t("音频文件夹路径（支持直接拖入音乐文件夹或封面图）", "Audio folder path (or drag & drop folder/logo here)")}" />
               <button id="btnPickCsFolder" class="btn">${this.t("选择文件夹", "Browse…")}</button>
             </div>
             <div class="cs-field-row" style="justify-content:space-between;padding-top:2px;">
@@ -508,6 +571,12 @@ class SettingsWindow {
       });
     };
 
+    pane.querySelectorAll(".cs-btn-play").forEach((b) => {
+      b.onclick = () => postHost({ type: "tune-station", stationId: b.dataset.id });
+    });
+    pane.querySelectorAll(".cs-btn-move").forEach((b) => {
+      b.onclick = () => postHost({ type: "move-custom-station", id: b.dataset.id, delta: Number(b.dataset.delta) });
+    });
     pane.querySelectorAll(".cs-btn-edit").forEach((b) => {
       b.onclick = () => {
         const found = list.find((x) => x.id === b.dataset.id);
@@ -532,68 +601,125 @@ class SettingsWindow {
     });
   }
 
-  _renderPack(pane) {
-    const scan = this.library || { folderSummaries: [], totalLocalFiles: 0, totalOggFiles: 0, localStations: {} };
-    const foldersHtml = (scan.folderSummaries || []).map((f) => `
-      <div class="folder-row">
-        <div>
-          <div class="folder-path">${f.path}</div>
-          <div class="folder-meta">${f.exists
-            ? this.t(`${f.stationCount} 个电台 · ${f.fileCount} 个文件`, `${f.stationCount} station(s) · ${f.fileCount} file(s)`)
-            : this.t("目录不存在", "Folder not found")}</div>
-        </div>
-        <div style="display:flex;gap:6px;flex-shrink:0;">
-          <button class="btn btn-open" data-path="${f.path.replace(/"/g, "&quot;")}">${this.t("打开", "Open")}</button>
-          <button class="btn danger btn-rm" data-path="${f.path.replace(/"/g, "&quot;")}">${this.t("移除", "Remove")}</button>
-        </div>
-      </div>
-    `).join("");
-
+  _renderDesktop(pane) {
+    const c = this.config;
+    const t = (zh, en) => this.t(zh, en);
+    const toggle = (field, label, details = "") => `
+      <div class="row">
+        <div><label class="row-label" for="${field}">${label}</label><div class="row-sub">${details}</div></div>
+        <label class="switch"><input id="${field}" type="checkbox" ${c[field] ? "checked" : ""}><span></span></label>
+      </div>`;
+    const { stations, favorites } = favoriteCatalog(this.games, c.favoriteStationIDs);
+    const ids = favorites.map(x => x.station.id);
+    const size = c.favoritesPerPage || 12;
+    const opacity = c.miniOpacity || 96;
+    const scroll = pane.scrollTop;
+    const searchActive = document.activeElement?.id === "favSearch";
     pane.innerHTML = `
-      <h2>${this.t("自定义音频包", "Custom Audio Pack")}</h2>
-      <div class="group">
-        <div class="actions-bar">
-          <button id="btnPickDir" class="btn primary">${this.t("选择文件夹", "Select Folder")}</button>
-          <button id="btnPickFiles" class="btn">${this.t("添加音频文件", "Add Audio Files")}</button>
-          <button id="btnRescan" class="btn">${this.t("重新扫描", "Rescan")}</button>
-          <button id="btnOpenDefault" class="btn">${this.t("默认目录", "Default Folder")}</button>
-        </div>
-        <div style="display:flex;gap:8px;padding-bottom:10px;">
-          <input id="inpPath" class="input" placeholder="${this.t("粘贴目录路径，例如 D:\\Downloads\\radio", "Paste folder path, e.g. D:\\Downloads\\radio")}" />
-          <button id="btnAddPath" class="btn">${this.t("添加", "Add")}</button>
-        </div>
-        <div class="rule-box">
-          <div>${this.t("支持格式：", "Formats: ")}<code>.ogg</code> <code>.m4a</code> <code>.mp3</code> <code>.flac</code> <code>.wav</code></div>
-          <div>${this.t("路径规则：", "Path layout: ")}<code>&lt;根目录&gt;/&lt;电台名称&gt;/&lt;音频文件&gt;</code></div>
-          <div>${this.t("子目录识别：", "Subfolders: ")}<code>DJ &amp; Idents</code> ${this.t("自动分类为 DJ 旁白、台呼与广告；播客目录自动归入随选收听。", "maps to DJ banter, idents & ads; podcast folders map to On Demand.")}</div>
-        </div>
-        ${this.feedback ? `<div class="notice">${this.feedback}</div>` : ""}
+      <h2>${t("桌面与游戏", "Desktop & gaming")}</h2>
+      <div class="group desktop-options">
+        ${toggle("miniPlayerEnabled", t("迷你播放器", "Mini player"), t("主界面收起后显示。拖动可定位，双击打开主界面，右键打开设置。", "Drag to move, double-click to open the radio, or right-click for settings."))}
+        ${toggle("favoritesWheelEnabled", t("跨作品收藏轮盘", "Favorites wheel"), t("汇集各代作品和自建电台的星标收藏。关闭轮盘会保留收藏。", "Use starred stations from every game and Self Radio. Turning this off keeps your favorites."))}
+        ${toggle("gameModeEnabled", t("游戏免打扰模式", "Game mode"), t("快捷键在后台切台、切作品或换样式，暂停顶部悬停呼出。同屏全屏时隐藏小窗，仍可手动呼出主界面和收藏轮盘。", "Switch stations, games or styles quietly. Top-edge hover is paused and the mini player hides on a fullscreen display. You can still open either view manually."))}
       </div>
-
-      <div class="group-title">${this.t(`已导入目录（共 ${scan.totalLocalFiles} 个本地音频文件）`, `Imported Folders (${scan.totalLocalFiles} local files)`)}</div>
-      <div class="group">
-        ${foldersHtml || `<div class="row"><div class="row-sub">${this.t("暂无导入目录", "No folders added")}</div></div>`}
-      </div>
-    `;
-
-    $("btnPickDir").onclick = () => postHost({ type: "pick-pack-folder" });
-    $("btnPickFiles").onclick = () => postHost({ type: "pick-audio-files" });
-    $("btnOpenDefault").onclick = () => postHost({ type: "open-folder", path: "" });
-    $("btnRescan").onclick = async () => {
-      this.library = await fetch("/api/rescan", { method: "POST" }).then((r) => r.json());
-      this.feedback = this.t(`扫描完成，共 ${this.library.totalLocalFiles} 个文件`, `Scanned ${this.library.totalLocalFiles} file(s)`);
-      this.render();
-    };
-    $("btnAddPath").onclick = () => {
-      const p = $("inpPath").value.trim();
-      if (p) postHost({ type: "add-pack-folder-path", path: p });
-    };
-    pane.querySelectorAll(".btn-open").forEach((b) => {
-      b.onclick = () => postHost({ type: "open-folder", path: b.dataset.path });
+      ${c.miniPlayerEnabled ? `
+        <div class="group-title">${t("迷你播放器", "Mini player")}</div>
+        <div class="group desktop-options">
+          <div class="row"><label class="row-label" for="miniLayout">${t("布局", "Layout")}</label>
+            <select class="select" id="miniLayout"><option value="bar">${t("横条", "Bar")}</option><option value="album" ${c.miniAlbumLayout ? "selected" : ""}>${t("封面", "Cover")}</option></select></div>
+          <div class="row"><label class="row-label" for="miniOpacity">${t("不透明度", "Opacity")}</label>
+            <input type="range" class="range" min="35" max="100" id="miniOpacity" value="${opacity}"><output class="row-label" id="miniPct">${opacity}%</output></div>
+          ${toggle("miniAlwaysOnTop", t("始终置顶", "Always on top"))}
+          ${toggle("miniLocked", t("锁定位置", "Lock position"))}
+          ${toggle("miniClickThrough", t("鼠标穿透", "Click through"), t("所有点击都会传给下方窗口。可从系统托盘打开设置并关闭穿透。", "Clicks pass to the window underneath. Open settings from the tray to turn this off."))}
+          <div class="row"><button id="miniReset" class="btn">${t("重置小窗位置", "Reset position")}</button></div>
+        </div>` : ""}
+      ${c.favoritesWheelEnabled ? `
+        <div class="group-title">${t("收藏轮盘", "Favorites wheel")} · ${ids.length}</div>
+        <div class="group">
+          <div class="row"><div><div id="favKey" class="row-label"></div>
+            <div class="row-sub" id="favWarning" role="status"></div></div>
+            <button class="btn" id="favOpen">${t("打开轮盘", "Open wheel")}</button></div>
+          <div class="row"><label class="row-label" for="favoritesPerPage">${t("每页台数", "Stations per page")}</label>
+            <select class="select" id="favoritesPerPage">${[8,12,16].map(n => `<option ${n === size ? "selected" : ""}>${n}</option>`).join("")}</select></div>
+          <div class="row fav-picker">
+            <input class="input" type="search" id="favSearch" placeholder="${t("搜索作品或电台", "Search games or stations")}">
+            <select class="select" id="favChoices" aria-label="${t("可添加的电台", "Available stations")}"></select>
+            <button id="favAdd" class="btn primary">${t("添加", "Add")}</button>
+          </div>
+          <div id="favRows"></div>
+        </div>` : ""}`;
+    pane.querySelectorAll(".desktop-options input[type=checkbox]").forEach(input => {
+      input.onchange = () => this.savePatch({ [input.id]: input.checked });
     });
-    pane.querySelectorAll(".btn-rm").forEach((b) => {
-      b.onclick = () => postHost({ type: "remove-pack-folder", path: b.dataset.path });
+    if (c.miniPlayerEnabled) {
+      $("miniLayout").onchange = e => this.savePatch({ miniAlbumLayout: e.target.value === "album" });
+      $("miniOpacity").oninput = e => { $("miniPct").value = e.target.value + "%"; };
+      $("miniOpacity").onchange = e => this.savePatch({ miniOpacity: Number(e.target.value) });
+      $("miniReset").onclick = () => postHost({ type: "mini-reset" });
+    }
+    if (!c.favoritesWheelEnabled) return;
+    $("favKey").textContent = c.hotkeyFavorites || "Alt+Shift+R";
+    this._syncFavoriteHotkey();
+    $("favOpen").onclick = () => postHost({ type: "open-favorites" });
+    $("favoritesPerPage").onchange = e => this.savePatch({ favoritesPerPage: Number(e.target.value) });
+    const name = s => (this.zh && s.zhName) || s.name;
+    const search = $("favSearch"), choices = $("favChoices");
+    search.value = this.favoriteSearch || "";
+    search.oninput = () => {
+      this.favoriteSearch = search.value;
+      const query = search.value.toLowerCase().trim();
+      choices.replaceChildren();
+      for (const [id, {station, game}] of stations) {
+        if (ids.includes(id)) continue;
+        const label = compactGameTitle(game, this.zh) + " · " + name(station);
+        const terms = [label, station.name, station.zhName, game.title, game.chineseTitle, station.frequency];
+        if (!terms.join(" ").toLowerCase().includes(query)) continue;
+        choices.add(new Option(label, id));
+      }
+      $("favAdd").disabled = !choices.length;
+      if (!choices.length) choices.add(new Option(t("无可添加的电台", "No matches"), ""));
+      if (this.favoriteChoice && [...choices.options].some(o => o.value === this.favoriteChoice)) choices.value = this.favoriteChoice;
+    };
+    choices.onchange = () => { this.favoriteChoice = choices.value; };
+    search.oninput();
+    const save = next => this.savePatch({ favoriteStationIDs: next });
+    $("favAdd").onclick = () => { if (choices.value) save([...ids, choices.value]); };
+    favorites.forEach(({station, game}, index) => {
+      const row = document.createElement("div");
+      row.className = "row fav-row";
+      row.innerHTML = `<span class="row-sub">${index + 1}</span><img alt=""><div class="fav-label"><div class="row-label"></div><div class="row-sub"></div></div>`;
+      row.querySelector("img").src = station.logoUrl;
+      row.querySelector(".row-label").textContent = name(station);
+      row.querySelector(".fav-label .row-sub").textContent = compactGameTitle(game, this.zh) + " · " + station.frequency;
+      for (const [delta, label, tip] of [[-1, "↑", t("上移", "Move up")], [1, "↓", t("下移", "Move down")], [0, "×", t("移除收藏", "Remove")]]) {
+        const button = document.createElement("button");
+        button.className = "btn";
+        button.title = tip;
+        button.setAttribute("aria-label", tip + " · " + name(station));
+        button.textContent = label;
+        button.disabled = index + delta < 0 || index + delta >= ids.length;
+        button.onclick = () => {
+          const next = ids.slice();
+          next.splice(index, 1);
+          if (delta) next.splice(index + delta, 0, station.id);
+          save(next);
+        };
+        row.appendChild(button);
+      }
+      $("favRows").appendChild(row);
     });
+    if (searchActive) { search.focus({preventScroll:true}); search.setSelectionRange(search.value.length, search.value.length); }
+    pane.scrollTop = scroll;
+  }
+
+  _syncFavoriteHotkey() {
+    const hint = $("favWarning");
+    if (!hint) return;
+    hint.classList.toggle("key-error", this.favoritesHotkeyOK === false);
+    hint.textContent = this.favoritesHotkeyOK === false
+      ? this.t("快捷键被占用或无效，请在「快捷键」中修改。", "Shortcut unavailable. Change it in Shortcuts.")
+      : this.t("可在「快捷键」中修改。", "Change this in Shortcuts.");
   }
 
   _renderKeys(pane) {
@@ -613,10 +739,14 @@ class SettingsWindow {
     };
 
     pane.innerHTML = `
-      <h2>${this.t("快捷键", "Keyboard Shortcuts")}</h2>
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
+        <h2 style="margin:0;">${this.t("快捷键", "Keyboard Shortcuts")}</h2>
+        <button id="btnResetKeys" class="btn">${this.t("恢复默认快捷键", "Reset Defaults")}</button>
+      </div>
       <div class="group-title">${this.t("全局快捷键（任意窗口生效）", "Global Hotkeys")}</div>
       <div class="group">
         ${row("hotkeyToggleHud", this.t("呼出 / 隐藏电台", "Show / Hide Radio HUD"), "", false)}
+        ${row("hotkeyFavorites", this.t("跨作品收藏轮盘", "Favorites wheel"), this.t("在「桌面与游戏」中开启后生效", "Enable in Desktop & gaming"), false)}
         ${row("hotkeyPrevStation", this.t("切换上一个电台", "Previous Station"), "", false)}
         ${row("hotkeyNextStation", this.t("切换下一个电台", "Next Station"), "", false)}
         ${row("hotkeyPrevGame", this.t("切换上一代作品", "Previous GTA Era"), "", false)}
@@ -632,6 +762,22 @@ class SettingsWindow {
       </div>
     `;
 
+    $("btnResetKeys").onclick = () => {
+      this.recordingField = null;
+      this.savePatch({
+        hotkeyToggleHud: "Alt+R",
+        hotkeyFavorites: "Alt+Shift+R",
+        hotkeyPrevStation: "Alt+Left",
+        hotkeyNextStation: "Alt+Right",
+        hotkeyPrevGame: "Alt+Up",
+        hotkeyNextGame: "Alt+Down",
+        hotkeyPlayPause: "Alt+P",
+        hotkeySwitchStyle: "Alt+M",
+        hudPrevKey: "ArrowLeft",
+        hudNextKey: "ArrowRight"
+      });
+    };
+
     pane.querySelectorAll(".hk-btn").forEach((b) => {
       b.onclick = () => {
         this.recordingField = b.dataset.field;
@@ -643,27 +789,58 @@ class SettingsWindow {
 
   _renderSources(pane) {
     const c = this.config;
-    const scan = this.library || { localStations: {}, cachedStations: {}, totalCacheBytes: 0 };
+    const scan = this.library || { folderSummaries: [], totalLocalFiles: 0, localStations: {}, cachedStations: {}, totalCacheBytes: 0 };
     const activeGame = this.games.find((g) => g.id === this.selectedSourceGameId) || this.games[this.games.length - 1] || { id: "vi", shortTitle: "GTA VI", stations: [] };
     const gameStations = activeGame.stations || [];
+    const importedCount = Array.isArray(c.importedFiles) ? c.importedFiles.length : 0;
+
+    const foldersHtml = (scan.folderSummaries || []).map((f) => `
+      <div class="folder-row">
+        <div>
+          <div class="folder-path">${f.path}</div>
+          <div class="folder-meta">${f.exists
+            ? this.t(`${f.stationCount} 个电台 · ${f.fileCount} 个文件`, `${f.stationCount} station(s) · ${f.fileCount} file(s)`)
+            : this.t("目录不存在", "Folder not found")}</div>
+        </div>
+        <div style="display:flex;gap:6px;flex-shrink:0;">
+          <button class="btn btn-open" data-path="${f.path.replace(/"/g, "&quot;")}">${this.t("打开", "Open")}</button>
+          <button class="btn danger btn-rm" data-path="${f.path.replace(/"/g, "&quot;")}">${this.t("移除", "Remove")}</button>
+        </div>
+      </div>
+    `).join("");
+
+    const importedRowHtml = importedCount > 0 ? `
+      <div class="folder-row">
+        <div>
+          <div class="folder-path">${this.t(`单独导入的音频文件 (${importedCount} 个)`, `Individually Imported Files (${importedCount})`)}</div>
+        </div>
+        <button id="btnClearImportedFiles" class="btn danger">${this.t("清空", "Clear")}</button>
+      </div>
+    ` : "";
 
     const gameOptions = this.games.map((g) => `<option value="${g.id}" ${g.id === activeGame.id ? "selected" : ""}>${compactGameTitle(g, this.zh)} (${g.stations.length})</option>`).join("");
 
     const stRows = gameStations.map((st) => {
       const hasLocal = Boolean(scan.localStations && scan.localStations[st.id]);
       const hasCache = Boolean(scan.cachedStations && scan.cachedStations[st.id]);
-      const statusText = hasLocal
-        ? this.t("本地", "Local")
-        : (hasCache ? this.t("缓存", "Cached") : (c.useGTAMusicFunSource || c.useCustomRemoteSource ? this.t("在线", "Stream") : this.t("演示", "Demo")));
+      const isDownloading = this.downloadingStations.has(st.id);
+      const isCurrent = c.lastStationID === st.id;
+      const statusText = isDownloading
+        ? this.t("下载中…", "Caching…")
+        : (hasLocal
+            ? this.t("本地", "Local")
+            : (hasCache ? this.t("缓存", "Cached") : (c.useGTAMusicFunSource || c.useCustomRemoteSource ? this.t("在线", "Stream") : this.t("演示", "Demo"))));
 
       let action = `<span class="tag">${statusText}</span>`;
-      if (!hasLocal && !hasCache && (c.useGTAMusicFunSource || c.useCustomRemoteSource)) {
+      if (isDownloading) {
+        action = `<button class="btn" disabled style="padding:3px 8px;font-size:11px;">…</button>`;
+      } else if (!hasLocal && !hasCache && !st.isCustomStation && (c.useGTAMusicFunSource || c.useCustomRemoteSource)) {
         action = `<button class="btn btn-cache" data-sid="${st.id}" style="padding:3px 8px;font-size:11px;">${this.t("缓存", "Cache")}</button>`;
       } else if (hasCache && !hasLocal) {
         action = `<button class="btn danger btn-clear" data-sid="${st.id}" style="padding:3px 8px;font-size:11px;">${this.t("清除", "Clear")}</button>`;
       }
       return `
-        <div class="st-item">
+        <div class="st-item playable${isCurrent ? " playing" : ""}" data-sid="${st.id}" title="${this.t("点击调频收听该电台", "Click to tune into this station")}">
           <img src="${st.logoUrl}" alt="" decoding="async" />
           <div class="st-info">
             <div class="st-name">${this.zh ? (st.zhName || st.name) : st.name}</div>
@@ -699,7 +876,26 @@ class SettingsWindow {
         </div>
       </div>
 
-      <div class="group-title">${this.t("在线音源", "Online Sources")}</div>
+      <div class="group-title">${this.t(`本地数据包（最高优先级 · 已就绪 ${scan.totalLocalFiles || 0} 个音频文件）`, `Local Audio Pack (Highest Priority · ${scan.totalLocalFiles || 0} local files)`)}</div>
+      <div class="group drop-zone">
+        <div class="actions-bar">
+          <button id="btnPickDir" class="btn primary">${this.t("选择文件夹", "Select Folder")}</button>
+          <button id="btnPickFiles" class="btn">${this.t("添加音频文件", "Add Audio Files")}</button>
+          <button id="btnRescan" class="btn">${this.t("重新扫描", "Rescan")}</button>
+          <button id="btnOpenDefault" class="btn">${this.t("默认目录", "Default Folder")}</button>
+        </div>
+        <div style="display:flex;gap:8px;padding-bottom:8px;">
+          <input id="inpPath" class="input" placeholder="${this.t("粘贴或直接拖入电台数据包目录，例如 D:\\Downloads\\radio", "Paste or drag & drop radio pack folder, e.g. D:\\Downloads\\radio")}" />
+          <button id="btnAddPath" class="btn">${this.t("添加", "Add")}</button>
+        </div>
+        <div class="rule-box">
+          <div>${this.t("格式与规则：", "Layout: ")}<code>&lt;根目录&gt;/&lt;电台名称&gt;/&lt;.ogg / .m4a / .mp3 / .flac / .wav&gt;</code> · <code>DJ &amp; Idents</code> ${this.t("自动分类为 DJ/台呼/广告，播客目录自动归入随选收听。", "maps to DJ/idents/ads; podcast folders map to On Demand.")}</div>
+        </div>
+        ${this.feedback ? `<div class="notice" style="margin-bottom:8px;">${this.feedback}</div>` : ""}
+        ${foldersHtml || importedRowHtml ? `${foldersHtml}${importedRowHtml}` : `<div class="row" style="padding-top:4px;"><div class="row-sub">${this.t("未挂载本地数据包（可点击上方按钮或直接把文件夹拖入此处）", "No local pack mounted (select above or drag & drop folders here)")}</div></div>`}
+      </div>
+
+      <div class="group-title">${this.t("在线音源与离线缓存", "Online Sources & Offline Cache")}</div>
       <div class="group">
         <div class="row">
           <div>
@@ -719,6 +915,7 @@ class SettingsWindow {
           <input id="inpRemote" class="input" value="${(c.remoteManifestOrBaseURL || "").replace(/"/g, "&quot;")}" placeholder="https://.../manifest.json" />
           <button id="btnSaveRemote" class="btn primary">${this.t("保存并同步", "Save & Sync")}</button>
         </div>
+        ${this.remoteFeedback ? `<div class="notice" style="margin-bottom:6px;">${this.remoteFeedback}</div>` : ""}
         <div class="row">
           <div>
             <div class="row-label">${this.t("自动离线缓存", "Auto-Cache")}</div>
@@ -732,7 +929,7 @@ class SettingsWindow {
       </div>
 
       <div class="group-title" style="display:flex;align-items:center;justify-content:space-between;">
-        <span>${this.t(`${compactGameTitle(activeGame, this.zh)} 电台状态 (${gameStations.length} 台)`, `${compactGameTitle(activeGame, false)} Stations (${gameStations.length})`)}</span>
+        <span>${this.t(`${compactGameTitle(activeGame, this.zh)} 电台状态 (${gameStations.length} 台 · 点击卡片可直接试听)`, `${compactGameTitle(activeGame, false)} Stations (${gameStations.length} · Click card to tune)`)}</span>
         <select id="selSourceGame" class="select">${gameOptions}</select>
       </div>
       <div class="group">
@@ -740,6 +937,32 @@ class SettingsWindow {
       </div>
     `;
 
+    // Local Pack handlers
+    $("btnPickDir").onclick = () => postHost({ type: "pick-pack-folder" });
+    $("btnPickFiles").onclick = () => postHost({ type: "pick-audio-files" });
+    $("btnOpenDefault").onclick = () => postHost({ type: "open-folder", path: "" });
+    $("btnRescan").onclick = async () => {
+      this.library = await fetch("/api/rescan", { method: "POST" }).then((r) => r.json());
+      this.feedback = this.t(`扫描完成，共 ${this.library.totalLocalFiles} 个文件`, `Scanned ${this.library.totalLocalFiles} file(s)`);
+      this.render();
+    };
+    const addTypedPath = () => {
+      const p = $("inpPath").value.trim();
+      if (p) postHost({ type: "add-pack-folder-path", path: p });
+    };
+    $("btnAddPath").onclick = addTypedPath;
+    $("inpPath").onkeydown = (e) => { if (e.key === "Enter") addTypedPath(); };
+    if ($("btnClearImportedFiles")) {
+      $("btnClearImportedFiles").onclick = () => postHost({ type: "remove-imported-files" });
+    }
+    pane.querySelectorAll(".btn-open").forEach((b) => {
+      b.onclick = () => postHost({ type: "open-folder", path: b.dataset.path });
+    });
+    pane.querySelectorAll(".btn-rm").forEach((b) => {
+      b.onclick = () => postHost({ type: "remove-pack-folder", path: b.dataset.path });
+    });
+
+    // Online Sources & Station Grid handlers
     $("selSourceGame").onchange = (e) => {
       this.selectedSourceGameId = e.target.value;
       this.render();
@@ -767,11 +990,15 @@ class SettingsWindow {
       }
       this.savePatch({ useCustomRemoteSource: on, useGTAMusicFunSource: on ? false : c.useGTAMusicFunSource });
     };
-    $("btnSaveRemote").onclick = async () => {
+    const saveRemoteUrl = async () => {
       const url = $("inpRemote").value.trim();
+      this.remoteFeedback = url ? this.t("正在同步远端音源…", "Syncing remote source…") : "";
+      const needsSync = url === c.remoteManifestOrBaseURL && c.useCustomRemoteSource;
       await this.savePatch({ remoteManifestOrBaseURL: url, useCustomRemoteSource: Boolean(url), useGTAMusicFunSource: url ? false : c.useGTAMusicFunSource });
-      if (url) postHost({ type: "sync-remote" });
+      if (url && (needsSync || !url.toLowerCase().endsWith(".json"))) postHost({ type: "sync-remote" });
     };
+    $("btnSaveRemote").onclick = saveRemoteUrl;
+    $("inpRemote").onkeydown = (e) => { if (e.key === "Enter") saveRemoteUrl(); };
     $("chkAutoCache").onchange = (e) => this.savePatch({ autoCacheEnabled: e.target.checked });
     if ($("btnClearAll")) {
       $("btnClearAll").onclick = async () => {
@@ -780,16 +1007,24 @@ class SettingsWindow {
       };
     }
     pane.querySelectorAll(".btn-cache").forEach((b) => {
-      b.onclick = () => {
-        b.disabled = true;
-        b.textContent = "…";
+      b.onclick = (e) => {
+        e.stopPropagation();
+        this.downloadingStations.add(b.dataset.sid);
+        this.render();
         postHost({ type: "cache-station", stationId: b.dataset.sid });
       };
     });
     pane.querySelectorAll(".btn-clear").forEach((b) => {
-      b.onclick = async () => {
+      b.onclick = async (e) => {
+        e.stopPropagation();
         this.library = await fetch("/api/cache/clear", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ stationId: b.dataset.sid }) }).then((r) => r.json());
         this.render();
+      };
+    });
+    pane.querySelectorAll(".st-item.playable").forEach((card) => {
+      card.onclick = (e) => {
+        if (e.target.closest("button")) return;
+        postHost({ type: "tune-station", stationId: card.dataset.sid });
       };
     });
   }
@@ -804,7 +1039,7 @@ class SettingsWindow {
         <div class="row">
           <div>
             <div class="row-label">Vice Radio Windows (Universal x64 / ARM64)</div>
-            <div class="row-sub">v1.0.18 (Build 23) · by PorkLegoGuy${archLabel}</div>
+            <div class="row-sub">v1.0.19 (Build 24) · by PorkLegoGuy${archLabel}</div>
           </div>
         </div>
         <div class="row">

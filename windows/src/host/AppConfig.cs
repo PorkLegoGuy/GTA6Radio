@@ -74,6 +74,20 @@ namespace ViceRadioWin
         public bool launchAtStartup { get; set; }
         public bool autoPlayOnLaunch { get; set; }
 
+        // 桌面功能默认关闭，升级后沿用原来的播放和快捷键行为。
+        public bool miniPlayerEnabled { get; set; }
+        public bool miniAlwaysOnTop { get; set; }
+        public bool miniClickThrough { get; set; }
+        public bool miniLocked { get; set; }
+        public bool miniAlbumLayout { get; set; }
+        public int miniOpacity { get; set; }
+        public int? miniX { get; set; }
+        public int? miniY { get; set; }
+        public bool favoritesWheelEnabled { get; set; }
+        public int favoritesPerPage { get; set; }
+        public string hotkeyFavorites { get; set; }
+        public bool gameModeEnabled { get; set; }
+
         // Global Hotkeys
         public string hotkeyToggleHud { get; set; }
         public string hotkeyNextStation { get; set; }
@@ -122,6 +136,10 @@ namespace ViceRadioWin
             launchAtStartup = false;
             autoPlayOnLaunch = true;
 
+            miniAlwaysOnTop = true;
+            miniOpacity = 96;
+            favoritesPerPage = 12;
+            hotkeyFavorites = "Alt+Shift+R";
             hotkeyToggleHud = "Alt+R";
             hotkeyNextStation = "Alt+Right";
             hotkeyPrevStation = "Alt+Left";
@@ -271,6 +289,9 @@ namespace ViceRadioWin
             if (cfg.topEdgeHoverDelayMs < 0 || cfg.topEdgeHoverDelayMs > 1500) cfg.topEdgeHoverDelayMs = 110;
             if (cfg.autoHideDelayMs < 1500 || cfg.autoHideDelayMs > 30000) cfg.autoHideDelayMs = 4500;
             if (cfg.backdropDim < 0.10 || cfg.backdropDim > 0.78) cfg.backdropDim = 0.36;
+            cfg.miniOpacity = Math.Max(35, Math.Min(100, cfg.miniOpacity));
+            if (cfg.favoritesPerPage != 8 && cfg.favoritesPerPage != 16) cfg.favoritesPerPage = 12;
+            if (string.IsNullOrWhiteSpace(cfg.hotkeyFavorites)) cfg.hotkeyFavorites = "Alt+Shift+R";
             if (string.IsNullOrEmpty(cfg.hotkeyToggleHud)) cfg.hotkeyToggleHud = "Alt+R";
             if (string.IsNullOrEmpty(cfg.hotkeyNextStation)) cfg.hotkeyNextStation = "Alt+Right";
             if (string.IsNullOrEmpty(cfg.hotkeyPrevStation)) cfg.hotkeyPrevStation = "Alt+Left";

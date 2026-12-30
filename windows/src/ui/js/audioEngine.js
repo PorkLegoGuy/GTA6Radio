@@ -224,6 +224,8 @@ export class RadioAudioController {
     this.customTrackIndex = 0;
     this.customTrackCount = 0;
     this.isCustomPaused = false;
+    this.episodePaused = false;
+    this.miniArtKey = null;
     this.currentSegmentKind = "off";
     this.currentSourceStatus = "demo";
     this.staticFlashCounter = 0;
@@ -238,6 +240,7 @@ export class RadioAudioController {
     // Libraries & Remote Manifest
     this.scanResult = null;
     this.remoteManifest = null;
+    this.remoteSyncSequence = 0;
     this.librariesByStation = new Map();
     this.customEpisodes = [];
     this.downloadingStations = new Set();
@@ -473,7 +476,10 @@ export class RadioAudioController {
   }
 
   async syncCustomRemoteSource() {
+    const sequence = ++this.remoteSyncSequence;
     const url = (this.config.remoteManifestOrBaseURL || "").trim();
+    const stale = () => sequence !== this.remoteSyncSequence || !this.config.useCustomRemoteSource ||
+      (this.config.remoteManifestOrBaseURL || "").trim() !== url;
     if (!url) {
       this.remoteManifest = null;
       this.lastSyncMessage = this.config.language === "zh" ? "请先输入自定义远端源地址" : "Enter a custom remote URL first";
@@ -485,6 +491,7 @@ export class RadioAudioController {
         const resp = await fetch(`/api/proxy-manifest?url=${encodeURIComponent(url)}`);
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
         const manifest = await resp.json();
+        if (stale()) return;
         this.remoteManifest = manifest;
         this.rebuildLibraries();
         const stCount = (manifest.stations || []).length;
@@ -493,12 +500,19 @@ export class RadioAudioController {
           ? `已同步 ${stCount} 个电台、${podCount} 期播客并立即生效`
           : `Synced ${stCount} station(s) & ${podCount} podcast(s)`;
       } catch (err) {
+        if (stale()) return;
         this.lastSyncMessage = this.config.language === "zh" ? `同步失败：${err.message}` : `Sync error: ${err.message}`;
       }
     } else {
       this.remoteManifest = null;
       this.rebuildLibraries();
       this.lastSyncMessage = this.config.language === "zh" ? "已连接自定义音频目录并生效" : "Connected base audio URL";
+    }
+    if (window.chrome && window.chrome.webview) {
+      window.chrome.webview.postMessage(JSON.stringify({
+        type: "remote-sync-status",
+        message: this.lastSyncMessage
+      }));
     }
     this._emit();
   }
@@ -654,15 +668,13 @@ export class RadioAudioController {
 
   _findCachedLocalUrl(cachedLib, relPath) {
     if (!cachedLib) return null;
-    const targetName = String(relPath || "").split("/").pop().toLowerCase();
-    for (const clip of this._allClips(cachedLib)) {
-      if (!clip.localUrl) continue;
-      const r = String(clip.relativePath || "").toLowerCase();
-      if (r === String(relPath || "").toLowerCase() || r.endsWith("/" + targetName) || r === targetName) {
-        return clip.localUrl;
-      }
-    }
-    return null;
+    const normalize = path => String(path || "").replace(/\\/g, "/").replace(/^\/+/, "").toLowerCase();
+    let target = normalize(relPath);
+    const prefix = normalize(cachedLib.stationId) + "/";
+    if (target.startsWith(prefix)) target = target.slice(prefix.length);
+    if (!target) return null;
+    const match = this._allClips(cachedLib).find(clip => clip.localUrl && normalize(clip.relativePath) === target);
+    return match?.localUrl || null;
   }
 
   _allClips(lib) {
@@ -726,11 +738,20 @@ export class RadioAudioController {
   togglePlayPause() {
     if (!this.isPlaying) {
       if (this.activeTier === "onDemand" && this.currentEpisode) {
-        this.playEpisode(this.currentEpisode);
+        if (this.episodePaused && this.primaryDeck.src) {
+          this._ensureAudioGraph();
+          this.episodePaused = false;
+          this.isPlaying = true;
+          this.primaryDeck.play().catch(() => { });
+          this._syncTimers();
+          this._updateMediaSession();
+          this._emit();
+        } else this.playEpisode(this.currentEpisode);
       } else if (this.isCustomStationControllable && this.isCustomPaused && this.primaryDeck && this.primaryDeck.src) {
         this._ensureAudioGraph();
         this.isCustomPaused = false;
         this.isPlaying = true;
+        if (this.activeOverlaySegment && this.overlayDeck.src) this.overlayDeck.play().catch(() => { });
         this.primaryDeck.play().catch(() => { });
         this._syncTimers();
         this._updateMediaSession();
@@ -738,10 +759,13 @@ export class RadioAudioController {
       } else {
         this.tuneToStation(this.currentStation, true);
       }
-    } else if (this.isCustomStationControllable && this.primaryDeck && this.primaryDeck.src) {
-      // Pause custom station track in-place so resuming continues from exact position!
+    } else if ((this.activeTier === "onDemand" || this.isCustomStationControllable) && this.primaryDeck?.src) {
+      // 已播放或手动定位后，迟到的元数据不能再把进度重置到首次调台的位置。
+      if (this.primaryDeck.currentTime > 0) this.primaryDeck._vicePendingSeek = 0;
       this.primaryDeck.pause();
-      this.isCustomPaused = true;
+      this.episodePaused = this.activeTier === "onDemand";
+      this.isCustomPaused = !this.episodePaused;
+      if (this.activeOverlaySegment) this.overlayDeck.pause();
       this.isPlaying = false;
       this.isBuffering = false;
       this._syncTimers();
@@ -788,7 +812,7 @@ export class RadioAudioController {
   turnRadioOff() {
     this.sleepTimerRemainingSeconds = null;
     this.sleepFadeTriggered = false;
-    this.isCustomPaused = false;
+    this.isCustomPaused = this.episodePaused = false;
     this._stopAllAudio();
     this.isPlaying = false;
     this.isBuffering = false;
@@ -809,7 +833,7 @@ export class RadioAudioController {
     this._ensureAudioGraph();
     this.activeTier = "liveRadio";
     this.currentEpisode = null;
-    this.isCustomPaused = false;
+    this.episodePaused = this.isCustomPaused = false;
     this._stopOverlayAndTimers();
 
     this.currentStation = station;
@@ -1241,6 +1265,7 @@ export class RadioAudioController {
     this._ensureAudioGraph();
     this._stopOverlayAndTimers();
     this.activeTier = "onDemand";
+    this.episodePaused = this.isCustomPaused = false;
     this.currentEpisode = ep;
     this.episodeElapsed = 0;
     this.episodeDuration = ep.duration || 600;
@@ -1467,7 +1492,7 @@ export class RadioAudioController {
   _setupMediaSession() {
     if (!("mediaSession" in navigator)) return;
     navigator.mediaSession.setActionHandler("play", () => { if (!this.isPlaying) this.togglePlayPause(); });
-    navigator.mediaSession.setActionHandler("pause", () => { if (this.isPlaying) this.turnRadioOff(); });
+    navigator.mediaSession.setActionHandler("pause", () => { if (this.isPlaying) this.togglePlayPause(); });
     navigator.mediaSession.setActionHandler("nexttrack", () => {
       if (this.activeTier === "onDemand") this.stepEpisode(1);
       else if (this.isCustomStationControllable) this.stepCustomTrack(1);
@@ -1478,6 +1503,24 @@ export class RadioAudioController {
       else if (this.isCustomStationControllable) this.stepCustomTrack(-1);
       else window.dispatchEvent(new CustomEvent("vice-step-station", { detail: -1 }));
     });
+  }
+
+  _sendMiniArt(key) {
+    if (!this.config.miniPlayerEnabled || !key || !key.startsWith("/") || key.startsWith("//")) { this.miniArtKey = null; return; }
+    if (this.miniArtKey === key) return;
+    this.miniArtKey = key;
+    const image = new Image();
+    image.onload = () => {
+      if (this.miniArtKey !== key || !this.config.miniPlayerEnabled) return;
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 192;
+      const factor = 192 / Math.max(1, image.naturalWidth, image.naturalHeight);
+      const w = image.naturalWidth * factor, h = image.naturalHeight * factor;
+      canvas.getContext("2d").drawImage(image, (192 - w) / 2, (192 - h) / 2, w, h);
+      window.chrome.webview.postMessage(JSON.stringify({ type:"mini-art", key, png:canvas.toDataURL("image/png").split(",")[1] }));
+    };
+    image.onerror = () => { if (this.miniArtKey === key) this.miniArtKey = null; };
+    image.src = key;
   }
 
   _updateMediaSession() {
@@ -1505,14 +1548,20 @@ export class RadioAudioController {
       }
     }
     if (window.chrome && window.chrome.webview) {
+      const ep = this.activeTier === "onDemand" && this.currentEpisode;
+      const st = this.currentStation;
+      const artKey = ep ? "/assets/StationLogos/" + (ep.artworkName || "gta-vi-badge") + ".png" : (this.currentCoverUrl || st?.logoUrl || "");
       window.chrome.webview.postMessage(JSON.stringify({
         type: "now-playing",
+        artKey,
+        artist: ep ? ep.host : this.currentArtist,
         isPlaying: this.isPlaying,
         gameId: this.currentGame ? this.currentGame.id : "vi",
-        station: this.currentStation ? this.currentStation.name : "Vice Radio",
-        track: this.currentTrackTitle,
+        station: ep ? ep.showName : ((this.config.language === "zh" && st?.zhName) || st?.name || "Vice Radio"),
+        track: ep ? ep.title : this.currentTrackTitle,
         sleepTimerRemainingSeconds: this.sleepTimerRemainingSeconds
       }));
+      this._sendMiniArt(artKey);
     }
   }
 

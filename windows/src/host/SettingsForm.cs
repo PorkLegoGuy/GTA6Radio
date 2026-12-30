@@ -20,10 +20,17 @@ namespace ViceRadioWin
         private readonly Action<string> onWebMessage;
         private readonly Action onFormClosed;
         private WebView2 webView;
+        private bool openDesktop;
+        public void OpenDesktop()
+        {
+            openDesktop = !ready;
+            if (ready) PostJson(new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(new { type = "open-desktop" }));
+        }
+
         private bool ready = false;
         private bool webInitialized = false;
 
-        public SettingsForm(string baseUrl, string icoPath, CoreWebView2Environment sharedEnv, Action<string> onWebMessage, Action onFormClosed)
+        public SettingsForm(string baseUrl, string icoPath, CoreWebView2Environment sharedEnv, Screen preferredScreen, Action<string> onWebMessage, Action onFormClosed)
         {
             this.baseUrl = baseUrl;
             this.sharedEnv = sharedEnv;
@@ -35,10 +42,24 @@ namespace ViceRadioWin
 
             this.Text = "Vice Radio — 设置";
             this.FormBorderStyle = FormBorderStyle.Sizable;
-            this.StartPosition = FormStartPosition.CenterScreen;
             this.AutoScaleMode = AutoScaleMode.None;
-            this.MinimumSize = new Size((int)(700 * dpi), (int)(520 * dpi));
-            this.ClientSize = new Size((int)(840 * dpi), (int)(630 * dpi));
+            int winW = (int)(860 * dpi);
+            int winH = (int)(650 * dpi);
+            this.MinimumSize = new Size((int)(720 * dpi), (int)(520 * dpi));
+            this.ClientSize = new Size(winW, winH);
+            if (preferredScreen != null)
+            {
+                Rectangle wa = preferredScreen.WorkingArea;
+                this.StartPosition = FormStartPosition.Manual;
+                this.Location = new Point(
+                    wa.Left + Math.Max(0, (wa.Width - winW) / 2),
+                    wa.Top + Math.Max(0, (wa.Height - winH) / 2)
+                );
+            }
+            else
+            {
+                this.StartPosition = FormStartPosition.CenterScreen;
+            }
             this.BackColor = dark ? Color.FromArgb(18, 16, 22) : Color.FromArgb(245, 245, 248);
             this.ShowInTaskbar = true;
 
@@ -115,11 +136,43 @@ namespace ViceRadioWin
                 webView.CoreWebView2.Settings.IsStatusBarEnabled = false;
                 webView.CoreWebView2.WebMessageReceived += delegate(object ws, CoreWebView2WebMessageReceivedEventArgs we)
                 {
+                    // Support native drag-and-drop of folders/images from Windows Explorer into Settings!
+                    try
+                    {
+                        if (we.AdditionalObjects != null && we.AdditionalObjects.Count > 0)
+                        {
+                            var rawMsg = we.TryGetWebMessageAsString();
+                            string dropTarget = (rawMsg != null && rawMsg.Contains("custom")) ? "custom" : "pack";
+                            var paths = new System.Collections.Generic.List<string>();
+                            foreach (object obj in we.AdditionalObjects)
+                            {
+                                var fileInfo = obj as CoreWebView2File;
+                                if (fileInfo != null && !string.IsNullOrEmpty(fileInfo.Path))
+                                {
+                                    paths.Add(fileInfo.Path);
+                                }
+                            }
+                            if (paths.Count > 0 && onWebMessage != null)
+                            {
+                                var ser = new System.Web.Script.Serialization.JavaScriptSerializer();
+                                string payload = ser.Serialize(new System.Collections.Generic.Dictionary<string, object>
+                                {
+                                    { "type", "dropped-paths" },
+                                    { "target", dropTarget },
+                                    { "paths", paths }
+                                });
+                                onWebMessage(payload);
+                                return;
+                            }
+                        }
+                    }
+                    catch { }
                     if (onWebMessage != null) onWebMessage(we.TryGetWebMessageAsString());
                 };
                 webView.CoreWebView2.NavigationCompleted += delegate
                 {
                     ready = true;
+                    if (openDesktop) OpenDesktop();
                     ApplyCurrentTheme();
                     PostJson("{\"type\":\"runtime-info\",\"arch\":\"" + NativeShell.GetCurrentProcessArchTag() + "\"}");
                 };

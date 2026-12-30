@@ -8,6 +8,8 @@ Vice Radio 是一款免费的非官方 GTA 电台播放器。选一部作品，�
 
 ## 下载与安装
 
+**[Windows v1.0.19 · 构建 24](https://github.com/PorkLegoGuy/GTA6Radio/releases/tag/v1.0.19)** 新增迷你播放器、跨作品收藏轮盘和游戏免打扰模式。可在「设置 → 桌面与游戏」中分别开启。
+
 **[v1.0.18 · Build 23](https://github.com/PorkLegoGuy/GTA6Radio/releases/tag/v1.0.18)** 新增安卓车机精简版。手机和车机分别提供安装包，可以在同一台设备上共存。
 
 | 设备 | 系统要求 | 下载安装包 | 安装提示 |
@@ -16,7 +18,7 @@ Vice Radio 是一款免费的非官方 GTA 电台播放器。选一部作品，�
 | Android 手机、平板 | Android 8.0+，ARM 32 / 64 位 | [手机轻量版 APK](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.18/ViceRadio-Android-universal-test.apk) | 含望尻相机，调试签名 |
 | iPhone、iPad | iOS / iPadOS 17.0+ | [下载 IPA](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.18/ViceRadio-iOS-unsigned.ipa) | 需自行签名安装，也可用 Xcode 编译 |
 | Mac | macOS 14.0+，Apple 芯片 | [下载 DMG](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.18/ViceRadio-macOS-arm64-adhoc.dmg) | 拖入「应用程序」；ad hoc 签名，未公证 |
-| Windows 电脑 | Windows 10 / 11，x64 或 ARM64 | [下载 EXE](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.18/ViceRadio-Setup.exe) | 运行安装程序，支持覆盖更新 |
+| Windows 电脑 | Windows 10 / 11，x64 或 ARM64 | [下载 EXE · v1.0.19](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-Setup.exe) | 运行安装程序，支持覆盖更新 |
 
 ### iOS、macOS 与 Android 轻量测试版
 
@@ -150,6 +152,7 @@ iOS、Android、macOS 和 Windows 均支持 **Self Radio**。以安卓端为例�
 | 长按呼出，松开隐藏 | `Alt + R` | `Option + R` |
 | 上一个 / 下一个电台 | `Alt + ← / →` | `Option + ← / →` |
 | 上一部 / 下一部作品 | `Alt + ↑ / ↓` | `Option + ↑ / ↓` |
+| 打开或关闭跨作品收藏轮盘（需先开启） | `Alt + Shift + R` | — |
 | 开关广播 | `Alt + P` | `Option + 空格` |
 | 切换横排与轮盘 | `Alt + M` | `Option + Shift + G` |
 
@@ -158,6 +161,14 @@ iOS、Android、macOS 和 Windows 均支持 **Self Radio**。以安卓端为例�
 **macOS**　从菜单栏打开「音源与音频包」，统一管理在线音源、离线缓存和本地目录。支持系统媒体键和控制中心，底部作品栏位于程序坞上方。
 
 **Windows**　从系统托盘打开设置，可修改快捷键和呼出方式。显示电台界面时，用左右键或滚轮切台，上下键切换收藏、电台和点播，`Ctrl + 滚轮` 调节音量，`Esc` 收起界面。
+
+### Windows 桌面与游戏
+
+左键单击系统托盘里的 Vice Radio 图标，进入「桌面与游戏」。以下三项默认关闭，勾选后立即生效，重启后仍会保留。
+
+- **迷你播放器**支持横条与封面布局。拖动可移动，双击打开主界面，右键进入设置。可调整不透明度、置顶和锁定位置。开启鼠标穿透后，可从托盘进入设置恢复点击。
+- **跨作品收藏轮盘**与主界面共用星标，可搜索并排列各代电台和自建台，每页显示 8、12 或 16 台。按 `Alt + Shift + R` 呼出，滚轮或方向键选择，回车收听，`Page Up / Page Down` 翻页，`Esc` 退出。关闭轮盘会保留收藏。
+- **游戏免打扰模式**让切台、切换作品和切换样式的快捷键在后台生效，暂停顶部悬停呼出。前台窗口全屏时，同屏小窗自动隐藏，退出全屏后恢复。仍可手动呼出电台或收藏轮盘。
 
 ## 音源与离线收听
 
