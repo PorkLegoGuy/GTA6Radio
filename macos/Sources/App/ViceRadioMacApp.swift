@@ -5,6 +5,10 @@ import Combine
 @MainActor
 final class ViceRadioMacAppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?
+    private let desktopItem = NSMenuItem()
+    private let favoritesItem = NSMenuItem()
+    private let miniItem = NSMenuItem()
+    private let quietItem = NSMenuItem()
     private var menuSettingsItem: NSMenuItem?
     private var menuToggleHudItem: NSMenuItem?
     private var menuPlayPauseItem: NSMenuItem?
@@ -42,6 +46,7 @@ final class ViceRadioMacAppDelegate: NSObject, NSApplicationDelegate {
         _ = OverlayPanelController.shared
         if !isRunningTests {
             MacHotkeyManager.shared.refreshAll()
+            MacMiniPlayer.shared.start(audio)
         }
 
         setupMenuBar()
@@ -140,6 +145,15 @@ final class ViceRadioMacAppDelegate: NSObject, NSApplicationDelegate {
         menuQuitItem = miQuit
 
         menu.addItem(miSettings)
+        desktopItem.action = #selector(openDesktop)
+        miniItem.action = #selector(toggleMini)
+        favoritesItem.action = #selector(openFavorites)
+        quietItem.action = #selector(toggleQuiet)
+        for item in [desktopItem, miniItem, favoritesItem, quietItem] {
+            item.target = self
+            menu.addItem(item)
+        }
+        menu.addItem(.separator())
         menu.addItem(miToggleHud)
         menu.addItem(.separator())
         menu.addItem(miPlayPause)
@@ -184,6 +198,13 @@ final class ViceRadioMacAppDelegate: NSObject, NSApplicationDelegate {
         let zh = cfg.isChinese
         let hk = cfg.hotkeyToggleHud
 
+        desktopItem.title = zh ? "桌面与游戏…" : "Desktop & Games…"
+        miniItem.title = zh ? "迷你播放器" : "Mini Player"
+        miniItem.state = cfg.desktop.miniPlayer ? .on : .off
+        quietItem.title = zh ? "游戏免打扰" : "Game Mode"
+        quietItem.state = cfg.desktop.gameMode ? .on : .off
+        favoritesItem.title = (zh ? "收藏轮盘" : "Favorites Wheel") + " (" + cfg.desktop.shortcut + ")"
+        favoritesItem.isHidden = !cfg.desktop.favoritesWheel
         menuSettingsItem?.title = zh ? "设置… / Settings" : "Settings…"
         menuToggleHudItem?.title = (zh ? "显示 / 隐藏电台 HUD" : "Show / Hide Radio HUD") + " (\(hk))"
         menuPlayPauseItem?.title = audio.isPlaying
@@ -272,6 +293,13 @@ final class ViceRadioMacAppDelegate: NSObject, NSApplicationDelegate {
     }
     @objc private func toggleStartup() {
         MacAudioController.shared.updateConfig { $0.launchAtStartup.toggle() }
+    }
+    @objc private func openDesktop() { MacSettingsWindowController.shared.showDesktop() }
+    @objc private func openFavorites() { OverlayPanelController.shared.toggleFavorites() }
+    @objc private func toggleMini() { MacAudioController.shared.updateConfig { $0.desktop.miniPlayer.toggle() } }
+    @objc private func toggleQuiet() {
+        MacAudioController.shared.updateConfig { $0.desktop.gameMode.toggle() }
+        MacHotkeyManager.shared.syncTopEdgeTimer()
     }
     @objc private func quitApp() {
         NSApp.terminate(nil)

@@ -11,6 +11,8 @@ final class OverlayPanel: NSPanel {
 final class OverlayPanelController: ObservableObject {
     static let shared = OverlayPanelController()
 
+    @Published var showingFavorites = false
+    @Published var favoriteSelection = MacFavoriteSelection()
     @Published var hoveredWheelSlot: MacWheelSlot?
     @Published var volumeToastText: String?
     @Published var isShowingDisclaimer: Bool = false
@@ -65,11 +67,33 @@ final class OverlayPanelController: ObservableObject {
         }
     }
 
-    func showHud(activate: Bool = true) {
+    func toggleFavorites() {
+        let audio = MacAudioController.shared
+        guard audio.config.desktop.favoritesWheel, audio.config.disclaimerAccepted, !isShowingDisclaimer else { return }
+        if showingFavorites && isHudVisible { hideHud(); return }
+        favoriteSelection.index = audio.orderedFavorites.firstIndex { $0.id == audio.currentStation.id } ?? 0
+        showHud(favorites: true)
+    }
+
+    func moveFavorite(_ delta: Int, page: Bool = false) {
+        let audio = MacAudioController.shared
+        favoriteSelection.index = favoriteSelection.next(delta, count: audio.orderedFavorites.count,
+                                                         pageSize: audio.config.desktop.slots, paging: page)
+    }
+
+    func confirmFavorite(_ item: MacFavorite) {
+        MacAudioController.shared.tuneFavorite(item)
+        hideHud()
+    }
+
+    func showHud(activate: Bool = true, favorites: Bool = false) {
+        showingFavorites = favorites
+        pointerOnControls = false
         resizeToActiveScreen()
         hoveredWheelSlot = nil
         lastInteractionAt = Date()
         isHudVisible = true
+        MacMiniPlayer.shared.updateVisibility()
 
         panel.alphaValue = 0
         if activate {
@@ -90,6 +114,7 @@ final class OverlayPanelController: ObservableObject {
     func hideHud() {
         guard isHudVisible, !isShowingDisclaimer else { return }
         isHudVisible = false
+        MacMiniPlayer.shared.updateVisibility()
         pointerOnControls = false
         hoveredWheelSlot = nil
         stopAutoHideTimer()
@@ -102,6 +127,7 @@ final class OverlayPanelController: ObservableObject {
             Task { @MainActor [weak self] in
                 guard let self, !self.isHudVisible else { return }
                 self.panel.orderOut(nil)
+                self.showingFavorites = false
             }
         })
     }
@@ -206,7 +232,7 @@ final class OverlayPanelController: ObservableObject {
             Task { @MainActor [weak self] in
                 guard let self, self.isHudVisible else { return }
                 let cfg = MacAudioController.shared.config
-                if self.isShowingDisclaimer || !cfg.autoHideEnabled || self.pointerOnControls {
+                if self.isShowingDisclaimer || self.showingFavorites || !cfg.autoHideEnabled || self.pointerOnControls {
                     self.lastInteractionAt = Date()
                     return
                 }
@@ -249,7 +275,8 @@ final class OverlayPanelController: ObservableObject {
                 let d = abs(ev.scrollingDeltaX) > abs(ev.scrollingDeltaY) ? ev.scrollingDeltaX : ev.scrollingDeltaY
                 if abs(d) > 0.2 {
                     self.lastWheelStepAt = now
-                    MacAudioController.shared.stepActive(delta: d < 0 ? 1 : -1)
+                    if self.showingFavorites { self.moveFavorite(d < 0 ? 1 : -1) }
+                    else { MacAudioController.shared.stepActive(delta: d < 0 ? 1 : -1) }
                 }
             }
             return ev
@@ -277,6 +304,19 @@ final class OverlayPanelController: ObservableObject {
 
         if ev.keyCode == 53 { // Esc
             hideHud()
+            return true
+        }
+        if showingFavorites {
+            switch ev.keyCode {
+            case 123, 126: moveFavorite(-1)
+            case 124, 125: moveFavorite(1)
+            case 116: moveFavorite(-1, page: true)
+            case 121: moveFavorite(1, page: true)
+            case 36, 76, 49:
+                let items = audio.orderedFavorites
+                if items.indices.contains(favoriteSelection.index) { confirmFavorite(items[favoriteSelection.index]) }
+            default: return false
+            }
             return true
         }
         if ev.keyCode == 123 || (!chars.isEmpty && chars == prevKey) { // Left
@@ -345,6 +385,8 @@ private struct MacHudRootView: View {
 
             if overlayState.isShowingDisclaimer {
                 firstLaunchDisclaimerCard
+            } else if overlayState.showingFavorites {
+                MacFavoritesWheel(audio: controller, overlay: overlayState)
             } else if controller.config.displayMode == "gta5" {
                 MacGTA5WheelView(
                     controller: controller,
@@ -371,7 +413,7 @@ private struct MacHudRootView: View {
                 return max(88, dockHeight + 18)
             }()
 
-            if !overlayState.isShowingDisclaimer {
+            if !overlayState.isShowingDisclaimer && !overlayState.showingFavorites {
                 VStack(spacing: 0) {
                     Spacer(minLength: 0)
                     ZStack(alignment: .bottom) {

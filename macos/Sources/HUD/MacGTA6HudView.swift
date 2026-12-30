@@ -427,13 +427,8 @@ struct MacGTA6HudView: View {
             Text(formatSeconds(elapsed))
                 .font(.system(size: 11, design: .monospaced))
                 .foregroundStyle(.white.opacity(0.85))
-            Slider(
-                value: Binding(
-                    get: { elapsed },
-                    set: { controller.seekCustomTrack(to: $0) }
-                ),
-                in: 0...total
-            )
+            MacPlaybackSlider(elapsed: elapsed, total: total, seek: controller.seekCustomTrack)
+                .id("\(controller.currentStation.id)-\(controller.customTrackIndex)")
             .frame(width: 190)
             Text(formatSeconds(total))
                 .font(.system(size: 11, design: .monospaced))
@@ -451,13 +446,8 @@ struct MacGTA6HudView: View {
             Text(formatSeconds(controller.episodeElapsed))
                 .font(.system(size: 11, design: .monospaced))
                 .foregroundStyle(.white.opacity(0.85))
-            Slider(
-                value: Binding(
-                    get: { controller.episodeElapsed },
-                    set: { controller.seekEpisode(to: $0) }
-                ),
-                in: 0...total
-            )
+            MacPlaybackSlider(elapsed: controller.episodeElapsed, total: total, seek: controller.seekEpisode)
+                .id(episode.id)
             .frame(width: 200)
             Text(formatSeconds(total))
                 .font(.system(size: 11, design: .monospaced))
@@ -475,5 +465,24 @@ struct MacGTA6HudView: View {
         let m = (sec % 3600) / 60
         let r = sec % 60
         return h > 0 ? String(format: "%d:%02d:%02d", h, m, r) : String(format: "%02d:%02d", m, r)
+    }
+}
+
+private struct MacPlaybackSlider: View {
+    let elapsed: Double
+    let total: Double
+    let seek: (Double) -> Void
+    @State private var draft: Double?
+    @State private var dragging = false
+    var body: some View {
+        Slider(value: Binding(get: { min(total, max(0, draft ?? elapsed)) }, set: { position in
+            if dragging { draft = position } else { seek(position) }
+        }), in: 0...total, onEditingChanged: { editing in
+            dragging = editing
+            if !editing, let position = draft {
+                draft = nil
+                seek(position)
+            }
+        })
     }
 }

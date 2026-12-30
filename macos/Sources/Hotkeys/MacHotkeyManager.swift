@@ -20,6 +20,7 @@ final class MacHotkeyManager {
     private static let idSwitchStyle: UInt32 = 5
     private static let idPrevGame: UInt32 = 6
     private static let idNextGame: UInt32 = 7
+    private static let idFavorites: UInt32 = 8
 
     private var eventHandlerRef: EventHandlerRef?
     private var hotKeyRefs: [EventHotKeyRef?] = []
@@ -41,7 +42,7 @@ final class MacHotkeyManager {
         topEdgeTimer = nil
 
         let cfg = MacAudioController.shared.config
-        guard cfg.displayMode == "gta6", cfg.topEdgeTriggerEnabled else {
+        guard !cfg.desktop.gameMode, cfg.displayMode == "gta6", cfg.topEdgeTriggerEnabled else {
             topEdgeEnteredAt = nil
             return
         }
@@ -62,7 +63,7 @@ final class MacHotkeyManager {
             return
         }
         let cfg = MacAudioController.shared.config
-        guard cfg.displayMode == "gta6", cfg.topEdgeTriggerEnabled else {
+        guard !cfg.desktop.gameMode, cfg.displayMode == "gta6", cfg.topEdgeTriggerEnabled else {
             topEdgeEnteredAt = nil
             return
         }
@@ -140,7 +141,7 @@ final class MacHotkeyManager {
         hotKeyRefs.removeAll()
 
         let cfg = MacAudioController.shared.config
-        let mapping: [(UInt32, String)] = [
+        var mapping: [(UInt32, String)] = [
             (Self.idToggleHud, cfg.hotkeyToggleHud),
             (Self.idNextStation, cfg.hotkeyNextStation),
             (Self.idPrevStation, cfg.hotkeyPrevStation),
@@ -150,6 +151,7 @@ final class MacHotkeyManager {
             (Self.idNextGame, cfg.hotkeyNextGame)
         ]
 
+        if cfg.desktop.favoritesWheel { mapping.append((Self.idFavorites, cfg.desktop.shortcut)) }
         for (id, spec) in mapping {
             guard let parsed = Self.parseHotkey(spec) else { continue }
             var ref: EventHotKeyRef?
@@ -165,8 +167,13 @@ final class MacHotkeyManager {
         let audio = MacAudioController.shared
         let panel = OverlayPanelController.shared
 
+        guard audio.config.disclaimerAccepted else { return }
         switch id {
+        case Self.idFavorites where !isRelease:
+            holdToggleActive = false
+            panel.toggleFavorites()
         case Self.idToggleHud:
+            if panel.showingFavorites && !isRelease { panel.hideHud() }
             if audio.config.holdToShowHotkey {
                 if !isRelease {
                     holdToggleActive = true
@@ -181,10 +188,10 @@ final class MacHotkeyManager {
                 panel.toggleHud()
             }
         case Self.idNextStation where !isRelease:
-            if !panel.isHudVisible { panel.showHud(activate: false) }
+            if !audio.config.desktop.gameMode && !panel.isHudVisible { panel.showHud(activate: false) }
             audio.stepActive(delta: 1)
         case Self.idPrevStation where !isRelease:
-            if !panel.isHudVisible { panel.showHud(activate: false) }
+            if !audio.config.desktop.gameMode && !panel.isHudVisible { panel.showHud(activate: false) }
             audio.stepActive(delta: -1)
         case Self.idPlayPause where !isRelease:
             audio.togglePlayPause()
@@ -192,19 +199,19 @@ final class MacHotkeyManager {
             let next = audio.config.displayMode == "gta6" ? "gta5" : "gta6"
             audio.updateConfig { $0.displayMode = next }
             syncTopEdgeTimer()
-            if !panel.isHudVisible { panel.showHud(activate: true) }
+            if !audio.config.desktop.gameMode && !panel.isHudVisible { panel.showHud(activate: true) }
         case Self.idPrevGame where !isRelease:
-            if !panel.isHudVisible { panel.showHud(activate: false) }
+            if !audio.config.desktop.gameMode && !panel.isHudVisible { panel.showHud(activate: false) }
             audio.stepGame(delta: -1)
         case Self.idNextGame where !isRelease:
-            if !panel.isHudVisible { panel.showHud(activate: false) }
+            if !audio.config.desktop.gameMode && !panel.isHudVisible { panel.showHud(activate: false) }
             audio.stepGame(delta: 1)
         default:
             break
         }
     }
 
-    private static func isFullscreenAppActive(on screen: NSScreen) -> Bool {
+    static func isFullscreenAppActive(on screen: NSScreen) -> Bool {
         guard let frontApp = NSWorkspace.shared.frontmostApplication,
               frontApp.bundleIdentifier != Bundle.main.bundleIdentifier else {
             return false
@@ -212,15 +219,14 @@ final class MacHotkeyManager {
         // In macOS native fullscreen Space or borderless fullscreen game, the menu bar auto-hides so visibleFrame reaches maxY
         let menuBarHidden = abs(screen.visibleFrame.maxY - screen.frame.maxY) < 1.0
             && abs(screen.visibleFrame.height - screen.frame.height) < 1.0
-        if menuBarHidden {
-            return true
-        }
         // Also check CoreGraphics window bounds for frontmost PID covering >=98% of the screen
         let pid = frontApp.processIdentifier
         guard let infoList = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
-            return false
+            return menuBarHidden
         }
-        let screenArea = max(1.0, screen.frame.width * screen.frame.height)
+        let originY = NSScreen.screens.first?.frame.maxY ?? 0
+        let display = CGRect(x: screen.frame.minX, y: originY - screen.frame.maxY,
+                             width: screen.frame.width, height: screen.frame.height)
         for win in infoList {
             guard let ownerPID = win[kCGWindowOwnerPID as String] as? pid_t, ownerPID == pid,
                   let layer = win[kCGWindowLayer as String] as? Int, layer >= 0,
@@ -228,11 +234,16 @@ final class MacHotkeyManager {
                   let rect = CGRect(dictionaryRepresentation: boundsDict) else {
                 continue
             }
-            if rect.width >= screen.frame.width * 0.98 && rect.height >= screen.frame.height * 0.98 && (rect.width * rect.height) >= screenArea * 0.96 {
+            if coversDisplay(window: rect, display: display) {
                 return true
             }
         }
         return false
+    }
+
+    nonisolated static func coversDisplay(window: CGRect, display: CGRect) -> Bool {
+        let overlap = window.intersection(display)
+        return !overlap.isNull && overlap.width >= display.width * 0.98 && overlap.height >= display.height * 0.98
     }
 
     nonisolated static func parseHotkey(_ spec: String) -> ParsedMacHotkey? {

@@ -63,6 +63,8 @@ final class MacAudioController: ObservableObject {
     private let staticNoise = StaticNoiseGenerator()
     private let demoSynth = ProceduralDemoSynth()
 
+    private var scanRevision = 0
+    private var sourceRevision = 0
     private var remoteLibraries: [String: StationAudioLibrary] = [:]
     private var libraries: [String: StationAudioLibrary] = [:]
     private var localEpisodes: [OnDemandEpisode] = []
@@ -197,10 +199,35 @@ final class MacAudioController: ObservableObject {
         config.favoriteStationIDs.contains(stationID)
     }
 
+    var orderedFavorites: [MacFavorite] {
+        MacFavorite.ordered(MacFavorite.catalog(games), ids: config.favoriteStationIDs)
+    }
+
+    func tuneFavorite(_ item: MacFavorite) {
+        currentGame = item.game
+        config.lastGameID = item.game.id
+        hudTier = .liveRadio
+        tuneToStation(item.station)
+        MacConfigStore.save(config)
+    }
+
+    func stepMiniPlayer(_ delta: Int) {
+        if hudTier == .onDemand {
+            let episodes = allEpisodes()
+            guard !episodes.isEmpty else { return }
+            let current = episodes.firstIndex { $0.id == currentEpisode?.id } ?? 0
+            playEpisode(episodes[(current + delta + episodes.count) % episodes.count])
+        } else if isCustomStationControllable {
+            stepCustomTrack(delta: delta)
+        } else {
+            stepActive(delta: delta)
+        }
+    }
+
     func toggleFavorite(_ stationID: String) {
         var favs = config.favoriteStationIDs
-        if let idx = favs.firstIndex(of: stationID) {
-            favs.remove(at: idx)
+        if favs.contains(stationID) {
+            favs.removeAll { $0 == stationID }
         } else {
             favs.append(stationID)
         }
@@ -239,6 +266,10 @@ final class MacAudioController: ObservableObject {
                     || prev.trialSourceBaseURL != config.trialSourceBaseURL
                     || prev.useCustomRemoteSource != config.useCustomRemoteSource
                     || prev.remoteManifestOrBaseURL != config.remoteManifestOrBaseURL {
+            sourceRevision &+= 1
+            if prev.remoteManifestOrBaseURL != config.remoteManifestOrBaseURL || !config.useCustomRemoteSource {
+                remoteLibraries.removeAll()
+            }
             rebuildLibraries()
             if config.useCustomRemoteSource && config.remoteManifestOrBaseURL.lowercased().hasSuffix(".json") {
                 Task { await syncCustomRemoteSource() }
@@ -680,11 +711,13 @@ final class MacAudioController: ObservableObject {
     // MARK: - Libraries & R2 / Custom Remote Mirror
 
     func rescanPacksAndRebuild(shouldAutoSyncRemote: Bool = false) {
+        scanRevision &+= 1
+        let revision = scanRevision
         let cfg = config
         Task.detached(priority: .utility) { [weak self] in
             let scan = MacLocalPackScanner.scanAll(config: cfg)
             await MainActor.run { [weak self] in
-                guard let self else { return }
+                guard let self, self.scanRevision == revision else { return }
                 self.scanResult = scan
                 self.localEpisodes = scan.podcasts
                 self.rebuildLibraries()
@@ -840,11 +873,15 @@ final class MacAudioController: ObservableObject {
     }
 
     func syncCustomRemoteSource() async {
+        guard config.useCustomRemoteSource else { return }
+        sourceRevision &+= 1
+        let revision = sourceRevision
         let raw = config.remoteManifestOrBaseURL.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !raw.isEmpty, let url = URL(string: raw) else { return }
         guard let (data, _) = try? await URLSession.shared.data(from: url),
               let manifest = try? JSONDecoder().decode(AudioManifest.self, from: data) else { return }
 
+        guard revision == sourceRevision, config.useCustomRemoteSource, !Task.isCancelled else { return }
         let manifestBase = url.deletingLastPathComponent()
         let baseURL = manifest.baseURL.flatMap(URL.init(string:)) ?? manifestBase
 

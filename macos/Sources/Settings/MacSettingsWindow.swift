@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 
 private enum SettingsTab: String, CaseIterable, Identifiable {
     case general
+    case desktop
     case selfRadio
     case sources
     case keys
@@ -13,6 +14,7 @@ private enum SettingsTab: String, CaseIterable, Identifiable {
 
     func title(zh: Bool) -> String {
         switch self {
+        case .desktop: return zh ? "桌面与游戏" : "Desktop & Games"
         case .general: return zh ? "常规与外观" : "General"
         case .selfRadio: return zh ? "自建本地电台" : "Self Radio"
         case .sources: return zh ? "音源与音频包" : "Sources & Packs"
@@ -23,6 +25,7 @@ private enum SettingsTab: String, CaseIterable, Identifiable {
 
     var icon: String {
         switch self {
+        case .desktop: return "gamecontroller.fill"
         case .general: return "slider.horizontal.3"
         case .selfRadio: return "music.note.house.fill"
         case .sources: return "antenna.radiowaves.left.and.right"
@@ -33,7 +36,9 @@ private enum SettingsTab: String, CaseIterable, Identifiable {
 }
 
 @MainActor
-final class MacSettingsWindowController {
+final class MacSettingsWindowController: ObservableObject {
+    @Published fileprivate var selectedTab: SettingsTab = .general
+    func showDesktop() { selectedTab = .desktop; show() }
     static let shared = MacSettingsWindowController()
 
     private var window: NSWindow?
@@ -68,7 +73,7 @@ final class MacSettingsWindowController {
 
 private struct MacSettingsView: View {
     @ObservedObject var controller: MacAudioController
-    @State private var selectedTab: SettingsTab = .general
+    @ObservedObject private var navigation = MacSettingsWindowController.shared
     @State private var pasteFolderText: String = ""
     @State private var remoteURLDraft: String = ""
     @State private var customSleepMinutes: String = ""
@@ -86,7 +91,7 @@ private struct MacSettingsView: View {
 
     var body: some View {
         NavigationSplitView {
-            List(SettingsTab.allCases, selection: $selectedTab) { tab in
+            List(SettingsTab.allCases, selection: $navigation.selectedTab) { tab in
                 Label(tab.title(zh: zh), systemImage: tab.icon)
                     .tag(tab)
             }
@@ -94,7 +99,8 @@ private struct MacSettingsView: View {
         } detail: {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    switch selectedTab {
+                    switch navigation.selectedTab {
+                    case .desktop: MacDesktopSettings(audio: controller)
                     case .general: generalTab
                     case .selfRadio: selfRadioTab
                     case .sources: sourcesTab
@@ -369,6 +375,7 @@ private struct MacSettingsView: View {
                         }
                     }
 
+                    Text(zh ? "可拖入音乐文件夹和台标图片" : "Drop a music folder and a logo image here").foregroundStyle(.secondary)
                     Text(zh ? "支持 MP3 / FLAC / M4A / OGG / WAV / AAC，自动解析内嵌封面、歌手、专辑与年份。" : "Supports MP3 / FLAC / M4A / OGG / WAV / AAC with embedded cover art, artist, album & year.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -376,6 +383,20 @@ private struct MacSettingsView: View {
                 .padding(8)
             }
 
+            .dropDestination(for: URL.self) { urls, _ in
+                var accepted = false
+                for url in urls where url.isFileURL {
+                    if (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
+                        customFolderDraft = url.path
+                        if customNameDraft.isEmpty { customNameDraft = url.lastPathComponent }
+                        accepted = true
+                    } else if UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) == true {
+                        customLogoDraft = url.path
+                        accepted = true
+                    }
+                }
+                return accepted
+            }
             if !controller.config.customStations.isEmpty {
                 Text(zh ? "已创建电台（\(controller.config.customStations.count) 台）" : "Created Stations (\(controller.config.customStations.count))")
                     .font(.headline)
@@ -404,12 +425,20 @@ private struct MacSettingsView: View {
                                         .lineLimit(1)
                                 }
                                 Spacer()
-                                Button(zh ? "播放" : "Play") {
-                                    if let customGame = RadioCatalog.shared.game(id: "custom") {
-                                        controller.selectGame(customGame, autoPlay: false)
+                                Menu {
+                                    ForEach([-1, 1], id: \.self) { offset in
+                                        Button(offset == -1 ? (zh ? "上移" : "Move up") : (zh ? "下移" : "Move down")) {
+                                            controller.updateConfig { cfg in
+                                                guard let index = cfg.customStations.firstIndex(where: { $0.id == cs.id }),
+                                                      cfg.customStations.indices.contains(index + offset) else { return }
+                                                cfg.customStations.swapAt(index, index + offset)
+                                            }
+                                        }
                                     }
-                                    if let st = RadioCatalog.shared.station(id: cs.id) {
-                                        controller.tuneToStation(st, playStatic: true)
+                                } label: { Image(systemName: "arrow.up.arrow.down") }.fixedSize()
+                                Button(zh ? "播放" : "Play") {
+                                    if let entry = MacFavorite.catalog(controller.games).first(where: { $0.id == cs.id }) {
+                                        controller.tuneFavorite(entry)
                                     }
                                 }
                                 .buttonStyle(.borderedProminent)
@@ -434,6 +463,7 @@ private struct MacSettingsView: View {
                                     MacLogoCache.shared.invalidateFileCache(for: cs.logoPath)
                                     controller.updateConfig {
                                         $0.customStations.removeAll { $0.id == cs.id }
+                                        $0.favoriteStationIDs.removeAll { $0 == cs.id }
                                     }
                                     if editingCustomID == cs.id { resetSelfRadioDraft() }
                                 }
@@ -499,6 +529,11 @@ private struct MacSettingsView: View {
                 VStack(spacing: 10) {
                     hotkeyRow(label: zh ? "呼出 / 隐藏电台 HUD" : "Show / Hide Radio HUD", value: cfg.hotkeyToggleHud, singleKey: false) { val in
                         controller.updateConfig { $0.hotkeyToggleHud = val }
+                        MacHotkeyManager.shared.refreshAll()
+                    }
+                    Divider()
+                    hotkeyRow(label: zh ? "跨作品收藏轮盘" : "Favorites Wheel", value: cfg.desktop.shortcut, singleKey: false) { val in
+                        controller.updateConfig { $0.desktop.shortcut = val }
                         MacHotkeyManager.shared.refreshAll()
                     }
                     Divider()
@@ -826,7 +861,7 @@ private struct MacSettingsView: View {
 
             GroupBox {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("Vice Radio for macOS — v1.0.18 (Build 23)")
+                    Text("Vice Radio for macOS — v1.0.19 (Build 24)")
                         .font(.headline)
                     Text(zh ? "PorkLegoGuy · MIT 协议" : "PorkLegoGuy · MIT License")
                         .foregroundStyle(.secondary)

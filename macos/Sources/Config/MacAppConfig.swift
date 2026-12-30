@@ -95,6 +95,7 @@ struct MacAppConfig: Codable, Equatable {
     var targetScreen: String // "primary" | "cursor" | screen localizedName/number
     var pauseInFullscreenExclusive: Bool
     var hotkeyPrevGame: String
+    var desktop = MacDesktopPreferences()
     var hotkeyNextGame: String
 
     init(
@@ -184,6 +185,7 @@ struct MacAppConfig: Codable, Equatable {
     init(from decoder: Decoder) throws {
         let d = MacAppConfig.makeDefault()
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        desktop = try c.decodeIfPresent(MacDesktopPreferences.self, forKey: .desktop) ?? d.desktop
         language = try c.decodeIfPresent(String.self, forKey: .language) ?? d.language
         displayMode = try c.decodeIfPresent(String.self, forKey: .displayMode) ?? d.displayMode
         djCadence = try c.decodeIfPresent(String.self, forKey: .djCadence) ?? d.djCadence
