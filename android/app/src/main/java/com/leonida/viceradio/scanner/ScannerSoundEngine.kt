@@ -33,130 +33,84 @@ class ScannerSoundEngine(private val context: Context) {
         val attackSec: Double
     )
 
-    private var loopTrack: AudioTrack? = null
-    private var loopThread: Thread? = null
     private var lastAcquireAtMs = 0L
+    private val active = mutableMapOf<SoundID, AudioTrack>()
+    private val buffers = ConcurrentHashMap<SoundID, ByteArray>()
+    @Volatile private var preloading = false
 
-    @Volatile
-    private var loopPlaying = false
-
-    @Volatile
-    private var preloadedLoopPcm: ByteArray? = null
-
-    private val cachedOneShots = ConcurrentHashMap<SoundID, ByteArray>()
-
-    @Volatile
-    private var preloading = false
-
-    fun isLoopPlaying(): Boolean = loopPlaying
-
+    @Synchronized
     fun preload() {
-        if (preloading && cachedOneShots.size >= SoundID.entries.size) return
+        if (preloading || buffers.size == SoundID.entries.size) return
         preloading = true
         Thread({
-            if (preloadedLoopPcm == null) {
-                preloadedLoopPcm = loadBundledLoopPcm() ?: synthesizePcmBytes(SoundID.SCAN_TICK)
-            }
-            for (id in SoundID.entries) {
-                if (!cachedOneShots.containsKey(id)) {
-                    cachedOneShots[id] = synthesizePcmBytes(id)
-                }
-            }
-            preloading = false
-        }, "ViceScannerSoundPreload").apply {
-            isDaemon = true
-            start()
+            try { SoundID.entries.forEach { soundData(it) } } finally { preloading = false }
+        }, "ViceScannerSoundPreload").apply { isDaemon = true; start() }
+    }
+
+    private fun soundData(id: SoundID): ByteArray = buffers.computeIfAbsent(id) {
+        val name = when (id) {
+            SoundID.ACQUIRE -> "focus"
+            SoundID.SCAN_TICK -> "scan"
+            SoundID.LOCK_CONFIRM -> "lock"
+            SoundID.DISMISS -> "dismiss"
+            SoundID.ERROR -> null
         }
+        val custom = name?.let {
+            runCatching { context.assets.open("ScannerCues/$it.wav").use { f -> parseWavDataChunk(f.readBytes()) } }.getOrNull()
+        }
+        if (id != SoundID.SCAN_TICK) return@computeIfAbsent custom ?: synthesizePcmBytes(id)
+        if (custom != null && custom.size >= 4) makeLoop(custom, recorded = true)
+        else loadBundledLoopPcm()?.let { makeLoop(it, recorded = false) } ?: synthesizePcmBytes(id)
+    }
+
+    private var foreground = false
+
+    @Synchronized
+    fun setForeground(value: Boolean) {
+        foreground = value
+        if (!value) stopAll()
     }
 
     fun playTargetAcquire(enabled: Boolean) {
         if (!enabled) return
         val now = System.currentTimeMillis()
-        if (now - lastAcquireAtMs < 1500L) return
+        if (now - lastAcquireAtMs < 620L) return
         lastAcquireAtMs = now
-        playOneShot(SoundID.ACQUIRE, 0.92f)
+        play(SoundID.ACQUIRE)
     }
 
-    @Synchronized
     fun startScanningLoop(enabled: Boolean) {
         stopScanningLoop()
-        if (!enabled) return
-
-        val pcmBytes = preloadedLoopPcm
-            ?: (loadBundledLoopPcm() ?: synthesizePcmBytes(SoundID.SCAN_TICK)).also {
-                preloadedLoopPcm = it
-            }
-        if (pcmBytes.isEmpty()) return
-
-        val minBuf = runCatching {
-            AudioTrack.getMinBufferSize(
-                SAMPLE_RATE,
-                AudioFormat.CHANNEL_OUT_MONO,
-                AudioFormat.ENCODING_PCM_16BIT
-            )
-        }.getOrDefault(4096).coerceAtLeast(4096)
-        val bufferSize = maxOf(minBuf * 2, 8192)
-
-        val track = buildMediaStreamTrack(bufferSize) ?: return
-        loopTrack = track
-        loopPlaying = true
-
-        val worker = Thread({
-            try {
-                track.setVolume(0.92f)
-                track.play()
-                while (loopPlaying && !Thread.currentThread().isInterrupted) {
-                    val written = track.write(pcmBytes, 0, pcmBytes.size, AudioTrack.WRITE_BLOCKING)
-                    if (written < 0) break
-                }
-            } catch (_: Throwable) {
-                // Stopped or interrupted intentionally
-            } finally {
-                runCatching {
-                    track.pause()
-                    track.flush()
-                    track.release()
-                }
-            }
-        }, "ViceScannerLoop").apply {
-            isDaemon = true
-        }
-        loopThread = worker
-        worker.start()
+        if (enabled) play(SoundID.SCAN_TICK)
     }
 
     @Synchronized
     fun stopScanningLoop() {
-        loopPlaying = false
-        val t = loopTrack
-        val worker = loopThread
-        loopTrack = null
-        loopThread = null
-        if (t != null) {
-            runCatching {
-                t.pause()
-                t.flush()
-            }
-        }
-        worker?.interrupt()
+        active.remove(SoundID.SCAN_TICK)?.release()
+    }
+
+    @Synchronized
+    fun stopAll() {
+        active.values.forEach { it.release() }
+        active.clear()
     }
 
     fun playLockConfirm(enabled: Boolean) {
         stopScanningLoop()
-        if (enabled) playOneShot(SoundID.LOCK_CONFIRM, 0.95f)
+        if (enabled) play(SoundID.LOCK_CONFIRM)
     }
 
     fun playDismiss(enabled: Boolean) {
         stopScanningLoop()
-        if (enabled) playOneShot(SoundID.DISMISS, 0.88f)
+        if (enabled) play(SoundID.DISMISS)
     }
 
     fun playScanError(enabled: Boolean) {
         stopScanningLoop()
-        if (enabled) playOneShot(SoundID.ERROR, 0.88f)
+        if (enabled) play(SoundID.ERROR)
     }
 
-    private fun buildMediaStreamTrack(bufferSizeBytes: Int): AudioTrack? = runCatching {
+    private fun buildStaticTrack(bufferSizeBytes: Int): AudioTrack? = runCatching {
         AudioTrack.Builder()
             .setAudioAttributes(
                 AudioAttributes.Builder()
@@ -172,7 +126,7 @@ class ScannerSoundEngine(private val context: Context) {
                     .build()
             )
             .setBufferSizeInBytes(bufferSizeBytes)
-            .setTransferMode(AudioTrack.MODE_STREAM)
+            .setTransferMode(AudioTrack.MODE_STATIC)
             .build()
     }.getOrNull()
 
@@ -182,53 +136,59 @@ class ScannerSoundEngine(private val context: Context) {
         }
     }.getOrNull()
 
-    private fun playOneShot(id: SoundID, volume: Float) {
-        val rawPcm = cachedOneShots[id] ?: synthesizePcmBytes(id).also { cachedOneShots[id] = it }
-        // Append 30ms trailing silence so AudioTrack drains the tail cleanly without clipping.
-        val tailPadBytes = ((SAMPLE_RATE * 0.030).toInt()) * 2
-        val padded = ByteArray(rawPcm.size + tailPadBytes)
-        System.arraycopy(rawPcm, 0, padded, 0, rawPcm.size)
-
-        val minBuf = runCatching {
-            AudioTrack.getMinBufferSize(
-                SAMPLE_RATE,
-                AudioFormat.CHANNEL_OUT_MONO,
-                AudioFormat.ENCODING_PCM_16BIT
-            )
-        }.getOrDefault(4096).coerceAtLeast(4096)
-        val bufferSize = maxOf(minBuf * 2, padded.size)
-        val track = buildMediaStreamTrack(bufferSize) ?: return
-
-        Thread({
-            try {
-                track.setVolume(volume)
-                track.play()
-                var offset = 0
-                while (offset < padded.size) {
-                    val written = track.write(padded, offset, padded.size - offset, AudioTrack.WRITE_BLOCKING)
-                    if (written <= 0) break
-                    offset += written
-                }
-                val durationMs = ((rawPcm.size / 2.0) / SAMPLE_RATE.toDouble() * 1000.0).toLong() + 70L
-                Thread.sleep(durationMs)
-            } catch (_: Throwable) {
-                // Ignore transient interruption
-            } finally {
-                runCatching {
-                    track.pause()
-                    track.flush()
-                    track.stop()
-                    track.release()
-                }
+    @Synchronized
+    private fun play(id: SoundID) {
+        if (!foreground) return
+        val loop = id == SoundID.SCAN_TICK
+        val pcm = soundData(id)
+        val track = buildStaticTrack(pcm.size) ?: return
+        try {
+            if (track.write(pcm, 0, pcm.size) != pcm.size) {
+                track.release()
+                return
             }
-        }, "ViceScannerOneShot-$id").apply {
-            isDaemon = true
-            start()
+            if (loop && track.setLoopPoints(0, pcm.size / 2, -1) != AudioTrack.SUCCESS) {
+                track.release()
+                return
+            }
+            track.setVolume(0.92f)
+            active.remove(id)?.release()
+            track.play()
+            active[id] = track
+        } catch (_: IllegalStateException) {
+            track.release()
+            return
         }
+        // The scan track lives until completion, cancellation, mute or pause.
+        if (loop) return
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+            synchronized(this) {
+                if (active[id] === track) active.remove(id)?.release()
+            }
+        }, pcm.size * 500L / SAMPLE_RATE + 100L)
     }
 
     companion object {
         const val SAMPLE_RATE = 44_100
+
+        internal fun makeLoop(pcm: ByteArray, recorded: Boolean): ByteArray {
+            val source = ByteBuffer.wrap(pcm).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+            // The 667 ms cue ends mid-tick. Match the four full periods used by iOS.
+            val count = if (recorded && source.limit() in 29414..29416) 4 * 6566 else source.limit()
+            val ramp = min(132, count / 2)
+            val lead = min(1764, count)
+            val output = ByteBuffer.allocate(count * 2).order(ByteOrder.LITTLE_ENDIAN)
+            repeat(count) { i ->
+                val sample = if (recorded) {
+                    val gain = minOf(i, count - 1 - i, ramp).toFloat() / ramp.coerceAtLeast(1)
+                    source[i] * gain
+                } else {
+                    source[(i + count - lead) % count] * 0.16f
+                }
+                output.putShort(sample.toInt().toShort())
+            }
+            return output.array()
+        }
 
         fun synthesizePcmBytes(id: SoundID): ByteArray {
             val shorts = synthesizeShortArray(id)
@@ -270,22 +230,34 @@ class ScannerSoundEngine(private val context: Context) {
 
         fun synthesizeShortArray(id: SoundID): ShortArray {
             val notes = when (id) {
-                SoundID.ACQUIRE -> listOf(
-                    NoteSpec(1981f, 1981f, 3962f, 0.0, 0.026, 0.56f, 0.004),
-                    NoteSpec(1981f, 1981f, 0f, 0.156, 0.022, 0.34f, 0.004),
-                    NoteSpec(1981f, 1981f, 0f, 0.312, 0.020, 0.16f, 0.004)
-                )
+                SoundID.ACQUIRE -> listOf(1f, 0.56f, 0.23f, 0.09f).flatMapIndexed { i, gain ->
+                    val delay = i * 0.1588
+                    listOf(
+                        NoteSpec(1981f, 1981f, 0f, delay + 0.008, 0.023, gain * 0.35f, 0.003),
+                        NoteSpec(1260f, 1260f, 0f, delay + 0.011, 0.019, gain * 0.078f, 0.003),
+                        NoteSpec(1981f, 1981f, 0f, delay + 0.042, 0.019, gain * 0.086f, 0.003),
+                        NoteSpec(1981f, 1981f, 0f, delay + 0.079, 0.012, gain * 0.026f, 0.003)
+                    )
+                }
                 SoundID.SCAN_TICK -> listOf(
-                    NoteSpec(1206f, 1163f, 1507f, 0.0, 0.024, 0.54f, 0.002),
-                    NoteSpec(1206f, 1185f, 0f, 0.044, 0.018, 0.22f, 0.002)
+                    NoteSpec(1206f, 1163f, 1507f, 0.008, 0.024, 0.25f, 0.002),
+                    NoteSpec(1206f, 1185f, 0f, 0.052, 0.018, 0.105f, 0.002)
                 )
                 SoundID.LOCK_CONFIRM -> listOf(
-                    NoteSpec(2584f, 2584f, 0f, 0.0, 0.024, 0.48f, 0.003),
-                    NoteSpec(4090f, 4700f, 0f, 0.024, 0.185, 0.46f, 0.004)
+                    NoteSpec(2500f, 2515f, 0f, 0.008, 0.014, 0.19f, 0.001),
+                    NoteSpec(2584f, 2540f, 0f, 0.025, 0.016, 0.13f, 0.001),
+                    NoteSpec(4050f, 4700f, 0f, 0.047, 0.182, 0.082f, 0.006),
+                    NoteSpec(4090f, 4150f, 0f, 0.24, 0.014, 0.033f, 0.002),
+                    NoteSpec(4560f, 4330f, 0f, 0.283, 0.027, 0.068f, 0.003)
                 )
                 SoundID.DISMISS -> listOf(
-                    NoteSpec(1647f, 1647f, 0f, 0.0, 0.018, 0.42f, 0.003),
-                    NoteSpec(1647f, 1480f, 0f, 0.030, 0.020, 0.34f, 0.003)
+                    NoteSpec(1570f, 1570f, 0f, 0.009, 0.022, 0.2f, 0.001),
+                    NoteSpec(1570f, 1350f, 0f, 0.025, 0.018, 0.135f, 0.001),
+                    NoteSpec(640f, 605f, 0f, 0.052, 0.058, 0.08f, 0.003),
+                    NoteSpec(590f, 590f, 0f, 0.102, 0.044, 0.055f, 0.003),
+                    NoteSpec(840f, 815f, 0f, 0.145, 0.049, 0.065f, 0.003),
+                    NoteSpec(1580f, 1550f, 0f, 0.188, 0.038, 0.073f, 0.003),
+                    NoteSpec(1570f, 1510f, 0f, 0.224, 0.062, 0.095f, 0.003)
                 )
                 SoundID.ERROR -> listOf(
                     NoteSpec(440f, 415f, 880f, 0.0, 0.065, 0.55f, 0.004),
@@ -324,6 +296,19 @@ class ScannerSoundEngine(private val context: Context) {
                 }
             }
 
+            if (id == SoundID.LOCK_CONFIRM || id == SoundID.DISMISS) {
+                var seed = 23
+                for (start in listOf(0.008, 0.025)) {
+                    val offset = (start * SAMPLE_RATE).toInt()
+                    var previous = 0f
+                    for (i in 0 until 660) {
+                        seed = 1664525 * seed + 1013904223
+                        val noise = (seed ushr 16) / 32768f - 1f
+                        samples[offset + i] += (noise - previous) * 0.32f * exp(-i / 186f)
+                        previous = noise
+                    }
+                }
+            }
             var peak = 0f
             for (v in samples) peak = maxOf(peak, kotlin.math.abs(v))
             val norm = if (peak > 0.85f) 0.82f / peak else 1.0f

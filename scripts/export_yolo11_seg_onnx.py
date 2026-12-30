@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """
-Export Ultralytics YOLO11n-seg (384 bundled Android + optional 640 for R2) to compact ONNX
+Export Ultralytics YOLO11n-seg (optional Android 384 and 640) to compact ONNX
 verified on ONNX Runtime CPUExecutionProvider.
 
 Usage:
   uv run --native-tls --python 3.11 \
-    --with ultralytics --with "torch<2.6" --with onnx --with onnxruntime --with "numpy<2" \
-    scripts/export_yolo11_seg_onnx.py
+    --with ultralytics==8.3.161 --with torch==2.5.1 --with torchvision==0.20.1 \
+    --with onnx==1.17.0 --with onnxruntime==1.21.1 --with numpy==1.26.4 --with opencv-python==4.11.0.86 \
+    scripts/export_yolo11_seg_onnx.py --export-640
 """
 
 import argparse
@@ -40,7 +41,7 @@ def export_onnx(weights: str, imgsz: int, out_path: Path, quantize_int8: bool = 
             if isinstance(first, (tuple, list)) and len(first) >= 2:
                 return first[0], first[1]
             second = out[1]
-            protos = second["proto"] if isinstance(second, dict) else second[1]
+            protos = second["proto"] if isinstance(second, dict) else second[-1]
             return first, protos
 
     wrapper = SegWrapper(seg_net).eval()
@@ -84,6 +85,9 @@ def export_onnx(weights: str, imgsz: int, out_path: Path, quantize_int8: bool = 
     test_inp = np.zeros((1, 3, imgsz, imgsz), dtype=np.float32)
     outputs = sess.run(None, {in_name: test_inp})
     assert len(outputs) == 2, f"Expected 2 outputs, got {len(outputs)}"
+    anchors = sum((imgsz // stride) ** 2 for stride in (8, 16, 32))
+    if outputs[0].shape != (1, 116, anchors) or outputs[1].shape != (1, 32, imgsz // 4, imgsz // 4):
+        raise ValueError(f"Invalid Android detection/mask shapes: {[x.shape for x in outputs]}")
     print(
         f"[{out_path.name}] ORT verified -> detections={outputs[0].shape} ({outputs[0].dtype}), "
         f"protos={outputs[1].shape} ({outputs[1].dtype})",
@@ -101,18 +105,19 @@ def main() -> None:
     parser.add_argument("--imgsz", type=int, default=384)
     parser.add_argument(
         "--out",
-        default="android/app/src/main/assets/models/yolo11n_seg_384.onnx",
+        default=None,
     )
-    parser.add_argument("--export-640", action="store_true", help="Also export YOLO11nSeg640.onnx to build/r2_scanner_models_android/")
+    parser.add_argument("--export-640", action="store_true", help="Also export yolo11n_seg_640.onnx in the same directory")
     parser.add_argument("--no-quant", action="store_true", help="Keep FP32 instead of dynamic uint8 weights")
     args = parser.parse_args()
 
-    export_onnx(args.weights, args.imgsz, Path(args.out), quantize_int8=not args.no_quant)
+    output = Path(args.out) if args.out else Path(f"build/scanner_models/yolo11n_seg_{args.imgsz}.onnx")
+    export_onnx(args.weights, args.imgsz, output, quantize_int8=not args.no_quant)
     if args.export_640:
         export_onnx(
             args.weights,
             640,
-            Path("build/r2_scanner_models_android/YOLO11nSeg640.onnx"),
+            output.with_name("yolo11n_seg_640.onnx"),
             quantize_int8=not args.no_quant,
         )
 

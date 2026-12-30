@@ -5,8 +5,9 @@ import UIKit
 
 struct BinocularScannerView: View {
     @Environment(\.dismiss) private var dismiss
+    @State private var isAppActive = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject private var settings = ScannerSettingsStore.shared
-    @ObservedObject private var coreMLManager = CoreMLVehicleModelManager.shared
     @ObservedObject private var history = VehicleScanHistoryStore.shared
     @ObservedObject private var l10n = LocalizationManager.shared
     @StateObject private var camera = BinocularCameraSession()
@@ -21,16 +22,15 @@ struct BinocularScannerView: View {
 
     @State private var phase: ScanPhase = .aiming
     @State private var capturedImage: UIImage?
-    @State private var livePolygons: [[CGPoint]] = []
-    @State private var liveMaskImage: UIImage?
-    @State private var liveBoundingBox = CGRect(x: 0.25, y: 0.35, width: 0.50, height: 0.30)
-    @State private var liveImageSize = CGSize(width: 720, height: 1280)
+    @State private var liveContour: LiveContourDetection?
     @State private var extractedContour: ExtractedVehicleContour?
     @State private var scanResult: VehicleScanResult?
+    @State private var dossierPage: VehicleDossierPage = .status
 
+    @State private var scanID: UUID?
+    @State private var scanTiming: VehicleScanTiming?
+    @State private var confirmed = false
     @State private var aimBreath = false
-    @State private var fillProgress: CGFloat = 0
-    @State private var lockFlash: CGFloat = 0
     @State private var isLegacyCroppedHistoryView = false
     @State private var isPressingScanButton = false
     @State private var acquireTimerTask: Task<Void, Never>?
@@ -57,6 +57,11 @@ struct BinocularScannerView: View {
 
     init(initialMode: InitialLaunchMode = .live) {
         self.initialMode = initialMode
+    }
+
+    private var shouldPlayScanLoop: Bool {
+        isAppActive && settings.soundEffectsEnabled && !confirmed
+            && (phase == .acquired || phase == .identifying)
     }
 
     var body: some View {
@@ -97,14 +102,13 @@ struct BinocularScannerView: View {
                                         .clipped()
 
                                     if (phase == .identifying || phase == .completed), let contour = extractedContour {
-                                        vehicleSilhouetteFillOverlay(
+                                        VehicleScanOverlay(
                                             maskImage: contour.maskImage,
                                             polygons: contour.polygons,
                                             boundingBox: contour.normalizedBoundingBox,
                                             imageSize: contour.imageSize,
                                             viewportSize: fittedSize,
-                                            fillFraction: 1.0,
-                                            isScanning: false
+                                            timing: nil
                                         )
                                     }
                                 }
@@ -134,49 +138,42 @@ struct BinocularScannerView: View {
                             simulatorStandbyView(viewportSize: fullSize)
                         }
 
-                        if !isLegacyCroppedHistoryView {
-                            if (phase == .acquired || (phase == .identifying && extractedContour == nil))
-                                && (liveMaskImage != nil || !livePolygons.isEmpty) {
-                                vehicleSilhouetteFillOverlay(
-                                    maskImage: liveMaskImage,
-                                    polygons: livePolygons,
-                                    boundingBox: liveBoundingBox,
-                                    imageSize: liveImageSize,
-                                    viewportSize: fullSize,
-                                    fillFraction: fillProgress,
-                                    isScanning: true
-                                )
-                            } else if (phase == .identifying || phase == .completed), let contour = extractedContour {
-                                vehicleSilhouetteFillOverlay(
-                                    maskImage: contour.maskImage,
-                                    polygons: contour.polygons,
-                                    boundingBox: contour.normalizedBoundingBox,
-                                    imageSize: contour.imageSize,
-                                    viewportSize: fullSize,
-                                    fillFraction: phase == .completed ? 1.0 : max(0.38, fillProgress),
-                                    isScanning: phase == .identifying
-                                )
-                            }
+                        if !isLegacyCroppedHistoryView && phase != .aiming {
+                            // Keep the sweep alive when the frozen frame replaces the preview.
+                            let live = capturedImage == nil ? liveContour : nil
+                            let hud = rootGeo.frame(in: .global)
+                            let preview = fullGeo.frame(in: .global)
+                            VehicleScanOverlay(
+                                maskImage: extractedContour?.maskImage ?? live?.maskImage,
+                                polygons: extractedContour?.polygons ?? live?.polygons ?? [],
+                                boundingBox: extractedContour?.normalizedBoundingBox ?? live?.boundingBox ?? .zero,
+                                imageSize: extractedContour?.imageSize ?? live?.imageSize ?? fullSize,
+                                viewportSize: fullSize,
+                                timing: scanTiming,
+                                reticle: CGPoint(x: hud.midX - preview.minX, y: hud.midY - preview.minY)
+                            )
+                            .id(scanID)
                         }
                     }
                     .frame(width: fullSize.width, height: fullSize.height)
                 }
                 .ignoresSafeArea()
 
-                // Completed Stage: Tap blank area to continue + Dossier Card + Share
+                focusBracketOverlay
+
                 if phase == .completed, let result = scanResult {
                     Color.black.opacity(0.01)
                         .ignoresSafeArea()
-                        .onTapGesture {
-                            ScannerSoundEngine.shared.playDismiss()
-                            resetToAiming()
-                        }
+                        .onTapGesture(perform: dismissDossier)
 
-                    completedDossierContent(result: result, isLandscape: isLandscape)
+                    VehicleDossierHUD(result: result, style: settings.logoStyle, chinese: l10n.isChinese,
+                                      width: VehicleDossierPage.cardWidth(in: rootGeo.size),
+                                      page: $dossierPage, onBack: dismissDossier)
+                        .padding(.trailing, isLandscape ? 10 : 14)
+                        .padding(.bottom, 4)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                        .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(x: 14)))
                 }
-
-                // 1:1 3-Stage Compact Focus Bracket + Inner 菊花 (Images 1, 2, 3)
-                focusBracketOverlay
 
                 if let statusBannerMessage {
                     VStack {
@@ -226,7 +223,10 @@ struct BinocularScannerView: View {
             .frame(width: rootGeo.size.width, height: rootGeo.size.height)
         }
         .statusBarHidden(false)
+        .onChange(of: scanResult?.id) { _, _ in dossierPage = .status }
         .onAppear {
+            // This scanner is hosted by UIKit. SwiftUI's scenePhase can stay in the background.
+            isAppActive = UIApplication.shared.applicationState == .active
             ScannerSoundEngine.shared.preload()
             VehicleIdentifierService.prewarmConnection()
             withAnimation(.easeInOut(duration: 1.55).repeatForever(autoreverses: true)) {
@@ -239,15 +239,29 @@ struct BinocularScannerView: View {
             case .live:
                 camera.isLiveDetectionEnabled = true
                 camera.startIfAuthorized()
-                coreMLManager.applyDerivedRadioSourceURLIfNeeded()
             case .demoLoading:
                 triggerDemoLoadingPreview()
             case .demoCompleted:
                 triggerDemoSampleScan()
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
+            isAppActive = false
+            ScannerSoundEngine.shared.stopAll()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            isAppActive = true
+        }
+        .onChange(of: shouldPlayScanLoop, initial: true) { _, playing in
+            if playing { ScannerSoundEngine.shared.startScanningLoop() }
+            else { ScannerSoundEngine.shared.stopScanningLoop() }
+        }
+        .onChange(of: settings.soundEffectsEnabled) { _, enabled in
+            if !enabled { ScannerSoundEngine.shared.stopAll() }
+        }
         .onDisappear {
-            ScannerSoundEngine.shared.stopScanningLoop()
+            ScannerSoundEngine.shared.stopAll()
+            scanID = nil
             acquireTimerTask?.cancel()
             acquireTimerTask = nil
             identifyTask?.cancel()
@@ -259,14 +273,11 @@ struct BinocularScannerView: View {
             camera.isLiveDetectionEnabled = false
             camera.stop()
         }
-        .onChange(of: selectedPhotoItem) { _, item in
-            guard let item else { return }
-            Task { @MainActor in
-                if let data = try? await item.loadTransferable(type: Data.self),
-                   let img = UIImage(data: data) {
-                    launchIdentification(with: img, fromHold: false)
-                }
-            }
+        .task(id: selectedPhotoItem) {
+            guard let item = selectedPhotoItem,
+                  let data = try? await item.loadTransferable(type: Data.self),
+                  let img = UIImage(data: data), !Task.isCancelled else { return }
+            launchIdentification(with: img, fromHold: false)
         }
         .sheet(isPresented: $showHistorySheet) {
             ScannerHistorySheet(history: history) { item in
@@ -275,7 +286,7 @@ struct BinocularScannerView: View {
             .liquidGlassSheetBackground()
         }
         .sheet(isPresented: $showSettingsSheet) {
-            ScannerSettingsSheet(settings: settings, coreMLManager: coreMLManager)
+            ScannerSettingsSheet(settings: settings)
                 .liquidGlassSheetBackground()
         }
         .preferredColorScheme(.dark)
@@ -319,6 +330,18 @@ struct BinocularScannerView: View {
                         .liquidGlassCircle()
                 }
 
+                if phase == .completed, let result = scanResult {
+                    Button { renderAndShareComposite(result: result) } label: {
+                        Image(systemName: "square.and.arrow.up")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: 34, height: 34)
+                            .liquidGlassCircle()
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(l10n.isChinese ? "分享车辆信息" : "Share vehicle dossier")
+                }
+
                 Spacer()
 
                 Button {
@@ -337,9 +360,9 @@ struct BinocularScannerView: View {
                 } label: {
                     Image(systemName: "slider.horizontal.3")
                         .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle((settings.isBackendReady || coreMLManager.isModelInstalled) ? LeonidaTheme.cyanGlow : Color.white)
+                        .foregroundStyle(settings.isBackendReady ? LeonidaTheme.cyanGlow : Color.white)
                         .frame(width: 34, height: 34)
-                        .liquidGlassCircle(tint: (settings.isBackendReady || coreMLManager.isModelInstalled) ? LeonidaTheme.cyanGlow : nil)
+                        .liquidGlassCircle(tint: settings.isBackendReady ? LeonidaTheme.cyanGlow : nil)
                 }
                 .buttonStyle(.plain)
 
@@ -362,15 +385,15 @@ struct BinocularScannerView: View {
     // MARK: - 1:1 3-Stage Compact Focus Bracket & Inner 菊花 (Matches Images 1, 2, 3)
 
     private var focusBracketOverlay: some View {
-        let isScanning = (phase == .acquired || phase == .identifying)
-        let isCompleted = (phase == .completed)
-        let hasTarget = !livePolygons.isEmpty
+        let isCompleted = confirmed || phase == .completed
+        let isScanning = !isCompleted && (phase == .acquired || phase == .identifying)
+        let hasTarget = liveContour != nil
 
         let bracketColor: Color = {
             if isScanning {
                 return Color.white.opacity(0.96)
             } else if isCompleted {
-                return Color.white.opacity(0.45)
+                return Color.white.opacity(0.12)
             } else if hasTarget {
                 return Color.white.opacity(0.86)
             } else {
@@ -385,8 +408,9 @@ struct BinocularScannerView: View {
                 .frame(width: 76, height: 64)
                 .shadow(color: Color.black.opacity(isScanning ? 0.55 : 0.45), radius: 3)
 
-            if isScanning {
-                SpinningReticlePetal()
+            if isScanning || confirmed {
+                SpinningReticlePetal(locked: confirmed)
+                    .id(scanID)
             }
         }
         .animation(.easeOut(duration: 0.18), value: phase)
@@ -394,335 +418,9 @@ struct BinocularScannerView: View {
         .allowsHitTesting(false)
     }
 
-    // MARK: - 1:1 Translucent Chromatic Glass Silhouette Fill (Zero Outer Halo)
-
-    @ViewBuilder
-    private func vehicleSilhouetteFillOverlay(
-        maskImage: UIImage?,
-        polygons: [[CGPoint]],
-        boundingBox: CGRect,
-        imageSize: CGSize,
-        viewportSize: CGSize,
-        fillFraction: CGFloat,
-        isScanning: Bool
-    ) -> some View {
-        let clamped = max(0, min(1, fillFraction))
-        let colors: [Color] = isScanning
-            ? [
-                Color(hex: "#00DCFF"),
-                Color(hex: "#1CC8FF"),
-                Color(hex: "#5882FF"),
-                Color(hex: "#9560F8")
-            ]
-            : [
-                Color(hex: "#00C8F0"),
-                Color(hex: "#18B4EA"),
-                Color(hex: "#4C6EF5"),
-                Color(hex: "#8A50EB")
-            ]
-
-        let pMin = VisionContourExtractor.projectNormalizedPoint(
-            CGPoint(x: boundingBox.minX, y: boundingBox.minY),
-            imageSize: imageSize,
-            viewportSize: viewportSize
-        )
-        let pMax = VisionContourExtractor.projectNormalizedPoint(
-            CGPoint(x: boundingBox.maxX, y: boundingBox.maxY),
-            imageSize: imageSize,
-            viewportSize: viewportSize
-        )
-        let boxMinX = min(pMin.x, pMax.x)
-        let boxMaxX = max(pMin.x, pMax.x)
-        let boxMinY = min(pMin.y, pMax.y)
-        let boxMaxY = max(pMin.y, pMax.y)
-
-        // Start radial bloom directly from the center reticle clamped inside the vehicle bounds
-        let originX = min(max(viewportSize.width * 0.5, boxMinX), boxMaxX)
-        let originY = min(max(viewportSize.height * 0.5, boxMinY), boxMaxY)
-        let maxDx = max(abs(originX - boxMinX), abs(boxMaxX - originX))
-        let maxDy = max(abs(originY - boxMinY), abs(boxMaxY - originY))
-        let maxRadius = max(80, hypot(maxDx, maxDy) + 36)
-
-        let projectedPolys = polygons.filter { $0.count >= 3 }.map { poly in
-            poly.map { VisionContourExtractor.projectNormalizedPoint($0, imageSize: imageSize, viewportSize: viewportSize) }
-        }
-
-        let gradient = LinearGradient(
-            colors: colors,
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing
-        )
-
-        if maskImage != nil || !projectedPolys.isEmpty {
-            let revealMask = silhouetteRevealMask(
-                maskImage: maskImage,
-                projectedPolys: projectedPolys,
-                viewportSize: viewportSize,
-                origin: CGPoint(x: originX, y: originY),
-                maxRadius: maxRadius,
-                clampedProgress: clamped,
-                isScanning: isScanning
-            )
-
-            ZStack {
-                // Layer 1: High-chroma hue shift keeps dark windshields, tires, and reflections readable
-                gradient
-                    .frame(width: viewportSize.width, height: viewportSize.height)
-                    .mask(revealMask)
-                    .opacity(isScanning ? 0.78 : 0.72)
-                    .blendMode(.color)
-
-                // Layer 2: Translucent glass body wash visible over dark vehicles
-                gradient
-                    .frame(width: viewportSize.width, height: viewportSize.height)
-                    .mask(revealMask)
-                    .opacity(isScanning ? 0.34 : 0.30)
-
-                // Layer 3: Subtle holographic scan & lock-in sheen
-                gradient
-                    .frame(width: viewportSize.width, height: viewportSize.height)
-                    .mask(revealMask)
-                    .opacity((isScanning ? 0.14 : 0.06) + Double(lockFlash) * 0.16)
-                    .blendMode(.screen)
-            }
-            .frame(width: viewportSize.width, height: viewportSize.height)
-            .allowsHitTesting(false)
-        }
-    }
-
-    @ViewBuilder
-    private func silhouetteRevealMask(
-        maskImage: UIImage?,
-        projectedPolys: [[CGPoint]],
-        viewportSize: CGSize,
-        origin: CGPoint,
-        maxRadius: CGFloat,
-        clampedProgress: CGFloat,
-        isScanning: Bool
-    ) -> some View {
-        Group {
-            if let maskImage {
-                Image(uiImage: maskImage)
-                    .resizable()
-                    .interpolation(.high)
-                    .scaledToFill()
-                    .frame(width: viewportSize.width, height: viewportSize.height)
-                    .clipped()
-            } else {
-                Path { path in
-                    for poly in projectedPolys {
-                        path.move(to: poly[0])
-                        for pt in poly.dropFirst() {
-                            path.addLine(to: pt)
-                        }
-                        path.closeSubpath()
-                    }
-                }
-                .fill(Color.white)
-            }
-        }
-        .mask(
-            Group {
-                if clampedProgress >= 0.99 || !isScanning {
-                    Color.white
-                } else if clampedProgress <= 0.001 {
-                    Color.clear
-                } else {
-                    let r = clampedProgress * maxRadius
-                    let feather = max(36, maxRadius * 0.32)
-                    RadialGradient(
-                        colors: [.white, .white, .clear],
-                        center: UnitPoint(
-                            x: max(0, min(1, origin.x / max(1, viewportSize.width))),
-                            y: max(0, min(1, origin.y / max(1, viewportSize.height)))
-                        ),
-                        startRadius: max(0, r - feather),
-                        endRadius: max(1, r + feather * 0.45)
-                    )
-                }
-            }
-            .frame(width: viewportSize.width, height: viewportSize.height)
-        )
-    }
-
-    // MARK: - Completed 1:1 Adaptive Portrait/Landscape Dossier Card & Footer
-
-    private func completedDossierContent(result: VehicleScanResult, isLandscape: Bool) -> some View {
-        Group {
-            if isLandscape {
-                VStack {
-                    Spacer()
-                    HStack(alignment: .bottom, spacing: 16) {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Button {
-                                renderAndShareComposite(result: result)
-                            } label: {
-                                Image(systemName: "square.and.arrow.up")
-                                    .font(.system(size: 17, weight: .semibold))
-                                    .foregroundStyle(Color.white)
-                                    .frame(width: 44, height: 44)
-                                    .liquidGlassCircle()
-                            }
-                            .buttonStyle(.plain)
-
-                            Text(l10n.isChinese ? "点击空白位置继续" : "Tap blank area to continue")
-                                .font(.system(size: 12.5, weight: .bold, design: .rounded))
-                                .foregroundStyle(Color.white.opacity(0.94))
-                                .shadow(color: .black, radius: 4)
-
-                            Text("FANMADE PARODY • VICE RADIO SCANNER")
-                                .font(.system(size: 9, weight: .semibold, design: .monospaced))
-                                .foregroundStyle(Color.white.opacity(0.68))
-                        }
-                        Spacer()
-                        scannerDossierCard(result: result, compact: true)
-                    }
-                    .padding(.horizontal, 24)
-                    .padding(.bottom, 12)
-                }
-            } else {
-                VStack {
-                    Spacer().frame(height: 46)
-
-                    HStack {
-                        scannerDossierCard(result: result, compact: false)
-                        Spacer()
-                    }
-                    .padding(.horizontal, 12)
-
-                    Spacer()
-
-                    VStack(spacing: 10) {
-                        Button {
-                            renderAndShareComposite(result: result)
-                        } label: {
-                            Image(systemName: "square.and.arrow.up")
-                                .font(.system(size: 18, weight: .semibold))
-                                .foregroundStyle(Color.white)
-                                .frame(width: 48, height: 48)
-                                .liquidGlassCircle()
-                        }
-                        .buttonStyle(.plain)
-
-                        Text(l10n.isChinese ? "点击空白位置继续" : "Tap an empty area to continue")
-                            .font(.system(size: 13, weight: .bold, design: .rounded))
-                            .foregroundStyle(Color.white.opacity(0.94))
-                            .shadow(color: .black, radius: 4)
-
-                        Text("FANMADE PARODY • VICE RADIO SCANNER")
-                            .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
-                            .foregroundStyle(Color.white.opacity(0.70))
-                    }
-                    .padding(.bottom, 14)
-                }
-            }
-        }
-    }
-
-    private func scannerDossierCard(result: VehicleScanResult, compact: Bool = false) -> some View {
-        let brand = VehicleBrandCatalog.resolve(make: result.make)
-        let displayedMake = brand.displayMake(style: settings.logoStyle)
-
-        return VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .center, spacing: 10) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(displayedMake)
-                        .font(.system(size: compact ? 11 : 12, weight: .semibold, design: .rounded))
-                        .foregroundStyle(Color.white.opacity(0.84))
-                    Text(result.model)
-                        .font(.system(size: compact ? 16 : 18, weight: .black, design: .rounded))
-                        .foregroundStyle(Color.white)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.75)
-                }
-                Spacer(minLength: 6)
-                VehicleBrandLogoView(make: result.make, style: settings.logoStyle, size: compact ? 30 : 36)
-                    .opacity(0.88)
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, compact ? 7 : 9)
-            .background(Color.black.opacity(0.35))
-
-            Rectangle().fill(Color.white.opacity(0.14)).frame(height: 0.7)
-
-            dossierRow(label: l10n.isChinese ? "型号" : "Model", value: result.chassisCode, compact: compact)
-            dossierRow(label: l10n.isChinese ? "年份" : "Years", value: result.years, compact: compact)
-            dossierRowWithBadge(
-                label: l10n.isChinese ? "权限" : "Access",
-                value: result.accessStatus,
-                icon: result.isLockedStatus ? "lock.fill" : "lock.open.fill",
-                badgeColor: result.isLockedStatus ? Color(hex: "#F25C78") : Color(hex: "#3EE6A8"),
-                compact: compact
-            )
-            dossierRowWithBadge(
-                label: l10n.isChinese ? "保全" : "Security",
-                value: result.securityLevel,
-                icon: "exclamationmark.shield.fill",
-                badgeColor: Color(hex: "#F25C78"),
-                compact: compact
-            )
-            dossierRowWithBadge(
-                label: l10n.isChinese ? "追踪器" : "Tracker",
-                value: result.trackerLevel,
-                icon: "location.fill",
-                badgeColor: Color(hex: "#F25C78"),
-                compact: compact
-            )
-            dossierRow(label: l10n.isChinese ? "价格" : "Price", value: result.estimatedPrice, compact: compact)
-            dossierRow(label: l10n.isChinese ? "特征" : "Highlights", value: result.distinctiveFeature, isLast: true, compact: compact)
-        }
-        .frame(maxWidth: compact ? 264 : 282)
-        .liquidGlassRoundedRect(cornerRadius: 12, tint: Color(red: 0.08, green: 0.10, blue: 0.14).opacity(0.55), interactive: false)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .shadow(color: .black.opacity(0.45), radius: 12)
-    }
-
-    private func dossierRow(label: String, value: String, isLast: Bool = false, compact: Bool = false) -> some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                Text(label)
-                    .font(.system(size: compact ? 11.5 : 12.5, weight: .medium))
-                    .foregroundStyle(Color.white.opacity(0.84))
-                Spacer(minLength: 8)
-                Text(value)
-                    .font(.system(size: compact ? 12 : 13, weight: .bold, design: .rounded))
-                    .foregroundStyle(Color.white)
-                    .multilineTextAlignment(.trailing)
-                    .lineLimit(2)
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, compact ? 4.2 : 5.0)
-
-            if !isLast {
-                Rectangle().fill(Color.white.opacity(0.11)).frame(height: 0.6)
-            }
-        }
-    }
-
-    private func dossierRowWithBadge(label: String, value: String, icon: String, badgeColor: Color, compact: Bool = false) -> some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                Text(label)
-                    .font(.system(size: compact ? 11.5 : 12.5, weight: .medium))
-                    .foregroundStyle(Color.white.opacity(0.84))
-                Spacer(minLength: 8)
-                HStack(spacing: 6) {
-                    Text(value)
-                        .font(.system(size: compact ? 12 : 13, weight: .bold, design: .rounded))
-                        .foregroundStyle(Color.white)
-                    Image(systemName: icon)
-                        .font(.system(size: compact ? 9.5 : 10, weight: .bold))
-                        .foregroundStyle(badgeColor)
-                        .frame(width: compact ? 17 : 19, height: compact ? 17 : 19)
-                        .background(badgeColor.opacity(0.24), in: Circle())
-                        .overlay(Circle().stroke(badgeColor.opacity(0.70), lineWidth: 1))
-                }
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, compact ? 4.2 : 5.0)
-
-            Rectangle().fill(Color.white.opacity(0.11)).frame(height: 0.6)
-        }
+    private func dismissDossier() {
+        ScannerSoundEngine.shared.playDismiss()
+        resetToAiming()
     }
 
     // MARK: - Bottom / Right-Side Hold-to-Scan WAiNK Trigger Button
@@ -733,7 +431,7 @@ struct BinocularScannerView: View {
         let promptText: String = {
             if isHolding {
                 return l10n.isChinese ? "正在扫描..." : "Scanning..."
-            } else if !livePolygons.isEmpty {
+            } else if liveContour != nil {
                 return l10n.isChinese ? "已对焦车辆 · 按住扫描" : "Focused · Hold"
             } else {
                 return l10n.isChinese ? "瞄准车辆 · 按住扫描" : "Aim · Hold"
@@ -744,7 +442,7 @@ struct BinocularScannerView: View {
             if !isLandscape {
                 Text(promptText)
                     .font(.system(size: 13.5, weight: .bold, design: .rounded))
-                    .foregroundStyle(!livePolygons.isEmpty && !isHolding ? Color(hex: "#6CE4FF") : Color.white.opacity(0.94))
+                    .foregroundStyle(liveContour != nil && !isHolding ? Color(hex: "#6CE4FF") : Color.white.opacity(0.94))
                     .shadow(color: .black.opacity(0.85), radius: 4, x: 0, y: 1)
             }
 
@@ -776,7 +474,7 @@ struct BinocularScannerView: View {
             if isLandscape {
                 Text(promptText)
                     .font(.system(size: 11.5, weight: .bold, design: .rounded))
-                    .foregroundStyle(!livePolygons.isEmpty && !isHolding ? Color(hex: "#6CE4FF") : Color.white.opacity(0.92))
+                    .foregroundStyle(liveContour != nil && !isHolding ? Color(hex: "#6CE4FF") : Color.white.opacity(0.92))
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 96)
                     .shadow(color: .black.opacity(0.85), radius: 3)
@@ -805,21 +503,18 @@ struct BinocularScannerView: View {
                 self.isLiveContourBusy = false
                 guard (self.phase == .aiming || self.phase == .acquired) else { return }
                 if let det {
-                    let wasEmpty = self.livePolygons.isEmpty && self.liveMaskImage == nil
+                    let wasEmpty = self.liveContour == nil
                     self.missedLiveFrames = 0
-                    self.livePolygons = det.polygons
-                    self.liveMaskImage = det.maskImage
-                    self.liveBoundingBox = det.boundingBox
-                    self.liveImageSize = det.imageSize
+                    self.liveContour = det
+                    if self.phase == .acquired { self.scanTiming?.shapeReady() }
                     if wasEmpty && self.phase == .aiming {
                         HapticManager.shared.softTap()
                         ScannerSoundEngine.shared.playTargetAcquire()
                     }
                 } else {
                     self.missedLiveFrames += 1
-                    if self.missedLiveFrames >= 2 {
-                        self.livePolygons = []
-                        self.liveMaskImage = nil
+                    if self.missedLiveFrames >= 2 && self.phase == .aiming {
+                        self.liveContour = nil
                     }
                 }
             }
@@ -834,44 +529,42 @@ struct BinocularScannerView: View {
         preflightContourTask = nil
         preflightShot = nil
         preflightJPEG = nil
+        let id = UUID()
+        scanID = id
+        scanTiming = VehicleScanTiming(reduceMotion: reduceMotion)
+        if liveContour != nil { scanTiming?.shapeReady() }
+        confirmed = false
         isPressingScanButton = true
         phase = .acquired
-        fillProgress = 0
 
         if !camera.isCameraUnavailable && camera.isAuthorized {
             camera.isLiveDetectionEnabled = true
         }
 
         HapticManager.shared.softTap()
-        ScannerSoundEngine.shared.startScanningFill()
 
         acquireTimerTask?.cancel()
         acquireTimerTask = Task { @MainActor in
-            let steps = 9
-            for i in 1...steps {
-                try? await Task.sleep(nanoseconds: 50_000_000)
-                guard !Task.isCancelled, isPressingScanButton, phase == .acquired else { return }
-                withAnimation(.linear(duration: 0.055)) {
-                    fillProgress = (CGFloat(i) / CGFloat(steps)) * 0.80
-                }
-                if i == 2, !camera.isCameraUnavailable && camera.isAuthorized, preflightShot == nil {
-                    let knownBox = (!livePolygons.isEmpty || liveMaskImage != nil) ? liveBoundingBox : nil
-                    Task { @MainActor in
-                        if let shot = await camera.snapshotOrCaptureStill() {
-                            guard isPressingScanButton, phase == .acquired else { return }
-                            preflightShot = shot
-                            preflightContourTask = Task.detached(priority: .userInitiated) {
-                                await VisionContourExtractor.extractOutlineAndCrop(from: shot)
-                            }
-                            let fastJPEG = await Task.detached(priority: .userInitiated) {
-                                VisionContourExtractor.prepareFastUploadJPEG(from: shot, normalizedBox: knownBox)
-                            }.value
-                            guard isPressingScanButton, phase == .acquired else { return }
-                            preflightJPEG = fastJPEG
+            try? await Task.sleep(nanoseconds: 100_000_000)
+            guard !Task.isCancelled, isPressingScanButton, phase == .acquired else { return }
+            if !camera.isCameraUnavailable && camera.isAuthorized, preflightShot == nil {
+                let knownBox = liveContour?.boundingBox
+                Task { @MainActor in
+                    if let shot = await camera.snapshotOrCaptureStill() {
+                        guard scanID == id, isPressingScanButton, phase == .acquired else { return }
+                        preflightShot = shot
+                        preflightContourTask = Task.detached(priority: .userInitiated) {
+                            await VisionContourExtractor.extractOutlineAndCrop(from: shot)
                         }
+                        let fastJPEG = await Task.detached(priority: .userInitiated) {
+                            VisionContourExtractor.prepareFastUploadJPEG(from: shot, normalizedBox: knownBox)
+                        }.value
+                        guard scanID == id, isPressingScanButton, phase == .acquired else { return }
+                        preflightJPEG = fastJPEG
                     }
                 }
             }
+            try? await Task.sleep(nanoseconds: 350_000_000)
             guard !Task.isCancelled, isPressingScanButton, phase == .acquired else { return }
             isPressingScanButton = false
             camera.isLiveDetectionEnabled = false
@@ -884,6 +577,7 @@ struct BinocularScannerView: View {
                 } else {
                     resolvedShot = await camera.snapshotOrCaptureStill()
                 }
+                guard scanID == id, phase == .acquired else { return }
                 if let shot = resolvedShot {
                     let jpeg = preflightJPEG
                     let contourTask = preflightContourTask
@@ -925,8 +619,8 @@ struct BinocularScannerView: View {
         preflightJPEG = nil
         isPressingScanButton = false
         camera.isLiveDetectionEnabled = (!camera.isCameraUnavailable && camera.isAuthorized)
-        fillProgress = 0
-        lockFlash = 0
+        confirmed = false
+        scanTiming = nil
         phase = .aiming
     }
 
@@ -940,6 +634,7 @@ struct BinocularScannerView: View {
         acquireTimerTask = nil
         identifyTask?.cancel()
         identifyTask = Task { @MainActor in
+            guard !Task.isCancelled else { return }
             await beginIdentifyingPhase(
                 with: image,
                 precomputedJPEG: precomputedJPEG,
@@ -958,20 +653,19 @@ struct BinocularScannerView: View {
         camera.isLiveDetectionEnabled = false
 
         isLegacyCroppedHistoryView = false
-        capturedImage = image
+        // An imported photo must never inherit the preview's vehicle mask.
+        if !fromHold {
+            scanID = UUID()
+            scanTiming = VehicleScanTiming(reduceMotion: reduceMotion)
+            confirmed = false
+        }
+        capturedImage = fromHold ? nil : image
         extractedContour = nil
         scanResult = nil
-        lockFlash = 0
-        if !fromHold {
-            fillProgress = 0.0
-        }
         phase = .identifying
         HapticManager.shared.detent()
-        if !fromHold || !ScannerSoundEngine.shared.isScanningLoopActive {
-            ScannerSoundEngine.shared.startScanningFill()
-        }
 
-        let knownBox: CGRect? = fromHold && (!livePolygons.isEmpty || liveMaskImage != nil) ? liveBoundingBox : nil
+        let knownBox = fromHold ? liveContour?.boundingBox : nil
         let maskTask = existingContourTask ?? Task.detached(priority: .userInitiated) {
             await VisionContourExtractor.extractOutlineAndCrop(from: image)
         }
@@ -996,27 +690,20 @@ struct BinocularScannerView: View {
             currency: settings.currency
         )
 
-        let contour = await maskTask.value
+        let still = await maskTask.value
         guard !Task.isCancelled else { return }
+        let contour = still.withPreviewFallback(fromHold ? liveContour : nil)
+        capturedImage = image
         extractedContour = contour
-        withAnimation(.easeOut(duration: 0.50)) {
-            fillProgress = fromHold ? 0.94 : 0.88
-        }
+        if contour.hasShape { scanTiming?.shapeReady() }
 
         let outcome = await apiOutcome
         guard !Task.isCancelled else { return }
 
         switch outcome {
         case .identified(let identified):
-            scanResult = identified
-            phase = .completed
-            fillProgress = 1.0
-            lockFlash = 1.0
-            withAnimation(.easeOut(duration: 0.28)) {
-                lockFlash = 0.0
-            }
-            HapticManager.shared.heavySwitch()
-            ScannerSoundEngine.shared.playLockConfirm()
+            guard await confirmScan() else { return }
+            showResult(identified)
             let fallbackThumb = contour.croppedJPEGData.isEmpty ? uploadJPEG : contour.croppedJPEGData
             history.saveResult(
                 identified,
@@ -1027,22 +714,22 @@ struct BinocularScannerView: View {
             )
 
         case .notAVehicle(let reason):
-            ScannerSoundEngine.shared.playScanError()
+            if isAppActive { ScannerSoundEngine.shared.playScanError() }
             resetToAiming()
             showTemporaryBanner(reason, durationSeconds: 2.4)
 
         case .needsBackendConfiguration:
-            ScannerSoundEngine.shared.playScanError()
+            if isAppActive { ScannerSoundEngine.shared.playScanError() }
             resetToAiming()
             showTemporaryBanner(
                 l10n.isChinese
-                    ? "请先在右上角设置填入识车 Worker 地址"
-                    : "Configure a scanner Worker URL in Settings first",
+                    ? "请在相机设置中导入离线模型或配置云端识车"
+                    : "Import an offline model or set up cloud recognition in scanner settings.",
                 durationSeconds: 3.0
             )
 
         case .failed(let message):
-            ScannerSoundEngine.shared.playScanError()
+            if isAppActive { ScannerSoundEngine.shared.playScanError() }
             resetToAiming()
             if !message.isEmpty {
                 showTemporaryBanner(message, durationSeconds: 3.0)
@@ -1064,7 +751,37 @@ struct BinocularScannerView: View {
         }
     }
 
+    private func showResult(_ result: VehicleScanResult) {
+        scanResult = result
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
+            phase = .completed
+        }
+        scanTiming?.resultShown()
+    }
+
+    // A fast response waits for the last edge. A slow response locks immediately.
+    private func confirmScan() async -> Bool {
+        guard let timing = scanTiming else { return false }
+        do {
+            try await Task.sleep(until: timing.earliestLock, tolerance: .milliseconds(2), clock: .continuous)
+            try Task.checkCancellation()
+            guard scanTiming?.startedAt == timing.startedAt, phase == .identifying else { return false }
+            confirmed = true
+            if isAppActive {
+                HapticManager.shared.heavySwitch()
+                ScannerSoundEngine.shared.playLockConfirm()
+            }
+            try await Task.sleep(for: VehicleScanTiming.card, tolerance: .milliseconds(2))
+            return scanTiming?.startedAt == timing.startedAt && phase == .identifying && !Task.isCancelled
+        } catch { return false }
+    }
+
     private func triggerDemoLoadingPreview() {
+        if scanTiming == nil {
+            scanID = UUID()
+            scanTiming = VehicleScanTiming(reduceMotion: reduceMotion)
+        }
+        scanTiming?.shapeReady()
         isLegacyCroppedHistoryView = false
         let img = Self.renderSyntheticStudioCarImage()
         capturedImage = img
@@ -1079,23 +796,13 @@ struct BinocularScannerView: View {
             isVehicleDetected: true
         )
         phase = .identifying
-        fillProgress = 0.62
     }
 
     private func triggerDemoLoadingThenLock() {
         triggerDemoLoadingPreview()
-        Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 1_500_000_000)
-            guard phase == .identifying else { return }
-            scanResult = VehicleScanResult.demoSample(isChinese: l10n.isChinese, currency: settings.currency)
-            phase = .completed
-            fillProgress = 1.0
-            lockFlash = 1.0
-            withAnimation(.easeOut(duration: 0.28)) {
-                lockFlash = 0.0
-            }
-            HapticManager.shared.heavySwitch()
-            ScannerSoundEngine.shared.playLockConfirm()
+        identifyTask = Task { @MainActor in
+            guard await confirmScan() else { return }
+            showResult(.demoSample(isChinese: l10n.isChinese, currency: settings.currency))
         }
     }
 
@@ -1116,7 +823,6 @@ struct BinocularScannerView: View {
         let sampleResult = VehicleScanResult.demoSample(isChinese: l10n.isChinese, currency: settings.currency)
         scanResult = sampleResult
         phase = .completed
-        fillProgress = 1.0
         ScannerSoundEngine.shared.playLockConfirm()
         if ProcessInfo.processInfo.arguments.contains("--test-open-share") {
             Task { @MainActor in
@@ -1137,9 +843,10 @@ struct BinocularScannerView: View {
         isPressingScanButton = false
         showHistorySheet = false
 
+        scanID = nil
+        scanTiming = nil
+        confirmed = false
         scanResult = item
-        fillProgress = 1.0
-        lockFlash = 0
         phase = .completed
 
         if let url = history.imageURL(for: item),
@@ -1200,19 +907,19 @@ struct BinocularScannerView: View {
         isPressingScanButton = false
         isLegacyCroppedHistoryView = false
         capturedImage = nil
-        livePolygons = []
-        liveMaskImage = nil
+        liveContour = nil
         missedLiveFrames = 0
         extractedContour = nil
         scanResult = nil
-        fillProgress = 0
-        lockFlash = 0
+        confirmed = false
+        scanTiming = nil
         phase = .aiming
         camera.isLiveDetectionEnabled = (!camera.isCameraUnavailable && camera.isAuthorized)
     }
 
     private func renderAndShareComposite(result: VehicleScanResult) {
-        let size = CGSize(width: 540, height: 960)
+        let landscape = !isLegacyCroppedHistoryView && (capturedImage.map { $0.size.width > $0.size.height } ?? false)
+        let size = landscape ? CGSize(width: 960, height: 540) : CGSize(width: 540, height: 960)
         let cardView = ZStack {
             if let img = capturedImage {
                 let targetViewport: CGSize = {
@@ -1286,20 +993,17 @@ struct BinocularScannerView: View {
             } else {
                 Color.black
             }
-            VStack {
-                HStack {
-                    scannerDossierCard(result: result)
-                    Spacer()
-                }
-                .padding(.top, 52)
-                .padding(.horizontal, 16)
+            VStack(alignment: .trailing, spacing: 12) {
                 Spacer()
+                VehicleDossierCard(result: result, style: settings.logoStyle, chinese: l10n.isChinese,
+                                   width: size.width * (landscape ? 0.265 : 0.68), page: dossierPage, exporting: true)
                 Text("FANMADE PARODY • VICE RADIO SCANNER")
                     .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(Color.white.opacity(0.68))
+                    .foregroundStyle(Color.white.opacity(0.78))
                     .shadow(color: .black, radius: 3)
-                    .padding(.bottom, 18)
             }
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .padding(20)
         }
         .frame(width: size.width, height: size.height)
 
@@ -1310,7 +1014,7 @@ struct BinocularScannerView: View {
             return
         }
         let brand = VehicleBrandCatalog.resolve(make: result.make)
-        let title = "\(brand.displayMake(style: settings.logoStyle)) \(result.model) • 望尻相机"
+        let title = "\(brand.displayMake(style: dossierPage == .specs ? .realBrand : settings.logoStyle)) \(result.model) • 望尻相机"
         Self.presentSystemPhotoShareSheet(image: outImg, title: title)
     }
 
@@ -1422,22 +1126,35 @@ struct WAiNKPetalGlyph: Shape {
 }
 
 private struct SpinningReticlePetal: View {
+    let locked: Bool
+    @State private var faded = false
+    @State private var finished = false
     @State private var angle: Double = 0
 
     var body: some View {
-        ZStack {
-            WAiNKPetalGlyph()
-                .stroke(Color.black.opacity(0.55), style: StrokeStyle(lineWidth: 2.2, lineJoin: .round))
-                .frame(width: 28, height: 28)
-            WAiNKPetalGlyph()
-                .fill(Color.white)
-                .frame(width: 28, height: 28)
-        }
-        .rotationEffect(.degrees(angle))
-        .onAppear {
-            angle = 0
-            withAnimation(.linear(duration: 0.85).repeatForever(autoreverses: false)) {
-                angle = 360
+        if !finished {
+            ZStack {
+                WAiNKPetalGlyph()
+                    .stroke(Color.black.opacity(0.55), style: StrokeStyle(lineWidth: 2.2, lineJoin: .round))
+                    .frame(width: 28, height: 28)
+                WAiNKPetalGlyph()
+                    .fill(Color.white)
+                    .frame(width: 28, height: 28)
+            }
+            .rotationEffect(.degrees(angle))
+            .scaleEffect(faded ? 1.3 : locked ? 1.12 : 1)
+            .opacity(faded ? 0 : 1)
+            .animation(.easeOut(duration: 0.13), value: locked)
+            .task(id: locked) {
+                guard locked else { return }
+                do { try await Task.sleep(for: .milliseconds(550)) } catch { return }
+                withAnimation(.easeOut(duration: 0.28)) { faded = true } completion: { finished = true }
+            }
+            .onAppear {
+                angle = 0
+                withAnimation(.linear(duration: 0.85).repeatForever(autoreverses: false)) {
+                    angle = 360
+                }
             }
         }
     }
@@ -1511,7 +1228,7 @@ struct WAiNKGradientBadge: View {
     }
 }
 
-// MARK: - History & Scanner Settings (Vision API + R2 CoreML Car Model)
+// MARK: - History & Scanner Settings
 
 private struct ScannerHistorySheet: View {
     @Environment(\.dismiss) private var dismiss
@@ -1571,7 +1288,16 @@ private struct ScannerHistorySheet: View {
 struct ScannerSettingsSheet: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject var settings: ScannerSettingsStore
-    @ObservedObject var coreMLManager: CoreMLVehicleModelManager
+    @State private var legacyModels = installedLegacyModels()
+
+    private static func installedLegacyModels() -> [URL] {
+        guard let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return [] }
+        let directory = root.appendingPathComponent("VehicleModels", isDirectory: true)
+        return ["YOLO11nSeg384", "YOLO11nSeg640", "FastSAMS384", "YOLO11nSeg"].map {
+            directory.appendingPathComponent($0 + ".mlmodelc", isDirectory: true)
+        }.filter { FileManager.default.fileExists(atPath: $0.path) }
+    }
+
     @ObservedObject private var l10n = LocalizationManager.shared
 
     var body: some View {
@@ -1579,8 +1305,9 @@ struct ScannerSettingsSheet: View {
             Form {
                 Section {
                     Picker(l10n.isChinese ? "识别模式" : "Recognition Mode", selection: $settings.backendMode) {
-                        Text(l10n.isChinese ? "自建 Worker" : "Self-Hosted Worker").tag(ScannerBackendMode.worker)
-                        Text(l10n.isChinese ? "自定义视觉 API" : "Custom Vision API").tag(ScannerBackendMode.customVisionAPI)
+                        Text("Worker").tag(ScannerBackendMode.worker)
+                        Text(l10n.isChinese ? "视觉 API" : "Vision API").tag(ScannerBackendMode.customVisionAPI)
+                        Text(l10n.isChinese ? "离线识车" : "Offline").tag(ScannerBackendMode.offline)
                     }
                     .pickerStyle(.segmented)
 
@@ -1621,7 +1348,7 @@ struct ScannerSettingsSheet: View {
                                 .font(.caption)
                             }
                         }
-                    } else {
+                    } else if settings.backendMode == .customVisionAPI {
                         TextField(
                             l10n.isChinese ? "API 地址（兼容 OpenAI /v1/chat/completions）" : "Vision API URL (OpenAI-compatible /v1/chat/completions)",
                             text: $settings.visionAPIEndpoint
@@ -1671,7 +1398,7 @@ struct ScannerSettingsSheet: View {
                         }
                     }
 
-                    if let guideURL = URL(string: ScannerSettingsStore.scannerGuideURL) {
+                    if settings.backendMode != .offline, let guideURL = URL(string: ScannerSettingsStore.scannerGuideURL) {
                         Link(destination: guideURL) {
                             Label(
                                 l10n.isChinese ? "查看自建 Worker 与视觉模型配置说明" : "View Self-Host & Vision API Setup Guide",
@@ -1681,92 +1408,28 @@ struct ScannerSettingsSheet: View {
                         }
                     }
                 } header: {
-                    Text(l10n.isChinese ? "云端车型识别（自建 Worker / 自定义视觉模型）" : "Vehicle Recognition Backend")
+                    Text(l10n.isChinese ? "车型识别" : "Vehicle Recognition Backend")
                 } footer: {
-                    Text(l10n.isChinese
-                         ? "开源版本不包含公共识车额度；请部署自建 Cloudflare Worker，或直接填入支持视觉输入的 OpenAI 兼容模型接口。"
-                         : "Public builds do not bundle shared cloud quota. Deploy your own Cloudflare Worker or connect any OpenAI-compatible Vision API.")
+                    if settings.backendMode == .offline {
+                        Text(l10n.isChinese ? "照片仅在本机处理。离线结果显示候选车型和参考年份，无法估价或判断车灯状态。" : "Photos stay on this device. Offline results show possible models and years. Prices and lamp status are unavailable.")
+                    } else {
+                        Text(l10n.isChinese ? "云端识别需要自建 Worker 或兼容视觉输入的 API，扫描时会发送压缩照片。" : "Cloud recognition sends a compressed image to your Worker or compatible Vision API.")
+                    }
                 }
 
-                Section {
-                    TextField(
-                        l10n.isChinese ? "输入 R2 模型清单 car_model_manifest.json 地址" : "Enter R2 car_model_manifest.json URL",
-                        text: $coreMLManager.manifestURL
-                    )
-                    .keyboardType(.URL)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
+                if settings.backendMode == .offline {
+                    OfflineModelSettings(settings: settings, chinese: l10n.isChinese)
+                }
 
-                    if let derived = CoreMLVehicleModelManager.deriveDefaultModelManifestURL(
-                        fromRadioSourceURL: RadioLibraryManager.shared.remoteManifestOrBaseURL
-                    ), coreMLManager.manifestURL.trimmingCharacters(in: .whitespacesAndNewlines) != derived {
-                        Button {
-                            coreMLManager.manifestURL = derived
-                        } label: {
-                            Label(
-                                l10n.isChinese ? "自动填入当前电台 R2 模型地址" : "Use Current Radio R2 Model URL",
-                                systemImage: "wand.and.stars"
-                            )
-                            .font(.caption)
+                if !legacyModels.isEmpty {
+                    Section {
+                        Button(l10n.isChinese ? "移除旧版分割模型" : "Remove legacy segmentation models", role: .destructive) {
+                            for file in legacyModels { try? FileManager.default.removeItem(at: file) }
+                            legacyModels = Self.installedLegacyModels()
                         }
+                    } footer: {
+                        Text(l10n.isChinese ? "扫描已使用系统 Vision，旧模型可以移除。" : "Scanning now uses Apple Vision. The old models are optional to remove.")
                     }
-
-                    HStack {
-                        Button {
-                            Task {
-                                await coreMLManager.downloadAndCompileModel()
-                            }
-                        } label: {
-                            if coreMLManager.isDownloading {
-                                ProgressView()
-                            } else {
-                                Label(
-                                    l10n.isChinese ? "下载 R2 遮罩分割包（YOLO + FastSAM）" : "Download R2 Silhouette Pack",
-                                    systemImage: "arrow.down.circle.fill"
-                                )
-                            }
-                        }
-                        .disabled(coreMLManager.isDownloading)
-
-                        Spacer()
-
-                        Text(coreMLManager.isFullThreeModelPackInstalled
-                             ? (l10n.isChinese ? "三模型已就绪" : "All 3 Ready")
-                             : (coreMLManager.isModelInstalled ? (l10n.isChinese ? "已安装" : "Installed") : (l10n.isChinese ? "内置 Vision" : "Built-in Vision")))
-                            .font(.caption.monospaced())
-                            .foregroundStyle(coreMLManager.isModelInstalled ? LeonidaTheme.cyanGlow : .secondary)
-                    }
-
-                    if coreMLManager.isDownloading {
-                        VStack(alignment: .leading, spacing: 4) {
-                            ProgressView(value: coreMLManager.downloadProgress)
-                            if !coreMLManager.downloadDetailText.isEmpty {
-                                Text(coreMLManager.downloadDetailText)
-                                    .font(.caption.monospaced())
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-
-                    if coreMLManager.isModelInstalled {
-                        Button(role: .destructive) {
-                            coreMLManager.removeInstalledModel()
-                        } label: {
-                            Label(l10n.isChinese ? "删除本地分割模型缓存" : "Remove Segmentation Cache", systemImage: "trash")
-                        }
-                    }
-
-                    if let msg = coreMLManager.statusMessage {
-                        Text(msg)
-                            .font(.caption)
-                            .foregroundStyle(LeonidaTheme.coralPink)
-                    }
-                } header: {
-                    Text(l10n.isChinese ? "高清车体分割模型" : "High-Res Segmentation Model")
-                } footer: {
-                    Text(l10n.isChinese
-                         ? "未安装时自动使用系统内置 Vision 分割。"
-                         : "Falls back to built-in Apple Vision when not installed.")
                 }
 
                 Section {
@@ -1783,6 +1446,10 @@ struct ScannerSettingsSheet: View {
                     Toggle(l10n.isChinese ? "扫描提示音效" : "Scanner HUD SFX", isOn: $settings.soundEffectsEnabled)
                 } header: {
                     Text(l10n.isChinese ? "Logo、货币与音效" : "Logos, Currency & Audio")
+                } footer: {
+                    Text(l10n.isChinese
+                         ? "联网识车时，原厂标志按品牌从 GitHub 加载。恶搞标志在本机绘制。出售价值与登记费用为游戏模拟金额。"
+                         : "Online recognition loads original logos by make from GitHub. Parody logos are local. Resale and registration use simulated game dollars.")
                 }
             }
             .navigationTitle(l10n.isChinese ? "望尻相机设置" : "WAiNK Scanner")

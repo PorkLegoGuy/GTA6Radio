@@ -470,25 +470,6 @@ final class BroadcastTimelineEngineTests: XCTestCase {
         XCTAssertGreaterThan(djTarget, realTarget)
     }
 
-    func testYOLO11LetterboxUnmappingAndCOCOVehicleFilter() {
-        XCTAssertTrue(CoreMLVehicleModelManager.isCOCOVehicleClass(2))   // car
-        XCTAssertTrue(CoreMLVehicleModelManager.isCOCOVehicleClass(3))   // motorcycle
-        XCTAssertTrue(CoreMLVehicleModelManager.isCOCOVehicleClass(5))   // bus
-        XCTAssertTrue(CoreMLVehicleModelManager.isCOCOVehicleClass(7))   // truck
-        XCTAssertFalse(CoreMLVehicleModelManager.isCOCOVehicleClass(0))  // person
-        XCTAssertFalse(CoreMLVehicleModelManager.isCOCOVehicleClass(66)) // keyboard
-
-        let info = CoreMLVehicleModelManager.makeLetterboxInfo(origWidth: 1080, origHeight: 1920, inputSize: 384)
-        XCTAssertEqual(info.scaledHeight, 384, accuracy: 0.5)
-        XCTAssertEqual(info.scaledWidth, 216, accuracy: 0.5)
-        XCTAssertEqual(info.padX, 84, accuracy: 0.5)
-        XCTAssertEqual(info.padY, 0, accuracy: 0.5)
-
-        let center = CoreMLVehicleModelManager.unmapNormalizedPoint(xInput: 192, yInput: 192, info: info)
-        XCTAssertEqual(center.x, 0.5, accuracy: 0.01)
-        XCTAssertEqual(center.y, 0.5, accuracy: 0.01)
-    }
-
     func testVehicleVisionFilterRejectsKeyboardsAndChargersAndAcceptsCarsAndModels() {
         let keyboard = VehicleVisionFilter.evaluate(labels: [
             ("computer_keyboard", 0.91),
@@ -547,18 +528,6 @@ final class BroadcastTimelineEngineTests: XCTestCase {
             "https://example-scan.invalid/identify"
         )
         XCTAssertEqual(ScannerSettingsStore.normalizeIdentifyURL(from: "$(VICE_SCANNER_HOST)"), "")
-    }
-
-    func testCoreMLManagerDerivesR2ModelURLFromRadioSource() {
-        XCTAssertEqual(
-            CoreMLVehicleModelManager.deriveDefaultModelManifestURL(fromRadioSourceURL: "https://example.r2.dev/manifest.json"),
-            "https://example.r2.dev/models/car_model_manifest.json"
-        )
-        XCTAssertEqual(
-            CoreMLVehicleModelManager.deriveDefaultModelManifestURL(fromRadioSourceURL: "https://example.r2.dev/"),
-            "https://example.r2.dev/models/car_model_manifest.json"
-        )
-        XCTAssertNil(CoreMLVehicleModelManager.deriveDefaultModelManifestURL(fromRadioSourceURL: ""))
     }
 
     func testAspectFillProjectionAndUploadJPEGCapAndBrandLogos() {

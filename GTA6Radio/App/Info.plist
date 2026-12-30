@@ -22,13 +22,27 @@
 	<key>CFBundlePackageType</key>
 	<string>$(PRODUCT_BUNDLE_PACKAGE_TYPE)</string>
         <key>CFBundleShortVersionString</key>
-        <string>1.0.18</string>
+        <string>1.0.19</string>
         <key>CFBundleVersion</key>
-        <string>23</string>
+        <string>24</string>
         <key>ViceScannerHost</key>
         <string>$(VICE_SCANNER_HOST)</string>
-        <key>ViceModelManifestURL</key>
-        <string>$(VICE_MODEL_MANIFEST_URL)</string>
+        <key>UTExportedTypeDeclarations</key>
+        <array>
+            <dict>
+                <key>UTTypeIdentifier</key>
+                <string>com.leonida.viceradio.vrcar</string>
+                <key>UTTypeDescription</key>
+                <string>Vice Radio Vehicle Model</string>
+                <key>UTTypeConformsTo</key>
+                <array><string>public.data</string></array>
+                <key>UTTypeTagSpecification</key>
+                <dict>
+                    <key>public.filename-extension</key>
+                    <array><string>vrcar</string></array>
+                </dict>
+            </dict>
+        </array>
 	<key>NSCameraUsageDescription</key>
 	<string>Vice Radio 使用相机开启游戏风“望尻相机”扫描现实车辆轮廓并识别车型。</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>

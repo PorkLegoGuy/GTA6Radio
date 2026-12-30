@@ -16,6 +16,30 @@ enum VehicleDecodeOutcome: Equatable {
 
 enum VehicleIdentifierService {
 
+    static func identifyOffline(_ bytes: Data, chinese: Bool) async -> VehicleIdentificationOutcome {
+        guard !OfflineVehicleModels.installed().isEmpty else { return .needsBackendConfiguration }
+        guard let cg = UIImage(data: bytes)?.cgImage else {
+            return .notAVehicle(reason: chinese ? "未检测到车辆，请对准车身。" : "No vehicle detected. Aim at the car.")
+        }
+        do {
+            let detected = VehicleVisionFilter.evaluate(labels: VehicleVisionFilter.classifyCGImage(cg)).isVehicle
+            let guesses = try await OfflineVehicleModels.shared.predict(cg, visionConfirmed: detected)
+            guard let best = guesses.first else { throw OfflineVehicleModels.Failure.uncertain }
+            return .identified(VehicleScanResult(
+                id: UUID().uuidString, scannedAt: Date(), make: best.make, model: best.model,
+                chassisCode: "—", years: best.year, accessStatus: "—", isLockedStatus: false,
+                securityLevel: "—", trackerLevel: "—", estimatedPrice: "—",
+                distinctiveFeature: chinese ? "离线推测" : "Offline match", vehicleClass: "—",
+                isAIIdentified: true, imageFilename: nil, offlineAlternates: guesses.dropFirst().map(\.name)))
+        } catch OfflineVehicleModels.Failure.noVehicle {
+            return .notAVehicle(reason: chinese ? "未检测到车辆，请对准车身。" : "No vehicle detected. Aim at the car.")
+        } catch OfflineVehicleModels.Failure.uncertain {
+            return .failed(message: chinese ? "车型不确定，请靠近车辆或换个角度。" : "Uncertain match. Move closer or try another angle.")
+        } catch {
+            return .failed(message: chinese ? "离线识别失败，请检查已导入的模型。" : "Offline recognition failed. Check your installed packs.")
+        }
+    }
+
     /// Pre-warms DNS + TLS 1.3 + HTTP/2 connection pooling when opening the scanner UI.
     static func prewarmConnection() {
         Task.detached(priority: .utility) {
@@ -77,6 +101,9 @@ enum VehicleIdentifierService {
             )
         }
 
+        if snap.mode == .offline {
+            return await identifyOffline(jpegData, chinese: isChinese)
+        }
         let targetEndpoint = snap.mode == .customVisionAPI ? snap.visionURL : snap.workerURL
         guard !targetEndpoint.isEmpty,
               let url = URL(string: targetEndpoint),
@@ -96,7 +123,8 @@ enum VehicleIdentifierService {
                     model: snap.visionModel,
                     prompt: snap.visionPrompt,
                     jpegData: jpegData,
-                    isChinese: isChinese
+                    isChinese: isChinese,
+                    currency: currency
                 )
             } else {
                 outcome = try await callWorkerAPIWithTransportRetry(
@@ -149,7 +177,8 @@ enum VehicleIdentifierService {
 
     static func decodeScanOutcome(
         fromRawModelText text: String,
-        isAIIdentified: Bool = true
+        isAIIdentified: Bool = true,
+        currency: ScannerCurrency = .cny
     ) -> VehicleDecodeOutcome {
         let cleaned = text
             .replacingOccurrences(of: "```json", with: "", options: .caseInsensitive)
@@ -247,7 +276,9 @@ enum VehicleIdentifierService {
 
         let chassis = str("chassisCode").isEmpty ? str("ch", default: "SPEC") : str("chassisCode")
         let years = str("years").isEmpty ? str("yr", default: "2020-2026") : str("years")
-        let price = str("estimatedPrice").isEmpty ? str("pr", default: "¥280,000") : str("estimatedPrice")
+        let rawPrice = str("estimatedPrice").isEmpty ? str("pr", default: "—") : str("estimatedPrice")
+        // Some custom providers return a bare number. Keep its unit with the stored scan.
+        let price = rawPrice.allSatisfy { $0.isNumber || $0 == "," || $0 == "." } ? currency.symbol + rawPrice : rawPrice
         let feature = str("distinctiveFeature").isEmpty ? str("ft", default: "金属漆面车身") : str("distinctiveFeature")
         let vClass = str("vehicleClass").isEmpty ? str("cl", default: "乘用车") : str("vehicleClass")
 
@@ -369,7 +400,7 @@ enum VehicleIdentifierService {
         }
 
         if let text = String(data: data, encoding: .utf8) {
-            return decodeScanOutcome(fromRawModelText: text, isAIIdentified: true)
+            return decodeScanOutcome(fromRawModelText: text, isAIIdentified: true, currency: currency)
         }
         return .invalid
     }
@@ -380,7 +411,8 @@ enum VehicleIdentifierService {
         model: String,
         prompt: String,
         jpegData: Data,
-        isChinese: Bool
+        isChinese: Bool,
+        currency: ScannerCurrency
     ) async throws -> VehicleDecodeOutcome {
         let dataURI = "data:image/jpeg;base64,\(jpegData.base64EncodedString())"
         let payload: [String: Any] = [
@@ -434,18 +466,18 @@ enum VehicleIdentifierService {
            let first = choices.first,
            let msg = first["message"] as? [String: Any] {
             if let contentStr = msg["content"] as? String {
-                return decodeScanOutcome(fromRawModelText: contentStr, isAIIdentified: true)
+                return decodeScanOutcome(fromRawModelText: contentStr, isAIIdentified: true, currency: currency)
             }
             if let contentArr = msg["content"] as? [[String: Any]] {
                 let joined = contentArr.compactMap { $0["text"] as? String }.joined(separator: "\n")
                 if !joined.isEmpty {
-                    return decodeScanOutcome(fromRawModelText: joined, isAIIdentified: true)
+                    return decodeScanOutcome(fromRawModelText: joined, isAIIdentified: true, currency: currency)
                 }
             }
         }
 
         if let rawText = String(data: data, encoding: .utf8) {
-            return decodeScanOutcome(fromRawModelText: rawText, isAIIdentified: true)
+            return decodeScanOutcome(fromRawModelText: rawText, isAIIdentified: true, currency: currency)
         }
         return .invalid
     }

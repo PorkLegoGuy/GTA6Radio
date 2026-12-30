@@ -38,6 +38,7 @@ struct VehicleScanResult: Identifiable, Codable, Hashable {
     let maskFilename: String?
     let normalizedBoxValues: [CGFloat]?
     let isFullFrameImage: Bool?
+    let offlineAlternates: [String]?
 
     init(
         id: String,
@@ -57,7 +58,8 @@ struct VehicleScanResult: Identifiable, Codable, Hashable {
         imageFilename: String?,
         maskFilename: String? = nil,
         normalizedBoxValues: [CGFloat]? = nil,
-        isFullFrameImage: Bool? = nil
+        isFullFrameImage: Bool? = nil,
+        offlineAlternates: [String]? = nil
     ) {
         self.id = id
         self.scannedAt = scannedAt
@@ -77,6 +79,7 @@ struct VehicleScanResult: Identifiable, Codable, Hashable {
         self.maskFilename = maskFilename
         self.normalizedBoxValues = normalizedBoxValues
         self.isFullFrameImage = isFullFrameImage
+        self.offlineAlternates = offlineAlternates
     }
 
     var savedNormalizedBox: CGRect? {
@@ -113,6 +116,7 @@ struct VehicleScanResult: Identifiable, Codable, Hashable {
 enum ScannerBackendMode: String, CaseIterable, Identifiable, Codable {
     case worker = "worker"
     case customVisionAPI = "visionAPI"
+    case offline
 
     var id: String { rawValue }
 }
@@ -139,6 +143,7 @@ final class ScannerSettingsStore: ObservableObject {
         ].joined(separator: "\n")
     }
 
+    @Published var offlineModels = OfflineVehicleModels.installed()
     @Published var backendMode: ScannerBackendMode {
         didSet { UserDefaults.standard.set(backendMode.rawValue, forKey: "scanner.backendMode") }
     }
@@ -260,7 +265,11 @@ final class ScannerSettingsStore: ObservableObject {
     }
 
     var effectiveEndpoint: String {
-        backendMode == .customVisionAPI ? effectiveVisionEndpoint : effectiveWorkerEndpoint
+        switch backendMode {
+        case .customVisionAPI: return effectiveVisionEndpoint
+        case .worker: return effectiveWorkerEndpoint
+        case .offline: return ""
+        }
     }
 
     func resolvedVisionPrompt(isChinese: Bool) -> String {
@@ -273,6 +282,7 @@ final class ScannerSettingsStore: ObservableObject {
 
     var isBackendReady: Bool {
         switch backendMode {
+        case .offline: return !offlineModels.isEmpty
         case .worker:
             return !effectiveWorkerEndpoint.isEmpty
         case .customVisionAPI:
@@ -331,7 +341,8 @@ final class VehicleScanHistoryStore: ObservableObject {
             imageFilename: hasImage ? filename : nil,
             maskFilename: maskFname,
             normalizedBoxValues: boxValues,
-            isFullFrameImage: (fullFrameImage != nil)
+            isFullFrameImage: (fullFrameImage != nil),
+            offlineAlternates: result.offlineAlternates
         )
         items.insert(stored, at: 0)
         var overflowURLs: [URL] = []

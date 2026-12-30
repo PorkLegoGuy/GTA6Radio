@@ -54,7 +54,6 @@ import androidx.compose.ui.unit.sp
 import com.leonida.viceradio.audio.RadioController
 import com.leonida.viceradio.audio.RadioUiState
 import com.leonida.viceradio.model.DJCadence
-import com.leonida.viceradio.scanner.OnnxVehicleSegmenter
 import com.leonida.viceradio.scanner.ScannerSettingsSheet
 import com.leonida.viceradio.scanner.ScannerSettingsStore
 import com.leonida.viceradio.scanner.VehicleIdentifierService
@@ -529,7 +528,7 @@ fun SettingsSheet(
                     Column {
                         Text("Vice Radio", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Black)
                         Text(
-                            text = if (isZh) "版本 v1.0.18" else "Version v1.0.18",
+                            text = if (isZh) "版本 v1.0.19" else "Version v1.0.19",
                             color = LeonidaTheme.mutedIvory,
                             fontSize = 11.sp
                         )
@@ -578,30 +577,13 @@ fun SettingsSheet(
     if (showScannerSettings) {
         val scannerScope = rememberCoroutineScope()
         val scannerSettings = remember { ScannerSettingsStore(context) }
-        val segmenterUi by OnnxVehicleSegmenter.uiState.collectAsState()
         ScannerSettingsSheet(
             isChinese = isZh,
             settings = scannerSettings,
-            segmenterUi = segmenterUi,
             initialEndpoint = scannerSettings.customEndpoint,
             initialSfx = scannerSettings.soundEffectsEnabled,
             initialCurrency = scannerSettings.currency,
             initialLogoStyle = scannerSettings.logoStyle,
-            onDownload640 = { url ->
-                if (url != scannerSettings.bundledModelManifestUrl) {
-                    scannerSettings.modelManifestUrl = url
-                }
-                scannerScope.launch {
-                    OnnxVehicleSegmenter.downloadHd640Model(
-                        context = context,
-                        manifestOrBaseUrl = url,
-                        isChinese = isZh
-                    )
-                }
-            },
-            onRemove640 = {
-                OnnxVehicleSegmenter.removeHd640Model(context, isZh)
-            },
             onSave = { mode, endpoint, workerToken, visionEndpoint, visionKey, visionModel, visionPrompt, sfx, cur, style ->
                 scannerSettings.backendMode = mode
                 scannerSettings.customEndpoint = endpoint

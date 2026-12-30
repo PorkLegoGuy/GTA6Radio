@@ -75,6 +75,7 @@ object VehicleIdentifierService {
                         apiKey = apiKey,
                         model = modelName,
                         prompt = prompt,
+                        currency = currency,
                         jpegBytes = jpegBytes,
                         isChinese = isChinese
                     )
@@ -164,7 +165,7 @@ object VehicleIdentifierService {
                 }
                 throw HttpStatusException(message)
             }
-            return decodeScanOutcome(text, isAIIdentified = true)
+            return decodeScanOutcome(text, isAIIdentified = true, currency = currency)
         } finally {
             conn.disconnect()
         }
@@ -175,6 +176,7 @@ object VehicleIdentifierService {
         apiKey: String,
         model: String,
         prompt: String,
+        currency: ScannerCurrency,
         jpegBytes: ByteArray,
         isChinese: Boolean
     ): VehicleDecodeOutcome {
@@ -244,7 +246,7 @@ object VehicleIdentifierService {
                 } else null
             }.getOrNull()
 
-            return decodeScanOutcome(parsedChoices ?: text, isAIIdentified = true)
+            return decodeScanOutcome(parsedChoices ?: text, isAIIdentified = true, currency = currency)
         } finally {
             conn.disconnect()
         }
@@ -252,7 +254,7 @@ object VehicleIdentifierService {
 
     private class HttpStatusException(message: String) : Exception(message)
 
-    fun decodeScanOutcome(rawModelText: String, isAIIdentified: Boolean = true): VehicleDecodeOutcome {
+    fun decodeScanOutcome(rawModelText: String, isAIIdentified: Boolean = true, currency: ScannerCurrency = ScannerCurrency.CNY): VehicleDecodeOutcome {
         val cleaned = rawModelText
             .replace("```json", "", ignoreCase = true)
             .replace("```", "")
@@ -335,6 +337,11 @@ object VehicleIdentifierService {
             }
         }
 
+        val rawPrice = str("estimatedPrice").ifEmpty { str("pr", "—") }
+        val price = if (rawPrice.all { it.isDigit() || it == ',' || it == '.' }) {
+            ScannerSettingsStore.currencySymbol(currency) + rawPrice
+        } else rawPrice
+
         return VehicleDecodeOutcome.Vehicle(
             VehicleScanResult(
                 make = make,
@@ -345,7 +352,7 @@ object VehicleIdentifierService {
                 isLockedStatus = isLocked,
                 securityLevel = secLevel,
                 trackerLevel = trLevel,
-                estimatedPrice = str("estimatedPrice").ifEmpty { str("pr", "¥280,000") },
+                estimatedPrice = price,
                 distinctiveFeature = str("distinctiveFeature").ifEmpty { str("ft", "金属漆面车身") },
                 vehicleClass = str("vehicleClass").ifEmpty { str("cl", "乘用车") },
                 isAIIdentified = isAIIdentified

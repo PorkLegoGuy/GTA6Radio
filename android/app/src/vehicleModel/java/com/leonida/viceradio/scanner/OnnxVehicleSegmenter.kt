@@ -17,11 +17,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
+import android.net.Uri
+import kotlinx.coroutines.CancellationException
 import java.io.File
-import java.io.FileOutputStream
-import java.net.HttpURLConnection
-import java.net.URL
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.nio.FloatBuffer
 import kotlin.math.ceil
 import kotlin.math.exp
@@ -41,39 +41,19 @@ data class YoloLetterboxInfo(
     val scaledHeight: Float
 )
 
-data class YoloSegmentationResult(
-    val maskBitmap: Bitmap,
-    val normalizedBox: NormalizedBox,
-    val confidence: Float,
-    val classId: Int,
-    val imageWidth: Int,
-    val imageHeight: Int
-)
+internal val vehicleSegmenter: VehicleSegmenter? = OnnxVehicleSegmenter
 
-data class SegmenterUiState(
-    val isBundledReady: Boolean = true,
-    val isHd640Installed: Boolean = false,
-    val isDownloading: Boolean = false,
-    val downloadProgress: Float = 0f,
-    val statusMessage: String? = null
-)
-
-object OnnxVehicleSegmenter {
-    private const val BUNDLED_ASSET_NAME = "models/yolo11n_seg_384.onnx"
-    private const val LOCAL_384_NAME = "yolo11n_seg_384.onnx"
-    private const val LOCAL_640_NAME = "yolo11n_seg_640.onnx"
-
+internal object OnnxVehicleSegmenter : VehicleSegmenter {
     /** COCO 80-class IDs for vehicles: car(2), motorcycle(3), bus(5), truck(7). */
     val COCO_VEHICLE_CLASSES = setOf(2, 3, 5, 7)
 
     private val sessionLock = Any()
-    private val downloadMutex = Mutex()
+    private val modelMutex = Mutex()
     private var ortEnv: OrtEnvironment? = null
-    private var session384: OrtSession? = null
-    private var session640: OrtSession? = null
+    private val sessions = mutableMapOf<Int, OrtSession>()
 
     private val _uiState = MutableStateFlow(SegmenterUiState())
-    val uiState: StateFlow<SegmenterUiState> = _uiState.asStateFlow()
+    override val uiState: StateFlow<SegmenterUiState> = _uiState.asStateFlow()
 
     fun isCocoVehicleClass(classId: Int): Boolean = classId in COCO_VEHICLE_CLASSES
 
@@ -118,147 +98,102 @@ object OnnxVehicleSegmenter {
         return centerBonus + sizeBoost - distPenalty + confidence * 0.35f
     }
 
-    fun refreshState(context: Context) {
-        val dir = File(context.filesDir, "models")
-        val has640 = File(dir, LOCAL_640_NAME).let { it.exists() && it.length() > 100_000L }
-        _uiState.value = _uiState.value.copy(
-            isBundledReady = true,
-            isHd640Installed = has640
-        )
-    }
+    private fun directory(context: Context) = File(context.noBackupFilesDir, "vehicle-seg-v1")
+    private fun file(context: Context, size: Int) = File(directory(context), "yolo11n_seg_$size.onnx")
 
-    fun segmentLive384(context: Context, bitmap: Bitmap): YoloSegmentationResult? {
-        val sess = ensureSession384(context) ?: return null
-        return runSegmentation(sess, bitmap, inputSize = 384, scoreThreshold = 0.20f)
-    }
-
-    fun segmentStill(context: Context, bitmap: Bitmap): YoloSegmentationResult? {
-        val sess640 = ensureSession640(context)
-        if (sess640 != null) {
-            runSegmentation(sess640, bitmap, inputSize = 640, scoreThreshold = 0.20f)?.let { return it }
+    override suspend fun refreshState(context: Context) = withContext(Dispatchers.IO) {
+        modelMutex.withLock {
+            val installed = SegmentationFile.sizes.filterTo(mutableSetOf()) { size ->
+                val path = file(context, size)
+                path.isFile && runCatching { path.inputStream().use { SegmentationFile.read(it) } == size }.getOrDefault(false)
+            }
+            _uiState.value = SegmenterUiState(installed)
         }
-        val sess384 = ensureSession384(context) ?: return null
-        return runSegmentation(sess384, bitmap, inputSize = 384, scoreThreshold = 0.18f)
     }
 
-    suspend fun downloadHd640Model(context: Context, manifestOrBaseUrl: String, isChinese: Boolean) {
-        downloadMutex.withLock {
-            _uiState.value = _uiState.value.copy(
-                isDownloading = true,
-                downloadProgress = 0.05f,
-                statusMessage = if (isChinese) "正在拉取高清模型清单..." else "Fetching HD model manifest..."
-            )
-            withContext(Dispatchers.IO) {
-                try {
-                    val base = manifestOrBaseUrl.trim().trimEnd('/')
-                    val manifestUrl = if (base.endsWith(".json")) base else "$base/models/car_model_manifest.json"
-                    val manifestJson = JSONObject(URL(manifestUrl).readText())
-                    val modelUrl = manifestJson.optString("androidYolo640URL").takeIf { it.isNotBlank() }
-                        ?: manifestJson.optString("yolo640URL").takeIf { it.isNotBlank() }?.replace(".mlmodel", ".onnx")
-                        ?: throw IllegalStateException("androidYolo640URL missing in manifest")
+    private fun open(path: File): OrtSession {
+        val env = ortEnv ?: OrtEnvironment.getEnvironment().also { ortEnv = it }
+        return OrtSession.SessionOptions().use { options ->
+            options.setIntraOpNumThreads(2)
+            options.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
+            env.createSession(path.absolutePath, options)
+        }
+    }
 
-                    val modelsDir = File(context.filesDir, "models").apply { mkdirs() }
-                    val tempFile = File(modelsDir, "$LOCAL_640_NAME.part")
-                    val destFile = File(modelsDir, LOCAL_640_NAME)
+    // Keep the session alive for the entire inference when the settings sheet changes a model.
+    private fun segment(context: Context, bitmap: Bitmap, size: Int, threshold: Float): VehicleSegmentation? =
+        synchronized(sessionLock) {
+            if (size !in _uiState.value.installed) return@synchronized null
+            runCatching {
+                val session = sessions.getOrPut(size) { open(file(context, size)) }
+                runSegmentation(session, bitmap, size, threshold)
+            }.getOrNull()
+        }
 
-                    val conn = (URL(modelUrl).openConnection() as HttpURLConnection).apply {
-                        connectTimeout = 20_000
-                        readTimeout = 60_000
+    override fun segmentLive384(context: Context, bitmap: Bitmap) = segment(context, bitmap, 384, .20f)
+
+    override fun segmentStill(context: Context, bitmap: Bitmap) =
+        segment(context, bitmap, 640, .20f) ?: segment(context, bitmap, 384, .18f)
+
+    private fun install(context: Context, uri: Uri): Int {
+        val dir = directory(context).apply { mkdirs() }
+        val partial = File.createTempFile("scan-", ".part", dir)
+        try {
+            val size = requireNotNull(context.contentResolver.openInputStream(uri)).use { input ->
+                partial.outputStream().use { output -> SegmentationFile.read(input, output) }
+            }
+            synchronized(sessionLock) {
+                // Validate on this device before replacing a working model.
+                open(partial).use { check(it.numInputs == 1L && it.numOutputs == 2L) }
+                Files.move(partial.toPath(), file(context, size).toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+                sessions.remove(size)?.close()
+                _uiState.value = _uiState.value.copy(installed = _uiState.value.installed + size)
+            }
+            return size
+        } finally {
+            partial.delete()
+        }
+    }
+
+    override suspend fun importModels(context: Context, uris: List<Uri>, isChinese: Boolean) = withContext(Dispatchers.IO) {
+        modelMutex.withLock {
+            val loaded = mutableSetOf<Int>()
+            var failed = 0
+            _uiState.value = _uiState.value.copy(busy = true, statusMessage = null)
+            try {
+                for (uri in uris.distinct()) {
+                    try {
+                        loaded.add(install(context, uri))
+                    } catch (cancel: CancellationException) {
+                        throw cancel
+                    } catch (_: Exception) {
+                        failed++
                     }
-                    if (conn.responseCode !in 200..299) {
-                        throw IllegalStateException("HTTP ${conn.responseCode}")
-                    }
-                    val total = conn.contentLengthLong.coerceAtLeast(1L)
-                    var read = 0L
-                    conn.inputStream.use { input ->
-                        FileOutputStream(tempFile).use { out ->
-                            val buf = ByteArray(64 * 1024)
-                            while (true) {
-                                val n = input.read(buf)
-                                if (n <= 0) break
-                                out.write(buf, 0, n)
-                                read += n
-                                _uiState.value = _uiState.value.copy(
-                                    downloadProgress = (read.toFloat() / total.toFloat()).coerceIn(0.05f, 0.98f),
-                                    statusMessage = if (isChinese) "正在下载 YOLO-640 高清模型..." else "Downloading YOLO-640 HD..."
-                                )
-                            }
-                        }
-                    }
-                    if (destFile.exists()) destFile.delete()
-                    tempFile.renameTo(destFile)
-                    synchronized(sessionLock) {
-                        session640?.close()
-                        session640 = null
-                    }
-                    _uiState.value = SegmenterUiState(
-                        isBundledReady = true,
-                        isHd640Installed = true,
-                        isDownloading = false,
-                        downloadProgress = 1f,
-                        statusMessage = if (isChinese) "YOLO-640 高清分割模型已就绪" else "YOLO-640 HD Ready"
-                    )
-                } catch (e: Exception) {
-                    _uiState.value = _uiState.value.copy(
-                        isDownloading = false,
-                        downloadProgress = 0f,
-                        statusMessage = if (isChinese) "下载失败：${e.message}" else "Download failed: ${e.message}"
-                    )
                 }
+            } finally {
+                val message = buildList {
+                    val names = loaded.sorted().joinToString(" / ")
+                    if (loaded.isNotEmpty()) add(if (isChinese) "已导入 $names" else "Imported $names")
+                    if (failed > 0) add(if (isChinese) "$failed 个文件导入失败，请使用本版 .onnx 文件" else "$failed failed. Select .onnx files from this release.")
+                }.joinToString(" · ")
+                _uiState.value = _uiState.value.copy(busy = false, statusMessage = message)
             }
         }
     }
 
-    fun removeHd640Model(context: Context, isChinese: Boolean) {
-        synchronized(sessionLock) {
-            session640?.close()
-            session640 = null
-        }
-        runCatching { File(context.filesDir, "models/$LOCAL_640_NAME").delete() }
-        _uiState.value = SegmenterUiState(
-            isBundledReady = true,
-            isHd640Installed = false,
-            isDownloading = false,
-            downloadProgress = 0f,
-            statusMessage = if (isChinese) "已移除 640 高清扩展模型（保留内置 384 模型）" else "Removed 640 HD model"
-        )
-    }
-
-    private fun ensureSession384(context: Context): OrtSession? {
-        synchronized(sessionLock) {
-            session384?.let { return it }
-            return runCatching {
-                val env = ortEnv ?: OrtEnvironment.getEnvironment().also { ortEnv = it }
-                val modelsDir = File(context.filesDir, "models").apply { mkdirs() }
-                val modelFile = File(modelsDir, LOCAL_384_NAME)
-                val assetSize = runCatching { context.assets.openFd(BUNDLED_ASSET_NAME).use { it.length } }.getOrDefault(-1L)
-                if (!modelFile.exists() || modelFile.length() < 100_000L || (assetSize > 0 && modelFile.length() != assetSize)) {
-                    context.assets.open(BUNDLED_ASSET_NAME).use { input ->
-                        FileOutputStream(modelFile).use { out -> input.copyTo(out) }
-                    }
-                }
-                val opts = OrtSession.SessionOptions().apply {
-                    setIntraOpNumThreads(2)
-                    setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
-                }
-                env.createSession(modelFile.absolutePath, opts).also { session384 = it }
-            }.getOrNull()
-        }
-    }
-
-    private fun ensureSession640(context: Context): OrtSession? {
-        synchronized(sessionLock) {
-            session640?.let { return it }
-            val modelFile = File(context.filesDir, "models/$LOCAL_640_NAME")
-            if (!modelFile.exists() || modelFile.length() < 100_000L) return null
-            return runCatching {
-                val env = ortEnv ?: OrtEnvironment.getEnvironment().also { ortEnv = it }
-                val opts = OrtSession.SessionOptions().apply {
-                    setIntraOpNumThreads(2)
-                    setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
-                }
-                env.createSession(modelFile.absolutePath, opts).also { session640 = it }
-            }.getOrNull()
+    override suspend fun removeModel(context: Context, size: Int, isChinese: Boolean) = withContext(Dispatchers.IO) {
+        modelMutex.withLock {
+            synchronized(sessionLock) {
+                val path = file(context, size)
+                val removed = !path.exists() || path.delete()
+                if (removed) sessions.remove(size)?.close()
+                val current = _uiState.value.installed
+                _uiState.value = SegmenterUiState(if (removed) current - size else current, statusMessage = when {
+                    !removed -> if (isChinese) "移除失败" else "Could not remove model"
+                    isChinese -> "已移除 $size"
+                    else -> "Removed $size"
+                })
+            }
         }
     }
 
@@ -267,7 +202,7 @@ object OnnxVehicleSegmenter {
         bitmap: Bitmap,
         inputSize: Int,
         scoreThreshold: Float
-    ): YoloSegmentationResult? {
+    ): VehicleSegmentation? {
         val env = ortEnv ?: return null
         val info = makeLetterboxInfo(bitmap.width, bitmap.height, inputSize)
         val letterboxed = makeLetterboxedBitmap(bitmap, info)
@@ -336,7 +271,7 @@ object OnnxVehicleSegmenter {
         origWidth: Int,
         origHeight: Int,
         scoreThreshold: Float
-    ): YoloSegmentationResult? {
+    ): VehicleSegmentation? {
         val numClasses = numChannels - 36
         val maskOffset = 4 + numClasses
         val inputF = info.inputSize.toFloat()
@@ -486,7 +421,7 @@ object OnnxVehicleSegmenter {
             setPixels(alphaPixels, 0, outW, 0, 0, outW, outH)
         }
 
-        return YoloSegmentationResult(
+        return VehicleSegmentation(
             maskBitmap = maskBmp,
             normalizedBox = refinedBox,
             confidence = bestScore,

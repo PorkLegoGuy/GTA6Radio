@@ -120,8 +120,7 @@ struct LibrarySettingsView: View {
                 Section {
                     NavigationLink {
                         ScannerSettingsSheet(
-                            settings: ScannerSettingsStore.shared,
-                            coreMLManager: CoreMLVehicleModelManager.shared
+                            settings: ScannerSettingsStore.shared
                         )
                     } label: {
                         Label(

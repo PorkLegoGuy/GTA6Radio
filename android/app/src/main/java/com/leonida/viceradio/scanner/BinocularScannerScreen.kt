@@ -8,8 +8,8 @@ import android.graphics.BitmapFactory
 import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
-import android.graphics.RectF
 import android.net.Uri
+import android.os.SystemClock
 import android.provider.MediaStore
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -21,10 +21,10 @@ import androidx.camera.core.ImageCapture
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -41,7 +41,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -58,7 +57,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -71,7 +69,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -83,47 +81,43 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.leonida.viceradio.ui.LeonidaTheme
 import com.leonida.viceradio.ui.SettingsSlidersIcon
 import com.leonida.viceradio.ui.WAiNKGradientBadge
 import com.leonida.viceradio.ui.WAiNKPetalCanvas
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.Executors
-import kotlin.math.hypot
 import kotlin.math.max
-import kotlin.math.min
 
 private enum class ScanPhase {
     AIMING,
@@ -145,7 +139,6 @@ fun BinocularScannerScreen(
     val settings = remember { ScannerSettingsStore(context) }
     val historyStore = remember { VehicleScanHistoryStore(context) }
     val soundEngine = remember { ScannerSoundEngine(context) }
-    val segmenterUi by OnnxVehicleSegmenter.uiState.collectAsState()
 
     var hasCameraPerm by remember {
         mutableStateOf(
@@ -158,9 +151,11 @@ fun BinocularScannerScreen(
     var previewViewRef by remember { mutableStateOf<PreviewView?>(null) }
     var imageCaptureRef by remember { mutableStateOf<ImageCapture?>(null) }
 
+    var scanId by remember { mutableIntStateOf(0) }
+    var showSpecs by remember(scanId) { mutableStateOf(false) }
+    var scanStartedAt by remember { mutableStateOf<Long?>(null) }
+    var confirmed by remember { mutableStateOf(false) }
     var phase by remember { mutableStateOf(ScanPhase.AIMING) }
-    var scanProgress by remember { mutableFloatStateOf(0f) }
-    var lockFlash by remember { mutableFloatStateOf(0f) }
     var isPressingScan by remember { mutableStateOf(false) }
     var sfxEnabled by remember { mutableStateOf(settings.soundEffectsEnabled) }
     var currency by remember { mutableStateOf(settings.currency) }
@@ -181,11 +176,13 @@ fun BinocularScannerScreen(
     var showHistorySheet by remember { mutableStateOf(false) }
     var showSettingsSheet by remember { mutableStateOf(false) }
 
+    val liveModelInstalled = vehicleSegmenter?.uiState?.collectAsState()?.value?.installed?.contains(384) == true
+    LaunchedEffect(liveModelInstalled) {
+        if (!liveModelInstalled) liveMask = null
+    }
+
     var holdJob by remember { mutableStateOf<Job?>(null) }
     var identifyJob by remember { mutableStateOf<Job?>(null) }
-    var preflightJob by remember { mutableStateOf<Job?>(null) }
-    var preflightFrame by remember { mutableStateOf<Bitmap?>(null) }
-    var preflightContour by remember { mutableStateOf<ExtractedVehicleContour?>(null) }
 
     val studioFallbackBitmap = remember { VehicleContourExtractor.renderSyntheticStudioCarBitmap() }
 
@@ -203,20 +200,26 @@ fun BinocularScannerScreen(
                 }.getOrNull()
             }
             if (bmp != null) {
+                holdJob?.cancel()
+                identifyJob?.cancel()
+                isPressingScan = false
+                scanId++
+                val start = SystemClock.elapsedRealtime()
+                scanStartedAt = start
+                confirmed = false
                 launchIdentification(
+                    startedAt = start,
+                    onLock = { confirmed = true },
                     context = context,
                     frame = bmp,
                     precomputedContour = null,
                     isChinese = isChinese,
                     settings = settings,
                     currency = currency,
-                    sfxEnabled = sfxEnabled,
                     soundEngine = soundEngine,
                     historyStore = historyStore,
                     scope = scope,
                     onPhase = { phase = it },
-                    onProgress = { scanProgress = it },
-                    onLockFlash = { lockFlash = it },
                     onFrozen = { f, m, b -> frozenBitmap = f; frozenMask = m; frozenBox = b },
                     onResult = { res ->
                         activeResult = res
@@ -231,7 +234,7 @@ fun BinocularScannerScreen(
 
     LaunchedEffect(Unit) {
         soundEngine.preload()
-        OnnxVehicleSegmenter.refreshState(context)
+        vehicleSegmenter?.refreshState(context.applicationContext)
         if (!hasCameraPerm) {
             permLauncher.launch(Manifest.permission.CAMERA)
         }
@@ -240,12 +243,33 @@ fun BinocularScannerScreen(
         }
     }
 
+    var foreground by remember { mutableStateOf(false) }
+    DisposableEffect(lifecycleOwner) {
+        val lifecycle = lifecycleOwner.lifecycle
+        val observer = LifecycleEventObserver { _, _ ->
+            foreground = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+            soundEngine.setForeground(foreground)
+        }
+        lifecycle.addObserver(observer)
+        onDispose {
+            lifecycle.removeObserver(observer)
+            soundEngine.setForeground(false)
+        }
+    }
+    val scanning = !confirmed && (phase == ScanPhase.ACQUIRED || phase == ScanPhase.IDENTIFYING)
+    LaunchedEffect(foreground, sfxEnabled, scanning, scanId) {
+        when {
+            !foreground || !sfxEnabled -> soundEngine.stopAll()
+            scanning -> soundEngine.startScanningLoop(true)
+            else -> soundEngine.stopScanningLoop()
+        }
+    }
+
     DisposableEffect(Unit) {
         onDispose {
             holdJob?.cancel()
             identifyJob?.cancel()
-            preflightJob?.cancel()
-            soundEngine.stopScanningLoop()
+            soundEngine.stopAll()
         }
     }
 
@@ -260,12 +284,11 @@ fun BinocularScannerScreen(
     fun resetToAiming() {
         holdJob?.cancel()
         identifyJob?.cancel()
-        preflightJob?.cancel()
+        confirmed = false
+        scanStartedAt = null
         soundEngine.playDismiss(sfxEnabled)
         isPressingScan = false
         phase = ScanPhase.AIMING
-        scanProgress = 0f
-        lockFlash = 0f
         frozenBitmap = null
         frozenMask = null
         frozenBox = null
@@ -273,71 +296,59 @@ fun BinocularScannerScreen(
         missedLiveFrames = 0
         activeResult = null
         errorBanner = null
-        preflightFrame = null
-        preflightContour = null
     }
 
     fun beginHoldToScan() {
         if (phase == ScanPhase.COMPLETED || phase == ScanPhase.IDENTIFYING || isPressingScan) return
         if (!settings.isBackendReady) {
-            soundEngine.playScanError(sfxEnabled)
+            soundEngine.playScanError(settings.soundEffectsEnabled)
             showTempBanner(if (isChinese) "请先在设置中配置识车 Worker 或视觉模型 API" else "Configure scanner Worker or Vision API first")
             showSettingsSheet = true
             return
         }
 
+        if (!hasCameraPerm || cameraUnavailable || previewViewRef == null) {
+            showTempBanner(if (isChinese) "相机未就绪，请从相册选择照片" else "Camera unavailable. Choose a photo instead.")
+            return
+        }
         errorBanner = null
+        scanId++
+        val start = SystemClock.elapsedRealtime()
+        scanStartedAt = start
+        confirmed = false
         isPressingScan = true
         phase = ScanPhase.ACQUIRED
-        scanProgress = 0.0f
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        soundEngine.startScanningLoop(sfxEnabled)
-
-        preflightFrame = null
-        preflightContour = null
-        val snap = previewViewRef?.bitmap ?: studioFallbackBitmap
-        preflightFrame = snap
-        preflightJob?.cancel()
 
         holdJob?.cancel()
         holdJob = scope.launch {
-            val steps = 9
-            for (step in 1..steps) {
-                delay(50L)
-                if (!isPressingScan || phase != ScanPhase.ACQUIRED) return@launch
-                scanProgress = (step.toFloat() / steps.toFloat()) * 0.80f
-                if (step == 2) {
-                    val freshSnap = previewViewRef?.bitmap ?: snap
-                    preflightFrame = freshSnap
-                    preflightJob = scope.launch {
-                        val extracted = withContext(Dispatchers.Default) {
-                            VehicleContourExtractor.extractContourWithSegmenter(context, freshSnap)
-                        }
-                        if (isPressingScan || phase == ScanPhase.ACQUIRED || phase == ScanPhase.IDENTIFYING) {
-                            preflightContour = extracted
-                        }
-                    }
-                }
-            }
+            delay(100L)
             if (!isPressingScan || phase != ScanPhase.ACQUIRED) return@launch
-
-            val frame = preflightFrame ?: snap
-            val contour = preflightContour
+            val frame = previewViewRef?.bitmap ?: run {
+                isPressingScan = false
+                phase = ScanPhase.AIMING
+                showTempBanner(if (isChinese) "相机未就绪，请重试" else "Camera is starting. Try again.")
+                return@launch
+            }
+            val contour = async(Dispatchers.Default) {
+                VehicleContourExtractor.extractContourWithSegmenter(context, frame)
+            }
+            delay(350L)
+            if (!isPressingScan || phase != ScanPhase.ACQUIRED) return@launch
             isPressingScan = false
             launchIdentification(
+                startedAt = start,
+                onLock = { confirmed = true },
                 context = context,
                 frame = frame,
                 precomputedContour = contour,
                 isChinese = isChinese,
                 settings = settings,
                 currency = currency,
-                sfxEnabled = sfxEnabled,
                 soundEngine = soundEngine,
                 historyStore = historyStore,
                 scope = scope,
                 onPhase = { phase = it },
-                onProgress = { scanProgress = it },
-                onLockFlash = { lockFlash = it },
                 onFrozen = { f, m, b -> frozenBitmap = f; frozenMask = m; frozenBox = b },
                 onResult = { res ->
                     activeResult = res
@@ -353,12 +364,8 @@ fun BinocularScannerScreen(
         isPressingScan = false
         if (phase == ScanPhase.ACQUIRED) {
             holdJob?.cancel()
-            preflightJob?.cancel()
             soundEngine.stopScanningLoop()
             phase = ScanPhase.AIMING
-            scanProgress = 0f
-            preflightFrame = null
-            preflightContour = null
         }
     }
 
@@ -368,8 +375,6 @@ fun BinocularScannerScreen(
             .background(Color.Black)
     ) {
         val isLandscape = maxWidth > maxHeight
-        val vpWidthPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
-        val vpHeightPx = constraints.maxHeight.toFloat().coerceAtLeast(1f)
 
         // 1. Live CameraX preview OR Frozen still OR studio car fallback
         if (frozenBitmap != null) {
@@ -382,14 +387,15 @@ fun BinocularScannerScreen(
         } else if (hasCameraPerm && !cameraUnavailable) {
             CameraXPreviewSurface(
                 lifecycleOwner = lifecycleOwner,
-                isLiveAnalysisActive = (phase == ScanPhase.AIMING || phase == ScanPhase.ACQUIRED),
+                isLiveAnalysisActive = liveModelInstalled && !showSettingsSheet && !showHistorySheet &&
+                    (phase == ScanPhase.AIMING || phase == ScanPhase.ACQUIRED),
                 onLiveFrame = { uprightBmp ->
-                    val seg = OnnxVehicleSegmenter.segmentLive384(context, uprightBmp)
+                    val seg = vehicleSegmenter?.segmentLive384(context, uprightBmp)
                     if (uprightBmp.isRecycled.not()) {
                         uprightBmp.recycle()
                     }
                     scope.launch(Dispatchers.Main.immediate) {
-                        if (phase != ScanPhase.AIMING && phase != ScanPhase.ACQUIRED) return@launch
+                        if (showSettingsSheet || showHistorySheet || (phase != ScanPhase.AIMING && phase != ScanPhase.ACQUIRED)) return@launch
                         if (seg != null) {
                             val wasEmpty = (liveMask == null)
                             missedLiveFrames = 0
@@ -425,31 +431,17 @@ fun BinocularScannerScreen(
             )
         }
 
-        // 2. Translucent 3-layer chromatic glass silhouette fill (1:1 iOS cyan->violet shader)
-        val displayMask = frozenMask ?: preflightContour?.maskBitmap ?: liveMask
-        val displayBox = frozenBox ?: preflightContour?.normalizedBox ?: liveBox
-        val displayImgW = frozenBitmap?.width ?: preflightContour?.imageWidth ?: liveImgW
-        val displayImgH = frozenBitmap?.height ?: preflightContour?.imageHeight ?: liveImgH
-        val animatedProgress by animateFloatAsState(
-            targetValue = when (phase) {
-                ScanPhase.AIMING -> 0f
-                ScanPhase.ACQUIRED, ScanPhase.IDENTIFYING -> scanProgress
-                ScanPhase.COMPLETED -> 1.0f
-            },
-            animationSpec = tween(durationMillis = 55),
-            label = "scanFill"
-        )
-        if (displayMask != null && (phase == ScanPhase.COMPLETED || phase == ScanPhase.ACQUIRED || phase == ScanPhase.IDENTIFYING)) {
-            VehicleGlassSilhouetteOverlay(
-                maskBitmap = displayMask,
-                imageWidth = displayImgW,
-                imageHeight = displayImgH,
-                normalizedBox = displayBox,
-                viewportWidthPx = vpWidthPx,
-                viewportHeightPx = vpHeightPx,
-                fillFraction = if (phase == ScanPhase.COMPLETED) 1.0f else animatedProgress,
-                isScanning = (phase == ScanPhase.ACQUIRED || phase == ScanPhase.IDENTIFYING),
-                lockFlash = lockFlash
+        // Keep the animation clock across the live-to-still handoff. An imported
+        // photo or history item never borrows a mask from the camera.
+        if (phase != ScanPhase.AIMING) key(scanId) {
+            val frame = frozenBitmap
+            VehicleScanOverlay(
+                maskBitmap = if (frame == null) liveMask else frozenMask,
+                imageWidth = frame?.width ?: liveImgW,
+                imageHeight = frame?.height ?: liveImgH,
+                normalizedBox = frozenBox ?: liveBox,
+                startedAt = scanStartedAt,
+                completed = phase == ScanPhase.COMPLETED
             )
         }
 
@@ -466,6 +458,7 @@ fun BinocularScannerScreen(
         FocusBracketReticleOverlay(
             phase = phase,
             hasTarget = (liveMask != null),
+            confirmed = confirmed,
             modifier = Modifier.align(Alignment.Center)
         )
 
@@ -494,6 +487,15 @@ fun BinocularScannerScreen(
                 onPickPhoto = {
                     photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                 },
+                onShare = if (phase == ScanPhase.COMPLETED && activeResult != null && frozenBitmap != null) {
+                    {
+                        val result = activeResult
+                        val frame = frozenBitmap
+                        if (result != null && frame != null) {
+                            shareCompositePhoto(context, frame, frozenMask, VehicleDossier(result, logoStyle, isChinese, showSpecs))
+                        }
+                    }
+                } else null,
                 onOpenHistory = { showHistorySheet = true },
                 onOpenSettings = { showSettingsSheet = true },
                 onToggleSfx = {
@@ -510,15 +512,9 @@ fun BinocularScannerScreen(
                         logoStyle = logoStyle,
                         isChinese = isChinese,
                         isLandscape = isLandscape,
-                        onShare = {
-                            shareCompositePhoto(
-                                context = context,
-                                result = res,
-                                frame = frozenBitmap ?: studioFallbackBitmap,
-                                mask = frozenMask,
-                                logoStyle = logoStyle
-                            )
-                        }
+                        specs = showSpecs,
+                        onPage = { showSpecs = it },
+                        onBack = { resetToAiming() }
                     )
                 } else if (phase == ScanPhase.AIMING || phase == ScanPhase.ACQUIRED) {
                     if (isLandscape) {
@@ -575,6 +571,13 @@ fun BinocularScannerScreen(
             },
             onSelect = { item ->
                 showHistorySheet = false
+                soundEngine.stopScanningLoop()
+                holdJob?.cancel()
+                identifyJob?.cancel()
+                isPressingScan = false
+                scanId++
+                confirmed = false
+                scanStartedAt = null
                 val fullBmp = historyStore.loadBitmap(item.imageFilename) ?: studioFallbackBitmap
                 val mskBmp = historyStore.loadBitmap(item.maskFilename)
                 frozenBitmap = fullBmp
@@ -582,7 +585,6 @@ fun BinocularScannerScreen(
                 frozenBox = item.normalizedBox
                 activeResult = item
                 phase = ScanPhase.COMPLETED
-                scanProgress = 1.0f
             }
         )
     }
@@ -591,26 +593,10 @@ fun BinocularScannerScreen(
         ScannerSettingsSheet(
             isChinese = isChinese,
             settings = settings,
-            segmenterUi = segmenterUi,
             initialEndpoint = settings.customEndpoint,
             initialSfx = sfxEnabled,
             initialCurrency = currency,
             initialLogoStyle = logoStyle,
-            onDownload640 = { url ->
-                if (url != settings.bundledModelManifestUrl) {
-                    settings.modelManifestUrl = url
-                }
-                scope.launch {
-                    OnnxVehicleSegmenter.downloadHd640Model(
-                        context = context,
-                        manifestOrBaseUrl = url,
-                        isChinese = isChinese
-                    )
-                }
-            },
-            onRemove640 = {
-                OnnxVehicleSegmenter.removeHd640Model(context, isChinese)
-            },
             onSave = { mode, endpoint, workerToken, visionEndpoint, visionKey, visionModel, visionPrompt, sfx, cur, style ->
                 settings.backendMode = mode
                 settings.customEndpoint = endpoint
@@ -636,45 +622,32 @@ fun BinocularScannerScreen(
 }
 
 private fun launchIdentification(
+    startedAt: Long,
+    onLock: () -> Unit,
     context: android.content.Context,
     frame: Bitmap,
-    precomputedContour: ExtractedVehicleContour?,
+    precomputedContour: Deferred<ExtractedVehicleContour>?,
     isChinese: Boolean,
     settings: ScannerSettingsStore,
     currency: ScannerCurrency,
-    sfxEnabled: Boolean,
     soundEngine: ScannerSoundEngine,
     historyStore: VehicleScanHistoryStore,
     scope: kotlinx.coroutines.CoroutineScope,
     onPhase: (ScanPhase) -> Unit,
-    onProgress: (Float) -> Unit,
-    onLockFlash: (Float) -> Unit,
     onFrozen: (Bitmap?, Bitmap?, NormalizedBox?) -> Unit,
     onResult: (VehicleScanResult) -> Unit,
     onError: (String) -> Unit,
     onIdentifyJob: (Job) -> Unit
 ) {
     onPhase(ScanPhase.IDENTIFYING)
-    var currentProgress = if (precomputedContour != null) 0.82f else 0.08f
-    onProgress(currentProgress)
-    onFrozen(frame, precomputedContour?.maskBitmap, precomputedContour?.normalizedBox)
-    if (!soundEngine.isLoopPlaying()) {
-        soundEngine.startScanningLoop(sfxEnabled)
-    }
+    if (precomputedContour == null) onFrozen(frame, null, null)
 
     val job = scope.launch {
-        val contour = precomputedContour ?: withContext(Dispatchers.Default) {
+        val contour = precomputedContour?.await() ?: withContext(Dispatchers.Default) {
             VehicleContourExtractor.extractContourWithSegmenter(context, frame)
         }
         onFrozen(frame, contour.maskBitmap, contour.normalizedBox)
-
-        val creepJob = launch {
-            while (currentProgress < 0.94f) {
-                delay(40L)
-                currentProgress = min(0.94f, currentProgress + 0.025f)
-                onProgress(currentProgress)
-            }
-        }
+        val lockAt = VehicleScanTiming.lockAt(startedAt, SystemClock.elapsedRealtime())
 
         val outcome = VehicleIdentifierService.identifyVehicle(
             jpegBytes = contour.uploadJpegBytes,
@@ -682,7 +655,6 @@ private fun launchIdentification(
             isChinese = isChinese,
             currency = currency
         )
-        creepJob.cancel()
 
         when (outcome) {
             is VehicleIdentificationOutcome.Identified -> {
@@ -694,40 +666,29 @@ private fun launchIdentification(
                         normalizedBox = contour.normalizedBox
                     )
                 }
-                // Guarantee the radial vehicle fill reaches 100% cleanly before card reveal
-                val finishSteps = 8
-                val startFill = currentProgress.coerceIn(0.35f, 0.96f)
-                for (s in 1..finishSteps) {
-                    onProgress(startFill + (1.0f - startFill) * (s.toFloat() / finishSteps.toFloat()))
-                    delay(30L)
-                }
-                soundEngine.playLockConfirm(sfxEnabled)
+                delay(lockAt - SystemClock.elapsedRealtime())
+                onLock()
+                soundEngine.playLockConfirm(settings.soundEffectsEnabled)
+                delay(VehicleScanTiming.CARD_MS)
                 onResult(savedDeferred)
                 onPhase(ScanPhase.COMPLETED)
-                onProgress(1.0f)
-                onLockFlash(1.0f)
-                delay(420L)
-                onLockFlash(0f)
             }
             is VehicleIdentificationOutcome.NotAVehicle -> {
-                soundEngine.playScanError(sfxEnabled)
+                soundEngine.playScanError(settings.soundEffectsEnabled)
                 onFrozen(null, null, null)
                 onPhase(ScanPhase.AIMING)
-                onProgress(0f)
                 onError(outcome.reason)
             }
             VehicleIdentificationOutcome.NeedsBackendConfiguration -> {
-                soundEngine.playScanError(sfxEnabled)
+                soundEngine.playScanError(settings.soundEffectsEnabled)
                 onFrozen(null, null, null)
                 onPhase(ScanPhase.AIMING)
-                onProgress(0f)
                 onError(if (isChinese) "请先配置识车服务地址" else "Please configure scanner backend")
             }
             is VehicleIdentificationOutcome.Failed -> {
-                soundEngine.playScanError(sfxEnabled)
+                soundEngine.playScanError(settings.soundEffectsEnabled)
                 onFrozen(null, null, null)
                 onPhase(ScanPhase.AIMING)
-                onProgress(0f)
                 if (outcome.message.isNotBlank()) onError(outcome.message)
             }
         }
@@ -766,7 +727,7 @@ private fun CameraXPreviewSurface(
                 val capture = ImageCapture.Builder()
                     .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
                     .build()
-                val analysis = ImageAnalysis.Builder()
+                val analysis = if (vehicleSegmenter == null) null else ImageAnalysis.Builder()
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                     .build()
                     .also { imgAnalysis ->
@@ -791,9 +752,7 @@ private fun CameraXPreviewSurface(
                 val cam = provider.bindToLifecycle(
                     lifecycleOwner,
                     CameraSelector.DEFAULT_BACK_CAMERA,
-                    preview,
-                    capture,
-                    analysis
+                    *listOfNotNull(preview, capture, analysis).toTypedArray()
                 )
                 onPreviewCreated(previewView, capture, cam)
             }.onFailure {
@@ -813,121 +772,29 @@ private fun CameraXPreviewSurface(
 }
 
 @Composable
-private fun VehicleGlassSilhouetteOverlay(
-    maskBitmap: Bitmap,
-    imageWidth: Int,
-    imageHeight: Int,
-    normalizedBox: NormalizedBox,
-    viewportWidthPx: Float,
-    viewportHeightPx: Float,
-    fillFraction: Float,
-    isScanning: Boolean,
-    lockFlash: Float
-) {
-    val maskImg = remember(maskBitmap) { maskBitmap.asImageBitmap() }
-    val clamped = fillFraction.coerceIn(0f, 1f)
-    val scale = max(viewportWidthPx / max(1, imageWidth), viewportHeightPx / max(1, imageHeight))
-    val drawnW = imageWidth * scale
-    val drawnH = imageHeight * scale
-    val originX = (viewportWidthPx - drawnW) * 0.5f
-    val originY = (viewportHeightPx - drawnH) * 0.5f
-
-    val boxMinX = originX + normalizedBox.minX * drawnW
-    val boxMaxX = originX + normalizedBox.maxX * drawnW
-    val boxMinY = originY + normalizedBox.minY * drawnH
-    val boxMaxY = originY + normalizedBox.maxY * drawnH
-    val reticleX = (viewportWidthPx * 0.5f).coerceIn(boxMinX, boxMaxX)
-    val reticleY = (viewportHeightPx * 0.5f).coerceIn(boxMinY, boxMaxY)
-    val maxRadius = max(
-        80f,
-        hypot(max(kotlin.math.abs(reticleX - boxMinX), kotlin.math.abs(boxMaxX - reticleX)),
-              max(kotlin.math.abs(reticleY - boxMinY), kotlin.math.abs(boxMaxY - reticleY))) + 36f
-    )
-
-    val colors = if (isScanning) {
-        listOf(Color(0xFF00DCFF), Color(0xFF1CC8FF), Color(0xFF5882FF), Color(0xFF9560F8))
-    } else {
-        listOf(Color(0xFF00C8F0), Color(0xFF18B4EA), Color(0xFF4C6EF5), Color(0xFF8A50EB))
-    }
-
-    val grad = Brush.linearGradient(colors, start = Offset.Zero, end = Offset(viewportWidthPx, viewportHeightPx))
-
-    Canvas(
-        modifier = Modifier
-            .fillMaxSize()
-            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-    ) {
-        val dstOffset = androidx.compose.ui.unit.IntOffset(originX.toInt(), originY.toInt())
-        val dstSize = androidx.compose.ui.unit.IntSize(drawnW.toInt().coerceAtLeast(1), drawnH.toInt().coerceAtLeast(1))
-
-        // 1. Alpha mask silhouette aligned with ContentScale.Crop
-        drawImage(image = maskImg, dstOffset = dstOffset, dstSize = dstSize)
-
-        // 2. Radial bloom reveal outward from the reticle during scanning (smooth feather, zero hard ring)
-        if (clamped <= 0.001f && isScanning) {
-            return@Canvas
-        }
-        val r = max(12f, clamped * maxRadius)
-        val feather = max(36f, maxRadius * 0.32f)
-        if (clamped < 0.99f && isScanning) {
-            val outer = max(1f, r + feather * 0.45f)
-            val innerStop = (max(0f, r - feather) / outer).coerceIn(0f, 0.95f)
-            val midStop = ((r / outer).coerceIn(innerStop, 0.98f))
-            drawRect(
-                brush = Brush.radialGradient(
-                    0.0f to Color.White,
-                    innerStop to Color.White,
-                    midStop to Color.White.copy(alpha = 0.72f),
-                    1.0f to Color.Transparent,
-                    center = Offset(reticleX, reticleY),
-                    radius = outer
-                ),
-                blendMode = BlendMode.DstIn
-            )
-        }
-
-        // Layer 1: Translucent chromatic glass fill strictly clipped inside vehicle mask (zero outer spill)
-        drawRect(
-            brush = grad,
-            alpha = if (isScanning) 0.56f else 0.48f,
-            blendMode = BlendMode.SrcIn
-        )
-
-        // Layer 2: Subtle holographic scan & lock-in sheen strictly atop the masked silhouette
-        drawRect(
-            brush = grad,
-            alpha = (if (isScanning) 0.16f else 0.08f) + lockFlash * 0.24f,
-            blendMode = BlendMode.SrcAtop
-        )
-    }
-}
-
-@Composable
 private fun FocusBracketReticleOverlay(
     phase: ScanPhase,
     hasTarget: Boolean,
+    confirmed: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val isScanning = phase == ScanPhase.ACQUIRED || phase == ScanPhase.IDENTIFYING
-    val isCompleted = phase == ScanPhase.COMPLETED
-    val inf = rememberInfiniteTransition(label = "petalSpin")
-    val spin by inf.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(950, easing = LinearEasing), RepeatMode.Restart),
-        label = "deg"
-    )
-    val breathAlpha by inf.animateFloat(
-        initialValue = 0.44f,
-        targetValue = 0.68f,
-        animationSpec = infiniteRepeatable(tween(1550), RepeatMode.Reverse),
-        label = "breath"
-    )
+    val isCompleted = confirmed || phase == ScanPhase.COMPLETED
+    val isScanning = !isCompleted && (phase == ScanPhase.ACQUIRED || phase == ScanPhase.IDENTIFYING)
+    val fade = remember { Animatable(0f) }
+    LaunchedEffect(confirmed) {
+        if (confirmed) {
+            delay(550L)
+            fade.animateTo(1f, tween(280))
+        } else fade.snapTo(0f)
+    }
     val bracketAlpha = when {
         isScanning -> 0.96f
-        isCompleted -> 0.45f
+        isCompleted -> 0.12f
         hasTarget -> 0.86f
-        else -> breathAlpha
+        else -> rememberInfiniteTransition(label = "reticle").animateFloat(
+            initialValue = 0.44f, targetValue = 0.68f,
+            animationSpec = infiniteRepeatable(tween(1550), RepeatMode.Reverse), label = "breath"
+        ).value
     }
 
     Box(modifier = modifier.size(width = 76.dp, height = 64.dp), contentAlignment = Alignment.Center) {
@@ -947,11 +814,19 @@ private fun FocusBracketReticleOverlay(
                 drawPath(p, color = color, style = Stroke(width = strokeW, cap = StrokeCap.Round, join = StrokeJoin.Round))
             }
         }
-        if (isScanning) {
+        if (isScanning || (confirmed && fade.value < 1f)) {
+            val spin by rememberInfiniteTransition(label = "petalSpin").animateFloat(
+                initialValue = 0f, targetValue = 360f,
+                animationSpec = infiniteRepeatable(tween(850, easing = LinearEasing), RepeatMode.Restart), label = "deg"
+            )
             WAiNKPetalCanvas(
                 color = Color.White.copy(alpha = 0.96f),
                 rotationDeg = spin,
-                modifier = Modifier.size(28.dp)
+                modifier = Modifier.size(28.dp).graphicsLayer {
+                    alpha = 1f - fade.value
+                    scaleX = if (confirmed) 1.12f + 0.18f * fade.value else 1f
+                    scaleY = scaleX
+                }
             )
         }
     }
@@ -968,6 +843,7 @@ private fun ScannerTopToolbar(
     onToggleTorch: () -> Unit,
     onClose: () -> Unit,
     onPickPhoto: () -> Unit,
+    onShare: (() -> Unit)?,
     onOpenHistory: () -> Unit,
     onOpenSettings: () -> Unit,
     onToggleSfx: () -> Unit
@@ -993,6 +869,7 @@ private fun ScannerTopToolbar(
             fontSizeSp = 11f,
             onClick = onPickPhoto
         )
+        if (onShare != null) ShareCircleButton(onClick = onShare)
         Spacer(Modifier.weight(1f))
         ToolbarIconCircle(
             label = if (isChinese) "历史" else "LOG",
@@ -1110,78 +987,10 @@ private fun ScannerTriggerControls(
 }
 
 @Composable
-private fun CompletedDossierContent(
-    result: VehicleScanResult,
-    logoStyle: ScannerLogoStyle,
-    isChinese: Boolean,
-    isLandscape: Boolean,
-    onShare: () -> Unit
-) {
-    if (isLandscape) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 22.dp, vertical = 10.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().align(Alignment.BottomCenter),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Bottom
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ShareCircleButton(onClick = onShare)
-                    Text(
-                        text = if (isChinese) "点击空白位置继续" else "Tap blank area to continue",
-                        color = Color.White.copy(alpha = 0.94f),
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "FANMADE PARODY • VICE RADIO SCANNER",
-                        color = Color.White.copy(alpha = 0.68f),
-                        fontSize = 9.sp,
-                        fontFamily = FontFamily.Monospace
-                    )
-                }
-                ScannerDossierCard(result = result, logoStyle = logoStyle, isChinese = isChinese, compact = true)
-            }
-        }
-    } else {
-        Column(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.SpaceBetween
-        ) {
-            Box(modifier = Modifier.padding(top = 18.dp)) {
-                ScannerDossierCard(result = result, logoStyle = logoStyle, isChinese = isChinese, compact = false)
-            }
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                ShareCircleButton(onClick = onShare)
-                Text(
-                    text = if (isChinese) "点击空白位置继续" else "Tap empty area to continue",
-                    color = Color.White.copy(alpha = 0.94f),
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = "FANMADE PARODY • VICE RADIO SCANNER",
-                    color = Color.White.copy(alpha = 0.70f),
-                    fontSize = 9.5.sp,
-                    fontFamily = FontFamily.Monospace
-                )
-            }
-        }
-    }
-}
-
-@Composable
 private fun ShareCircleButton(onClick: () -> Unit) {
     Box(
         modifier = Modifier
-            .size(46.dp)
+            .size(34.dp)
             .clip(CircleShape)
             .background(Color.Black.copy(alpha = 0.45f))
             .border(1.4.dp, Color.White.copy(alpha = 0.65f), CircleShape)
@@ -1206,111 +1015,14 @@ private fun ShareCircleButton(onClick: () -> Unit) {
     }
 }
 
-@Composable
-private fun ScannerDossierCard(
-    result: VehicleScanResult,
-    logoStyle: ScannerLogoStyle,
-    isChinese: Boolean,
-    compact: Boolean
-) {
-    val brand = VehicleBrandCatalog.resolve(result.make)
-    val displayedMake = brand.displayMake(logoStyle)
-
-    Column(
-        modifier = Modifier
-            .widthIn(max = if (compact) 264.dp else 284.dp)
-            .clip(RoundedCornerShape(4.dp))
-            .background(Color(0xC8141A24))
-            .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(4.dp))
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.35f)).padding(horizontal = 12.dp, vertical = if (compact) 7.dp else 9.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(displayedMake, color = Color.White.copy(alpha = 0.84f), fontSize = if (compact) 11.sp else 12.sp, fontWeight = FontWeight.SemiBold)
-                Text(result.model, color = Color.White, fontSize = if (compact) 16.sp else 18.sp, fontWeight = FontWeight.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            Spacer(Modifier.width(6.dp))
-            VehicleBrandLogoView(make = result.make, style = logoStyle, size = if (compact) 30.dp else 36.dp)
-        }
-        HorizontalDivider(color = Color.White.copy(alpha = 0.14f))
-        DossierRow(if (isChinese) "型号" else "Model", result.chassisCode, compact)
-        DossierRow(if (isChinese) "年份" else "Years", result.years, compact)
-        DossierBadgeRow(
-            label = if (isChinese) "权限" else "Access",
-            value = result.accessStatus,
-            badgeColor = if (result.isLockedStatus) Color(0xFFF25C78) else Color(0xFF3EE6A8),
-            symbol = if (result.isLockedStatus) "🔒" else "🔓",
-            compact = compact
-        )
-        DossierBadgeRow(if (isChinese) "保全" else "Security", result.securityLevel, Color(0xFFF25C78), "🛡", compact)
-        DossierBadgeRow(if (isChinese) "追踪器" else "Tracker", result.trackerLevel, Color(0xFFF25C78), "⌖", compact)
-        DossierRow(if (isChinese) "价格" else "Price", result.estimatedPrice, compact)
-        DossierRow(if (isChinese) "特征" else "Highlights", result.distinctiveFeature, compact, isLast = true)
-    }
-}
-
-@Composable
-private fun DossierRow(label: String, value: String, compact: Boolean, isLast: Boolean = false) {
-    Column {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = if (compact) 4.dp else 5.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(label, color = Color.White.copy(alpha = 0.84f), fontSize = if (compact) 11.5.sp else 12.5.sp)
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = value,
-                color = Color.White,
-                fontSize = if (compact) 12.sp else 13.sp,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.End,
-                maxLines = 2
-            )
-        }
-        if (!isLast) HorizontalDivider(color = Color.White.copy(alpha = 0.11f))
-    }
-}
-
-@Composable
-private fun DossierBadgeRow(label: String, value: String, badgeColor: Color, symbol: String, compact: Boolean) {
-    Column {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = if (compact) 4.dp else 5.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(label, color = Color.White.copy(alpha = 0.84f), fontSize = if (compact) 11.5.sp else 12.5.sp)
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(value, color = Color.White, fontSize = if (compact) 12.sp else 13.sp, fontWeight = FontWeight.Bold)
-                Box(
-                    modifier = Modifier
-                        .size(if (compact) 17.dp else 19.dp)
-                        .clip(CircleShape)
-                        .background(badgeColor.copy(alpha = 0.24f))
-                        .border(1.dp, badgeColor.copy(alpha = 0.70f), CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(symbol, fontSize = 9.sp, color = badgeColor)
-                }
-            }
-        }
-        HorizontalDivider(color = Color.White.copy(alpha = 0.11f))
-    }
-}
-
 private fun shareCompositePhoto(
     context: android.content.Context,
-    result: VehicleScanResult,
     frame: Bitmap,
     mask: Bitmap?,
-    logoStyle: ScannerLogoStyle
+    card: VehicleDossier
 ) {
     val targetW = 1080
-    val targetH = max(720, (targetW.toFloat() * frame.height / max(1, frame.width)).toInt())
+    val targetH = (targetW.toFloat() * frame.height / max(1, frame.width)).toInt().coerceIn(1, 3240)
     val out = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
     val c = android.graphics.Canvas(out)
     val scaled = Bitmap.createScaledBitmap(frame, targetW, targetH, true)
@@ -1336,34 +1048,9 @@ private fun shareCompositePhoto(
         c.drawBitmap(layer, 0f, 0f, null)
     }
 
-    // Dossier card top-left
-    val cardRect = RectF(32f, 44f, 490f, 396f)
-    val cardBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xD2141A24.toInt() }
-    val cardBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0x55FFFFFF
-        style = Paint.Style.STROKE
-        strokeWidth = 2f
-    }
-    c.drawRoundRect(cardRect, 10f, 10f, cardBg)
-    c.drawRoundRect(cardRect, 10f, 10f, cardBorder)
-
-    val brand = VehicleBrandCatalog.resolve(result.make)
-    val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFDCE4F0.toInt(); textSize = 20f }
-    val modelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt(); textSize = 30f; isFakeBoldText = true }
-    val rowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFEAEFF6.toInt(); textSize = 21f }
-    c.drawText(brand.displayMake(logoStyle), 52f, 82f, titlePaint)
-    c.drawText(result.model, 52f, 118f, modelPaint)
-    val rows = listOf(
-        result.chassisCode,
-        result.years,
-        "${result.accessStatus} • ${result.securityLevel}",
-        result.trackerLevel,
-        result.estimatedPrice,
-        result.distinctiveFeature
-    )
-    rows.forEachIndexed { idx, line ->
-        c.drawText(line, 52f, 164f + idx * 38f, rowPaint)
-    }
+    val width = minOf(targetW * (if (targetW > targetH) 0.30f else 0.68f), (targetH - 48).coerceAtLeast(0) / 0.778f)
+    c.translate(targetW - width - 32f, targetH - width * 0.778f - 32f)
+    card.draw(c, width)
 
     val dir = File(context.cacheDir, "shared_scans").apply { mkdirs() }
     val file = File(dir, "waiscan_${System.currentTimeMillis()}.jpg")
@@ -1439,13 +1126,10 @@ private fun ScannerHistorySheet(
 fun ScannerSettingsSheet(
     isChinese: Boolean,
     settings: ScannerSettingsStore,
-    segmenterUi: SegmenterUiState,
     initialEndpoint: String,
     initialSfx: Boolean,
     initialCurrency: ScannerCurrency,
     initialLogoStyle: ScannerLogoStyle,
-    onDownload640: (String) -> Unit,
-    onRemove640: () -> Unit,
     onSave: (
         ScannerBackendMode,
         String,
@@ -1468,7 +1152,7 @@ fun ScannerSettingsSheet(
     var visionKey by remember { mutableStateOf(settings.visionApiKey) }
     var visionModel by remember { mutableStateOf(settings.visionModelName) }
     var visionPrompt by remember { mutableStateOf(settings.visionCustomPrompt) }
-    var modelManifest by remember { mutableStateOf(settings.modelManifestUrl) }
+    val modelScope = rememberCoroutineScope()
     var sfx by remember { mutableStateOf(initialSfx) }
     var cur by remember { mutableStateOf(initialCurrency) }
     var style by remember { mutableStateOf(initialLogoStyle) }
@@ -1631,64 +1315,72 @@ fun ScannerSettingsSheet(
                 )
             }
 
+            val segmenter = vehicleSegmenter
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Color.White.copy(alpha = 0.08f))
-                    .padding(10.dp),
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                    .background(Color.White.copy(alpha = .08f)).padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Text(
-                    text = if (isChinese) "本地分割引擎：YOLO11n-seg-384 (ONNX) 已内置就绪" else "On-Device Segmentation: YOLO11n-seg-384 (ONNX) Ready",
-                    color = LeonidaTheme.aquaTeal,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                if (!segmenterUi.statusMessage.isNullOrBlank()) {
-                    Text(segmenterUi.statusMessage, color = LeonidaTheme.mutedIvory, fontSize = 11.sp)
-                }
-                OutlinedTextField(
-                    value = modelManifest,
-                    onValueChange = { modelManifest = it },
-                    singleLine = true,
-                    placeholder = { Text(if (isChinese) "可选：填写 640 模型清单 URL" else "Optional: 640 model manifest URL", fontSize = 11.sp, color = LeonidaTheme.mutedIvory) },
-                    colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val resolvedManifest = modelManifest.trim().ifEmpty { settings.effectiveModelManifestUrl }
-                    val canDownload = !segmenterUi.isDownloading && resolvedManifest.isNotEmpty()
-                    Text(
-                        text = if (segmenterUi.isDownloading) {
-                            if (isChinese) "下载中 ${(segmenterUi.downloadProgress * 100).toInt()}%..." else "Downloading..."
-                        } else if (segmenterUi.isHd640Installed) {
-                            if (isChinese) "已安装 YOLO-640 高清包（点击更新）" else "YOLO-640 HD Installed (Update)"
-                        } else {
-                            if (isChinese) "下载可选 YOLO-640 高清包" else "Download Optional YOLO-640 HD"
-                        },
-                        color = if (canDownload) Color.White else LeonidaTheme.mutedIvory,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(Color.White.copy(alpha = if (canDownload) 0.14f else 0.06f))
-                            .clickable(enabled = canDownload) { onDownload640(resolvedManifest) }
-                            .padding(horizontal = 10.dp, vertical = 6.dp)
-                    )
-                    if (segmenterUi.isHd640Installed && !segmenterUi.isDownloading) {
-                        Text(
-                            text = if (isChinese) "移除 640" else "Remove 640",
-                            color = LeonidaTheme.coralPink,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .background(LeonidaTheme.coralPink.copy(alpha = 0.16f))
-                                .clickable(onClick = onRemove640)
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
-                        )
+                Text(if (isChinese) "车身分割" else "Vehicle outlines", fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold, color = LeonidaTheme.warmIvory)
+                if (segmenter == null) {
+                    Text(if (isChinese) "轻量版通过画面边缘描出轮廓。需要实时对焦或导入分割模型时，请安装增强版。"
+                        else "Lite traces edges after capture. Install Enhanced for live focus and model imports.",
+                        color = LeonidaTheme.mutedIvory, fontSize = 12.sp)
+                } else {
+                    val state by segmenter.uiState.collectAsState()
+                    LaunchedEffect(segmenter) { segmenter.refreshState(context.applicationContext) }
+                    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+                        if (uris.isNotEmpty()) modelScope.launch {
+                            segmenter.importModels(context.applicationContext, uris, isChinese)
+                        }
                     }
+                    Text(if (isChinese) "384 用于实时对焦，640 用于拍照和相册。可单独安装，车型识别仍需联网。"
+                        else "384 enables live focus. 640 refines photos. Install either or both. Vehicle lookup still needs a connection.",
+                        color = LeonidaTheme.mutedIvory, fontSize = 12.sp)
+                    for (size in listOf(384, 640)) {
+                        val installed = size in state.installed
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Text("YOLO $size  ·  " + when {
+                                installed -> if (isChinese) "已安装" else "Installed"
+                                else -> if (isChinese) "未安装" else "Not installed"
+                            }, color = if (installed) LeonidaTheme.aquaTeal else LeonidaTheme.mutedIvory, fontSize = 12.sp)
+                            if (installed) Text(if (isChinese) "移除" else "Remove", color = LeonidaTheme.coralPink,
+                                modifier = Modifier.clickable(enabled = !state.busy) {
+                                    modelScope.launch { segmenter.removeModel(context.applicationContext, size, isChinese) }
+                                }.padding(10.dp), fontSize = 13.sp)
+                        }
+                    }
+                    Text(when {
+                        state.busy -> if (isChinese) "正在校验模型…" else "Checking models…"
+                        else -> if (isChinese) "从文件导入 .onnx" else "Import .onnx files"
+                    }, color = LeonidaTheme.aquaTeal, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.clickable(enabled = !state.busy) { picker.launch(arrayOf("*/*")) }.padding(vertical = 10.dp))
+                    state.statusMessage?.let { Text(it, color = LeonidaTheme.warmIvory, fontSize = 12.sp) }
+                }
+                Text(when {
+                    segmenter == null -> if (isChinese) "下载 Android 增强版 ↗" else "Get Android Enhanced ↗"
+                    else -> if (isChinese) "下载 384 / 640 分割模型 ↗" else "Get 384 / 640 models ↗"
+                }, color = LeonidaTheme.aquaTeal, fontSize = 13.sp,
+                    modifier = Modifier.clickable {
+                        val release = "https://github.com/PorkLegoGuy/GTA6Radio/releases/tag/v1.0.19"
+                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(release))) }
+                    }.padding(vertical = 9.dp))
+                val oldFiles = remember {
+                    listOf(384, 640).flatMap { size ->
+                        val name = "yolo11n_seg_$size.onnx"
+                        listOfNotNull(File(context.filesDir, "models/$name"),
+                            if (segmenter == null) File(context.noBackupFilesDir, "vehicle-seg-v1/$name") else null)
+                    }
+                }
+                var hasOldFiles by remember { mutableStateOf(oldFiles.any { it.isFile }) }
+                if (hasOldFiles) {
+                    Text(if (isChinese) "移除未使用的分割模型" else "Remove unused segmentation models",
+                        color = LeonidaTheme.coralPink, modifier = Modifier.clickable {
+                            oldFiles.filter { it.isFile }.forEach { it.delete() }
+                            hasOldFiles = oldFiles.any { it.isFile }
+                        }.padding(vertical = 10.dp))
                 }
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -1727,6 +1419,8 @@ fun ScannerSettingsSheet(
                     )
                 }
             }
+            Text(if (isChinese) "原厂标志按品牌从 GitHub 加载，恶搞标志在本机绘制。" else "Original logos load by make from GitHub. Parody logos are local.",
+                color = Color.White.copy(alpha = .65f), fontSize = 11.sp)
             Text(
                 text = if (isChinese) "保存设置" else "Save Settings",
                 color = Color.White,

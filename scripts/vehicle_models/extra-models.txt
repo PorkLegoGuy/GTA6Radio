@@ -1,0 +1,20 @@
+Xiaomi:SU7,YU7
+BYD:Han,Tang,Song Plus,Song Pro,Song L,Qin Plus,Qin L,Yuan Plus,Dolphin,Seal,Seagull,Destroyer 05,Atto 3
+NIO:ET5,ET5T,ET7,ES6,ES8,EC6,EC7
+XPeng:P7,P7i,G6,G9,MONA M03,X9
+Li Auto:L6,L7,L8,L9,MEGA,ONE
+AITO:M5,M7,M8,M9
+Zeekr:001,007,009,X,7X
+Geely:Emgrand,Xingyue L,Galaxy E5,Galaxy L7
+Lynk & Co:01,03,05,08,09
+Changan:CS75 Plus,UNI-V,UNI-K
+Chery:Tiggo 7,Tiggo 8,Arrizo 8
+Haval:H6,Big Dog
+Hongqi:H5,H9,HS5
+Leapmotor:C01,C10,C11,C16,T03
+Denza:D9,Z9 GT
+Avatr:11,12,07
+Yangwang:U8,U9
+Tank:300,500,700
+Wuling:Hongguang Mini EV,Bingo,Hongguang S
+smart:#1,#3

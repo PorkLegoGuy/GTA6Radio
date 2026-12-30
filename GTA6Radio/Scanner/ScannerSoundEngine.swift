@@ -13,184 +13,178 @@ final class ScannerSoundEngine {
         case error
     }
 
-    private var scanLoopTask: Task<Void, Never>?
-    private var scanLoopPlayer: AVAudioPlayer?
     private var lastAcquirePlayedAt: CFTimeInterval = 0
-    private var cachedWAVs: [SoundID: Data] = [:]
-    private var playerPools: [SoundID: [AVAudioPlayer]] = [:]
-    private var isPreloading = false
-
-    var isScanningLoopActive: Bool {
-        (scanLoopPlayer?.isPlaying ?? false) || scanLoopTask != nil
-    }
+    private let playback = Playback()
 
     private init() {}
 
-    /// Pre-synthesizes and prepares all WAV buffers (and loads extracted game scan loop WAV) off the main thread.
-    func preload() {
-        guard !isPreloading, playerPools.count < SoundID.allCases.count else { return }
-        isPreloading = true
-        Task.detached(priority: .utility) {
-            var wavs: [SoundID: Data] = [:]
-            for id in SoundID.allCases {
-                wavs[id] = Self.synthesizeWAV(for: id)
-            }
-            let finalWavs = wavs
-            let bundledLoopData: Data? = {
-                guard let url = Bundle.main.url(forResource: "scanner_scan_loop", withExtension: "wav") else {
-                    return nil
+    // AVAudioPlayer can activate the audio session synchronously. Serialize all player
+    // access off the UI thread so a cold start or a route change cannot stall a sweep.
+    private final class Playback: @unchecked Sendable {
+        private let queue = DispatchQueue(label: "com.leonida.viceradio.scanner.audio", qos: .userInitiated)
+        private var players: [SoundID: AVAudioPlayer] = [:]
+
+        private func player(for id: SoundID) -> AVAudioPlayer? {
+            dispatchPrecondition(condition: .onQueue(queue))
+            if let player = players[id] { return player }
+            let data = ScannerSoundEngine.soundData(for: id)
+            let player = try? AVAudioPlayer(data: data, fileTypeHint: AVFileType.wav.rawValue)
+            players[id] = player
+            return player
+        }
+
+        func preload() {
+            queue.async { [self] in
+                for id in SoundID.allCases where players[id] == nil {
+                    player(for: id)?.prepareToPlay()
                 }
-                return try? Data(contentsOf: url)
-            }()
-            await MainActor.run { [weak self] in
-                guard let self else { return }
-                self.cachedWAVs = finalWavs
-                for (id, data) in finalWavs {
-                    let count = (id == .scanTick) ? 2 : 1
-                    var pool: [AVAudioPlayer] = []
-                    for _ in 0..<count {
-                        if let p = try? AVAudioPlayer(data: data, fileTypeHint: AVFileType.wav.rawValue) {
-                            p.prepareToPlay()
-                            pool.append(p)
-                        }
-                    }
-                    self.playerPools[id] = pool
-                }
-                if let bundledLoopData,
-                   let loopPlayer = try? AVAudioPlayer(data: bundledLoopData, fileTypeHint: AVFileType.wav.rawValue) {
-                    loopPlayer.numberOfLoops = -1
-                    loopPlayer.volume = 0.88
-                    loopPlayer.prepareToPlay()
-                    self.scanLoopPlayer = loopPlayer
-                }
-                self.isPreloading = false
             }
         }
+
+        func play(_ id: SoundID) {
+            queue.async { [self] in
+                guard let player = player(for: id) else { return }
+                if id == .scanTick && player.isPlaying { return }
+                player.numberOfLoops = id == .scanTick ? -1 : 0
+                player.currentTime = 0
+                player.volume = 0.92
+                player.play()
+                if id == .scanTick {
+                    // Keep the pulse audible but less prominent during a long wait.
+                    player.setVolume(0.64, fadeDuration: 2.5)
+                }
+            }
+        }
+
+        func stop(_ id: SoundID? = nil) {
+            queue.async { [self] in
+                if let id { players[id]?.stop() }
+                else { for player in players.values { player.stop() } }
+            }
+        }
+
+        var isScanning: Bool { queue.sync { players[.scanTick]?.isPlaying == true } }
     }
 
-    /// 1:1 with reference video focus chirp: crisp 1981Hz primary pulse + fading echoes at 156/312ms.
+    func preload() { playback.preload() }
+
     func playTargetAcquire() {
         let now = CFAbsoluteTimeGetCurrent()
-        guard now - lastAcquirePlayedAt >= 1.5 else { return }
+        guard now - lastAcquirePlayedAt >= 0.62 else { return }
         lastAcquirePlayedAt = now
         playSound(.acquire)
     }
 
-    /// 1:1 with reference video "哒哒哒" scanning loop: plays extracted 148.89ms double-tap loop WAV seamlessly.
-    func startScanningFill() {
-        stopScanningLoop()
-        guard ScannerSettingsStore.shared.soundEffectsEnabled else { return }
+    var isScanningLoopPlaying: Bool { playback.isScanning }
 
-        if let loopPlayer = scanLoopPlayer {
-            loopPlayer.currentTime = 0
-            loopPlayer.volume = 0.88
-            if loopPlayer.play() {
-                return
-            }
-        }
-        if let url = Bundle.main.url(forResource: "scanner_scan_loop", withExtension: "wav"),
-           let lp = try? AVAudioPlayer(contentsOf: url) {
-            lp.numberOfLoops = -1
-            lp.volume = 0.88
-            lp.prepareToPlay()
-            scanLoopPlayer = lp
-            if lp.play() {
-                return
-            }
-        }
+    func startScanningLoop() { playSound(.scanTick) }
+    func stopScanningLoop() { playback.stop(.scanTick) }
+    func stopAll() { playback.stop() }
 
-        playSound(.scanTick, volume: 0.88)
-
-        scanLoopTask = Task { @MainActor [weak self] in
-            while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 149_000_000)
-                guard let self, !Task.isCancelled, ScannerSettingsStore.shared.soundEffectsEnabled else { break }
-                self.playSound(.scanTick, volume: 0.86)
-            }
-        }
-    }
-
-    func stopScanningLoop() {
-        scanLoopTask?.cancel()
-        scanLoopTask = nil
-        if let loopPlayer = scanLoopPlayer, loopPlayer.isPlaying {
-            loopPlayer.stop()
-            loopPlayer.currentTime = 0
-        }
-    }
-
-    /// 1:1 with reference video completion chime: crisp 2500Hz snap + rising 4090->4700Hz crystalline chime.
     func playLockConfirm() {
         stopScanningLoop()
         playSound(.lockConfirm)
     }
 
-    /// 1:1 with reference video card dismiss micro-chirp (~1647Hz dual click).
     func playDismiss() {
         stopScanningLoop()
         playSound(.dismiss)
     }
 
-    /// Short low descending double-blip on non-vehicle or error.
     func playScanError() {
         stopScanningLoop()
         playSound(.error)
     }
 
-    private func playSound(_ id: SoundID, volume: Float = 0.92) {
+    private func playSound(_ id: SoundID) {
         guard ScannerSettingsStore.shared.soundEffectsEnabled else { return }
+        playback.play(id)
+    }
 
-        if var pool = playerPools[id], !pool.isEmpty {
-            if let idle = pool.first(where: { !$0.isPlaying }) {
-                idle.currentTime = 0
-                idle.volume = volume
-                idle.play()
-                return
+    nonisolated static func soundData(for id: SoundID) -> Data {
+        let filenames: [SoundID: String] = [.acquire: "focus", .scanTick: "scan", .lockConfirm: "lock", .dismiss: "dismiss"]
+        if let name = filenames[id],
+           let url = Bundle.main.url(forResource: name, withExtension: "wav", subdirectory: "ScannerCues") {
+            if id == .scanTick, let samples = readScanSamples(url) {
+                return makeRecordedLoop(samples)
             }
-            let reused = pool.removeFirst()
-            reused.stop()
-            reused.currentTime = 0
-            reused.volume = volume
-            reused.play()
-            pool.append(reused)
-            playerPools[id] = pool
-            return
+            if let data = try? Data(contentsOf: url), data.count > 44 { return data }
         }
+        if id == .scanTick, let url = Bundle.main.url(forResource: "scanner_scan_loop", withExtension: "wav"),
+           let samples = readScanSamples(url) {
+            return makeTickLoop(samples)
+        }
+        return synthesizeWAV(for: id)
+    }
 
-        let wav = cachedWAVs[id] ?? Self.synthesizeWAV(for: id)
-        cachedWAVs[id] = wav
-        guard let player = try? AVAudioPlayer(data: wav, fileTypeHint: AVFileType.wav.rawValue) else {
-            return
+    nonisolated private static func readScanSamples(_ url: URL) -> [Float]? {
+        guard let file = try? AVAudioFile(forReading: url), file.length > 0,
+              file.processingFormat.sampleRate == 44_100, file.processingFormat.channelCount == 1,
+              let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)),
+              (try? file.read(into: buffer)) != nil, let samples = buffer.floatChannelData?[0], buffer.frameLength > 0
+        else { return nil }
+        return Array(UnsafeBufferPointer(start: samples, count: Int(buffer.frameLength)))
+    }
+
+    // The optional 667 ms clip cuts off halfway through its fifth tick. Loop the first
+    // four full periods so the join has exactly the same cadence as the 149 ms ticks.
+    nonisolated static func makeRecordedLoop(_ samples: [Float]) -> Data {
+        let period = 6_566
+        var loop = abs(samples.count - 29_415) <= 1 ? Array(samples.prefix(4 * period)) : samples
+        let ramp = min(132, loop.count / 2)
+        for i in 0..<ramp {
+            let gain = Float(i) / Float(ramp)
+            loop[i] *= gain
+            loop[loop.count - 1 - i] *= gain
         }
-        player.volume = volume
-        player.prepareToPlay()
-        player.play()
-        playerPools[id] = [player]
+        return makeWAVData(samples: loop)
+    }
+
+    // Rotate the quiet tail into the 40 ms lead-in without adding silence per repeat.
+    nonisolated static func makeTickLoop(_ tick: [Float]) -> Data {
+        let lead = min(1_764, tick.count)
+        let loop = tick.suffix(lead) + tick.dropLast(lead)
+        return makeWAVData(samples: loop.map { $0 * 0.16 })
     }
 
     nonisolated static func synthesizeWAV(for id: SoundID) -> Data {
-        let notes: [(freq: Float, endFreq: Float, harmonic: Float, subFreq: Float, start: Double, dur: Double, gain: Float, attackSec: Double)]
+        typealias Note = (freq: Float, endFreq: Float, harmonic: Float, subFreq: Float, start: Double, dur: Double, gain: Float, attackSec: Double)
+        let notes: [Note]
         switch id {
         case .acquire:
-            notes = [
-                (freq: 1981, endFreq: 1981, harmonic: 3962, subFreq: 0, start: 0.0, dur: 0.026, gain: 0.56, attackSec: 0.004),
-                (freq: 1981, endFreq: 1981, harmonic: 0, subFreq: 0, start: 0.156, dur: 0.022, gain: 0.34, attackSec: 0.004),
-                (freq: 1981, endFreq: 1981, harmonic: 0, subFreq: 0, start: 0.312, dur: 0.020, gain: 0.16, attackSec: 0.004)
-            ]
+            // The focus cue has three reflections, about 159 ms apart.
+            let gains: [Float] = [1, 0.56, 0.23, 0.09]
+            notes = gains.enumerated().flatMap { i, gain -> [Note] in
+                let delay = Double(i) * 0.1588
+                return [
+                    (1981, 1981, 0, 0, delay + 0.008, 0.023, gain * 0.35, 0.003),
+                    (1260, 1260, 0, 0, delay + 0.011, 0.019, gain * 0.078, 0.003),
+                    (1981, 1981, 0, 0, delay + 0.042, 0.019, gain * 0.086, 0.003),
+                    (1981, 1981, 0, 0, delay + 0.079, 0.012, gain * 0.026, 0.003)
+                ]
+            }
         case .scanTick:
             notes = [
-                (freq: 1206, endFreq: 1163, harmonic: 1507, subFreq: 0, start: 0.0, dur: 0.024, gain: 0.54, attackSec: 0.002),
-                (freq: 1206, endFreq: 1185, harmonic: 0, subFreq: 0, start: 0.044, dur: 0.018, gain: 0.22, attackSec: 0.002)
+                (1206, 1163, 1507, 0, 0.008, 0.024, 0.25, 0.002),
+                (1206, 1185, 0, 0, 0.052, 0.018, 0.105, 0.002)
             ]
         case .lockConfirm:
             notes = [
-                (freq: 2584, endFreq: 2584, harmonic: 0, subFreq: 0, start: 0.0, dur: 0.024, gain: 0.48, attackSec: 0.003),
-                (freq: 4090, endFreq: 4700, harmonic: 0, subFreq: 0, start: 0.024, dur: 0.185, gain: 0.46, attackSec: 0.004)
+                (2500, 2515, 0, 0, 0.008, 0.014, 0.19, 0.001),
+                (2584, 2540, 0, 0, 0.025, 0.016, 0.13, 0.001),
+                (4050, 4700, 0, 0, 0.047, 0.182, 0.082, 0.006),
+                (4090, 4150, 0, 0, 0.24, 0.014, 0.033, 0.002),
+                (4560, 4330, 0, 0, 0.283, 0.027, 0.068, 0.003)
             ]
         case .dismiss:
             notes = [
-                (freq: 1647, endFreq: 1647, harmonic: 0, subFreq: 0, start: 0.0, dur: 0.018, gain: 0.42, attackSec: 0.003),
-                (freq: 1647, endFreq: 1480, harmonic: 0, subFreq: 0, start: 0.030, dur: 0.020, gain: 0.34, attackSec: 0.003)
+                (1570, 1570, 0, 0, 0.009, 0.022, 0.2, 0.001),
+                (1570, 1350, 0, 0, 0.025, 0.018, 0.135, 0.001),
+                (640, 605, 0, 0, 0.052, 0.058, 0.08, 0.003),
+                (590, 590, 0, 0, 0.102, 0.044, 0.055, 0.003),
+                (840, 815, 0, 0, 0.145, 0.049, 0.065, 0.003),
+                (1580, 1550, 0, 0, 0.188, 0.038, 0.073, 0.003),
+                (1570, 1510, 0, 0, 0.224, 0.062, 0.095, 0.003)
             ]
         case .error:
             notes = [
@@ -200,7 +194,7 @@ final class ScannerSoundEngine {
         }
 
         let sampleRate = 44_100
-        let totalDur = (notes.map { $0.start + $0.dur }.max() ?? 0.12) + 0.020
+        let totalDur = id == .scanTick ? 0.14889 : (notes.map { $0.start + $0.dur }.max() ?? 0.12) + 0.020
         let totalSamples = max(1, Int(totalDur * Double(sampleRate)))
         var samples = [Float](repeating: 0, count: totalSamples)
         let dt = 1.0 / Float(sampleRate)
@@ -237,12 +231,27 @@ final class ScannerSoundEngine {
             }
         }
 
+        // Two broadband transients precede the tonal part of each confirmation.
+        if id == .lockConfirm || id == .dismiss {
+            var seed: UInt32 = 23
+            for start in [0.008, 0.025] {
+                let offset = Int(start * Double(sampleRate))
+                var previous: Float = 0
+                for i in 0..<660 {
+                    seed = 1664525 &* seed &+ 1013904223
+                    let noise = Float(seed >> 16) / 32768 - 1
+                    samples[offset + i] += (noise - previous) * 0.32 * expf(-Float(i) / 186)
+                    previous = noise
+                }
+            }
+        }
         let peak = samples.reduce(Float(0)) { max($0, abs($1)) }
         if peak > 0.85 {
             let norm = 0.82 / peak
             for i in samples.indices { samples[i] *= norm }
         }
 
+        if id == .scanTick { return makeTickLoop(samples) }
         return makeWAVData(samples: samples, sampleRate: sampleRate)
     }
 

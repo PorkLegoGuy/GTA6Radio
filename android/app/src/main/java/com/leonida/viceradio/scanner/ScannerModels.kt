@@ -111,10 +111,6 @@ class ScannerSettingsStore(context: Context) {
         get() = prefs.getString("scanner.visionCustomPrompt", "") ?: ""
         set(v) = prefs.edit().putString("scanner.visionCustomPrompt", v).apply()
 
-    var modelManifestUrl: String
-        get() = prefs.getString("scanner.modelManifestUrl", "") ?: ""
-        set(v) = prefs.edit().putString("scanner.modelManifestUrl", v).apply()
-
     var soundEffectsEnabled: Boolean
         get() = prefs.getBoolean("scanner.sfxEnabled", true)
         set(v) = prefs.edit().putBoolean("scanner.sfxEnabled", v).apply()
@@ -129,12 +125,6 @@ class ScannerSettingsStore(context: Context) {
 
     val bundledSharedEndpoint: String
         get() = normalizeIdentifyUrl(BuildConfig.VICE_SCANNER_HOST)
-
-    val bundledModelManifestUrl: String
-        get() = BuildConfig.VICE_MODEL_MANIFEST_URL.trim()
-
-    val effectiveModelManifestUrl: String
-        get() = modelManifestUrl.trim().ifEmpty { bundledModelManifestUrl }
 
     val effectiveWorkerEndpoint: String
         get() {
@@ -253,7 +243,7 @@ class VehicleScanHistoryStore(context: Context) {
                             isLockedStatus = o.optBoolean("isLockedStatus", true),
                             securityLevel = o.optString("securityLevel", "有警报"),
                             trackerLevel = o.optString("trackerLevel", "标准"),
-                            estimatedPrice = o.optString("estimatedPrice", "¥280,000"),
+                            estimatedPrice = o.optString("estimatedPrice", "—"),
                             distinctiveFeature = o.optString("distinctiveFeature", "金属漆面车身"),
                             vehicleClass = o.optString("vehicleClass", "乘用车"),
                             isAIIdentified = o.optBoolean("isAIIdentified", true),

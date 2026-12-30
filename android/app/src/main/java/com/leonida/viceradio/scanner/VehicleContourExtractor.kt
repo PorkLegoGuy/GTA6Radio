@@ -7,7 +7,6 @@ import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.sqrt
 
 data class ExtractedVehicleContour(
     val maskBitmap: Bitmap,
@@ -63,236 +62,113 @@ object VehicleContourExtractor {
     }
 
     /**
-     * Pure-Kotlin foreground segmentation + Sobel contour refinement with a coverage guarantee
-     * so bright/white or multi-tone vehicles never yield an empty mask.
+     * Trace a single closed boundary around the reticle. The radius changes along the
+     * path, but distant edges must form a continuous arc to pull it into the background.
+     * This overlay is not a vehicle detector and never gates recognition or audio.
      */
     fun computeContourAlphaGrid(
-        pixels: IntArray,
-        gridW: Int,
-        gridH: Int
+        pixels: IntArray, gridW: Int, gridH: Int,
+        aspect: Float = gridW.toFloat() / gridH
     ): Pair<IntArray, NormalizedBox> {
-        val total = gridW * gridH
-        val rArr = FloatArray(total)
-        val gArr = FloatArray(total)
-        val bArr = FloatArray(total)
-        val lum = FloatArray(total)
-
-        // 4 outer border background clusters (top, bottom, left, right) + center vehicle core sample
-        val bgR = FloatArray(4); val bgG = FloatArray(4); val bgB = FloatArray(4); val bgN = IntArray(4)
-        var fgR = 0f; var fgG = 0f; var fgB = 0f; var fgN = 0
-
-        for (y in 0 until gridH) {
-            val ny = y.toFloat() / max(1, gridH - 1).toFloat()
-            for (x in 0 until gridW) {
-                val idx = y * gridW + x
-                val c = pixels[idx]
-                val r = ((c ushr 16) and 0xFF).toFloat()
-                val g = ((c ushr 8) and 0xFF).toFloat()
-                val b = (c and 0xFF).toFloat()
-                rArr[idx] = r; gArr[idx] = g; bArr[idx] = b
-                lum[idx] = 0.299f * r + 0.587f * g + 0.114f * b
-
-                val nx = x.toFloat() / max(1, gridW - 1).toFloat()
-                when {
-                    ny < 0.09f -> { bgR[0] += r; bgG[0] += g; bgB[0] += b; bgN[0]++ }
-                    ny > 0.91f -> { bgR[1] += r; bgG[1] += g; bgB[1] += b; bgN[1]++ }
-                    nx < 0.09f -> { bgR[2] += r; bgG[2] += g; bgB[2] += b; bgN[2]++ }
-                    nx > 0.91f -> { bgR[3] += r; bgG[3] += g; bgB[3] += b; bgN[3]++ }
-                    abs(nx - 0.50f) < 0.16f && abs(ny - 0.50f) < 0.12f -> {
-                        fgR += r; fgG += g; fgB += b; fgN++
-                    }
+        val empty = NormalizedBox(0.18f, 0.34f, 0.64f, 0.32f)
+        val mask = IntArray(gridW * gridH)
+        if (gridW < 8 || gridH < 8 || pixels.size < mask.size) return mask to empty
+        val cx = gridW * .5f
+        val cy = gridH * .55f
+        val rx = gridW * min(.40f, .415f / aspect)
+        val ry = gridH * (rx / gridW * aspect * .58f).coerceIn(.12f, .32f)
+        val rays = 128
+        val steps = 61
+        val nominal = 30
+        val edges = FloatArray(rays * steps)
+        val previous = IntArray(edges.size)
+        fun sample(x: Float, y: Float): Int = pixels[y.toInt().coerceIn(0, gridH - 1) * gridW + x.toInt().coerceIn(0, gridW - 1)]
+        fun difference(a: Int, b: Int): Float {
+            val red = abs((a shr 16 and 255) - (b shr 16 and 255))
+            val green = abs((a shr 8 and 255) - (b shr 8 and 255))
+            val blue = abs((a and 255) - (b and 255))
+            return (red + 2 * green + blue) * .25f
+        }
+        for (i in 0 until rays) {
+            val angle = i * (2 * Math.PI / rays)
+            val u = Math.cos(angle).toFloat()
+            val v = Math.sin(angle).toFloat()
+            val dx = u * rx
+            val dy = v * ry
+            val length = hypot(dx, dy)
+            val ux = dx / length
+            val uy = dy / length
+            for (j in 0 until steps) {
+                val r = 1f + (j - nominal) * .02f
+                val x = cx + dx * r
+                val y = cy + dy * r
+                val k = i * steps + j
+                if (x < 1 || x > gridW - 1 || y < 1 || y > gridH - 1) {
+                    edges[k] = -1000f
+                    continue
                 }
+                var energy = 0f
+                for (t in -1..1) {
+                    val sx = x + t * uy
+                    val sy = y - t * ux
+                    energy += difference(sample(sx + ux, sy + uy), sample(sx - ux, sy - uy))
+                }
+                edges[k] = min(1f, energy / 105f)
             }
         }
-        for (k in 0..3) {
-            if (bgN[k] > 0) {
-                bgR[k] /= bgN[k]; bgG[k] /= bgN[k]; bgB[k] /= bgN[k]
+        // Dynamic programming on a circular strip. Revisit the start to avoid a seam.
+        var costs = FloatArray(steps)
+        var next = FloatArray(steps)
+        val overlap = rays / 4
+        for (row in 0 until rays + overlap) {
+            val offset = row % rays * steps
+            for (j in 0 until steps) {
+                var best = Float.NEGATIVE_INFINITY
+                var from = j
+                for (p in max(0, j - 6)..min(steps - 1, j + 6)) {
+                    val candidate = costs[p] - .032f * (p - j) * (p - j)
+                    if (candidate > best) { best = candidate; from = p }
+                }
+                val bias = j - nominal
+                next[j] = best + edges[offset + j] - .00086f * bias * bias
+                previous[offset + j] = from
+            }
+            val tmp = costs; costs = next; next = tmp
+        }
+        var index = costs.indices.maxBy { costs[it] }
+        val radius = FloatArray(rays)
+        var supported = 0
+        for (row in rays + overlap - 1 downTo overlap) {
+            val i = row % rays
+            val k = i * steps + index
+            radius[i] = 1f + (index - nominal) * .02f
+            if (edges[k] >= .24f) supported++
+            index = previous[k]
+        }
+        // Do not invent a silhouette on blank walls or very low-detail frames.
+        if (supported < rays / 3) return mask to empty
+        var left = gridW; var right = 0; var top = gridH; var bottom = 0
+        for (y in 0 until gridH) for (x in 0 until gridW) {
+            val u = (x + .5f - cx) / rx
+            val v = (y + .5f - cy) / ry
+            val r = hypot(u, v)
+            if (r > 1.68f) continue
+            val angle = (Math.atan2(v.toDouble(), u.toDouble()) * rays / (2 * Math.PI) + rays).toFloat()
+            val i = angle.toInt() % rays
+            val edge = radius[i] + (radius[(i + 1) % rays] - radius[i]) * (angle - angle.toInt())
+            val alpha = ((edge - r) * min(rx, ry) + .5f).coerceIn(0f, 1f)
+            mask[y * gridW + x] = ((alpha * 255).toInt() shl 24) or 0xFFFFFF
+            if (alpha >= .5f) {
+                left = min(left, x); right = max(right, x + 1)
+                top = min(top, y); bottom = max(bottom, y + 1)
             }
         }
-        if (fgN > 0) { fgR /= fgN; fgG /= fgN; fgB /= fgN }
-
-        var maxCenterBgDist = 0f
-        for (k in 0..3) {
-            if (bgN[k] == 0) continue
-            val d = hypot(fgR - bgR[k], hypot(fgG - bgG[k], fgB - bgB[k]))
-            if (d > maxCenterBgDist) maxCenterBgDist = d
-        }
-
-        // Sobel edge energy to detect paint/body boundaries & windshields
-        val edgeMag = FloatArray(total)
-        for (y in 1 until gridH - 1) {
-            for (x in 1 until gridW - 1) {
-                val gx = -lum[(y - 1) * gridW + (x - 1)] + lum[(y - 1) * gridW + (x + 1)] -
-                    2f * lum[y * gridW + (x - 1)] + 2f * lum[y * gridW + (x + 1)] -
-                    lum[(y + 1) * gridW + (x - 1)] + lum[(y + 1) * gridW + (x + 1)]
-                val gy = -lum[(y - 1) * gridW + (x - 1)] - 2f * lum[(y - 1) * gridW + x] - lum[(y - 1) * gridW + (x + 1)] +
-                    lum[(y + 1) * gridW + (x - 1)] + 2f * lum[(y + 1) * gridW + x] + lum[(y + 1) * gridW + (x + 1)]
-                edgeMag[y * gridW + x] = hypot(gx, gy)
-            }
-        }
-
-        val raw = FloatArray(total)
-        for (y in 0 until gridH) {
-            val ny = y.toFloat() / max(1, gridH - 1).toFloat()
-            for (x in 0 until gridW) {
-                val nx = x.toFloat() / max(1, gridW - 1).toFloat()
-                val idx = y * gridW + x
-                val r = rArr[idx]; val g = gArr[idx]; val b = bArr[idx]
-
-                var dBgMin = Float.MAX_VALUE
-                for (k in 0..3) {
-                    if (bgN[k] == 0) continue
-                    val d = hypot(r - bgR[k], hypot(g - bgG[k], b - bgB[k]))
-                    if (d < dBgMin) dBgMin = d
-                }
-                if (dBgMin == Float.MAX_VALUE) dBgMin = 0f
-
-                val dFg = hypot(r - fgR, hypot(g - fgG, b - fgB))
-                val rx = (nx - 0.50f) / 0.42f
-                val ry = (ny - 0.52f) / 0.30f
-                val ellipseRad = sqrt(rx * rx + ry * ry)
-
-                val colorPref = if (maxCenterBgDist > 16f) {
-                    (dBgMin / (dBgMin + dFg * 0.72f + 14f)).coerceIn(0f, 1f)
-                } else {
-                    0.5f
-                }
-                val spatialPrior = (1.0f - ellipseRad).coerceIn(0f, 1f)
-                val edgeBoost = if (ellipseRad < 1.0f) (edgeMag[idx] / 180f).coerceIn(0f, 0.25f) else 0f
-                val edgeGuard = if (nx < 0.05f || nx > 0.95f || ny < 0.09f || ny > 0.91f) 0f else 1f
-                raw[idx] = (colorPref * 0.52f + spatialPrior * 0.42f + edgeBoost * 0.18f) * edgeGuard
-            }
-        }
-
-        // 3x3 smooth pass
-        val blurred = FloatArray(total)
-        for (y in 1 until gridH - 1) {
-            for (x in 1 until gridW - 1) {
-                var sum = 0f
-                for (dy in -1..1) for (dx in -1..1) {
-                    sum += raw[(y + dy) * gridW + (x + dx)]
-                }
-                blurred[y * gridW + x] = sum / 9f
-            }
-        }
-
-        // Horizontal interior hole-fill so dark windshields / grilles stay part of the vehicle silhouette
-        val filled = blurred.copyOf()
-        val xLowBound = (gridW * 0.10f).toInt().coerceAtLeast(1)
-        val xHighBound = (gridW * 0.90f).toInt().coerceAtMost(gridW - 2)
-        for (y in (gridH * 0.22f).toInt()..(gridH * 0.80f).toInt().coerceAtMost(gridH - 2)) {
-            var left = -1
-            var right = -1
-            for (x in xLowBound..xHighBound) {
-                if (blurred[y * gridW + x] >= 0.48f) {
-                    if (left == -1) left = x
-                    right = x
-                }
-            }
-            if (left != -1 && right - left >= 4) {
-                for (x in left..right) {
-                    if (filled[y * gridW + x] < 0.54f) {
-                        filled[y * gridW + x] = max(filled[y * gridW + x], 0.58f)
-                    }
-                }
-            }
-        }
-
-        val maskPx = IntArray(total)
-        var minX = gridW; var maxX = 0; var minY = gridH; var maxY = 0
-        var centralCoreCount = 0
-        var centralTotalCount = 0
-
-        for (y in 0 until gridH) {
-            val ny = y.toFloat() / max(1, gridH - 1).toFloat()
-            val inCentralY = ny in 0.28f..0.72f
-            for (x in 0 until gridW) {
-                val nx = x.toFloat() / max(1, gridW - 1).toFloat()
-                val v = filled[y * gridW + x]
-                val alphaF = ((v - 0.42f) / 0.20f).coerceIn(0f, 1f)
-                val alpha = (alphaF * 255f).toInt()
-                maskPx[y * gridW + x] = (alpha shl 24) or 0x00FFFFFF
-                if (inCentralY && nx in 0.16f..0.84f) {
-                    centralTotalCount++
-                    if (alpha >= 160) centralCoreCount++
-                }
-                if (alpha >= 160) {
-                    if (x < minX) minX = x
-                    if (x > maxX) maxX = x
-                    if (y < minY) minY = y
-                    if (y > maxY) maxY = y
-                }
-            }
-        }
-
-        val coverage = if (centralTotalCount > 0) centralCoreCount.toFloat() / centralTotalCount.toFloat() else 0f
-        if (coverage < 0.08f || coverage > 0.78f) {
-            // Coverage safeguard: derive smooth contoured car silhouette from strong Sobel edges near center
-            var eMinX = gridW; var eMaxX = 0; var eMinY = gridH; var eMaxY = 0; var edgeHits = 0
-            for (y in (gridH * 0.26f).toInt()..(gridH * 0.76f).toInt().coerceAtMost(gridH - 2)) {
-                for (x in (gridW * 0.10f).toInt()..(gridW * 0.90f).toInt().coerceAtMost(gridW - 2)) {
-                    if (edgeMag[y * gridW + x] > 42f) {
-                        edgeHits++
-                        if (x < eMinX) eMinX = x
-                        if (x > eMaxX) eMaxX = x
-                        if (y < eMinY) eMinY = y
-                        if (y > eMaxY) eMaxY = y
-                    }
-                }
-            }
-            val boxX0 = if (edgeHits >= 24 && eMaxX - eMinX >= gridW / 5) (eMinX.toFloat() / gridW).coerceIn(0.14f, 0.34f) else 0.18f
-            val boxX1 = if (edgeHits >= 24 && eMaxX - eMinX >= gridW / 5) (eMaxX.toFloat() / gridW).coerceIn(0.66f, 0.86f) else 0.82f
-            val boxY0 = if (edgeHits >= 24 && eMaxY - eMinY >= gridH / 8) (eMinY.toFloat() / gridH).coerceIn(0.28f, 0.42f) else 0.34f
-            val boxY1 = if (edgeHits >= 24 && eMaxY - eMinY >= gridH / 8) (eMaxY.toFloat() / gridH).coerceIn(0.58f, 0.72f) else 0.66f
-            val cx = (boxX0 + boxX1) * 0.5f
-            val cy = (boxY0 + boxY1) * 0.5f
-            val halfW = max(0.22f, (boxX1 - boxX0) * 0.5f)
-            val halfH = max(0.14f, (boxY1 - boxY0) * 0.5f)
-
-            minX = gridW; maxX = 0; minY = gridH; maxY = 0
-            for (y in 0 until gridH) {
-                val ny = y.toFloat() / max(1, gridH - 1).toFloat()
-                val dyNorm = (ny - cy) / halfH
-                // Narrower cabin roof in upper third, wider lower fenders & bumpers
-                val widthFactor = if (dyNorm < -0.15f) 0.78f else 1.0f
-                for (x in 0 until gridW) {
-                    val nx = x.toFloat() / max(1, gridW - 1).toFloat()
-                    val dxNorm = (nx - cx) / (halfW * widthFactor)
-                    val superEllipse = hypot(dxNorm * dxNorm, dyNorm * dyNorm)
-                    val synthAlpha = (((1.08f - superEllipse) / 0.18f).coerceIn(0f, 1f) * 255f).toInt()
-                    val existingAlpha = (maskPx[y * gridW + x] ushr 24) and 0xFF
-                    val finalAlpha = if (coverage > 0.78f) synthAlpha else max(existingAlpha, synthAlpha)
-                    maskPx[y * gridW + x] = (finalAlpha shl 24) or 0x00FFFFFF
-                    if (finalAlpha >= 160) {
-                        if (x < minX) minX = x
-                        if (x > maxX) maxX = x
-                        if (y < minY) minY = y
-                        if (y > maxY) maxY = y
-                    }
-                }
-            }
-        }
-
-        val box = if (maxX > minX + 6 && maxY > minY + 6) {
-            NormalizedBox(
-                x = (minX.toFloat() / gridW).coerceIn(0.08f, 0.75f),
-                y = (minY.toFloat() / gridH).coerceIn(0.14f, 0.75f),
-                w = ((maxX - minX).toFloat() / gridW).coerceIn(0.20f, 0.84f),
-                h = ((maxY - minY).toFloat() / gridH).coerceIn(0.16f, 0.72f)
-            )
-        } else {
-            NormalizedBox(0.18f, 0.34f, 0.64f, 0.32f)
-        }
-
-        return maskPx to box
+        return mask to NormalizedBox(left.toFloat() / gridW, top.toFloat() / gridH,
+            (right - left).toFloat() / gridW, (bottom - top).toFloat() / gridH)
     }
 
-    /**
-     * Extracts a clean foreground alpha mask prioritizing bundled/downloaded YOLO11n-seg ONNX
-     * with heuristic 4-edge cluster + Sobel fallback.
-     */
     fun extractContourWithSegmenter(context: android.content.Context, bitmap: Bitmap): ExtractedVehicleContour {
-        val seg = OnnxVehicleSegmenter.segmentStill(context, bitmap)
+        val seg = vehicleSegmenter?.segmentStill(context, bitmap)
         if (seg != null) {
             val jpeg = prepareFastUploadJpeg(bitmap, seg.normalizedBox)
             return ExtractedVehicleContour(
@@ -306,10 +182,7 @@ object VehicleContourExtractor {
         return extractContour(bitmap)
     }
 
-    /**
-     * Pure-Kotlin heuristic fallback: extracts foreground alpha mask centered at the reticle
-     * via 4-edge cluster contrast + Sobel edges + hole fill + coverage safeguard.
-     */
+    /** Estimate an outline locally without sending the preview to a service. */
     fun extractContour(bitmap: Bitmap): ExtractedVehicleContour {
         val gridW = 144
         val gridH = max(72, ((bitmap.height.toFloat() / max(1, bitmap.width).toFloat()) * gridW).toInt().coerceIn(72, 220))
@@ -318,11 +191,12 @@ object VehicleContourExtractor {
         small.getPixels(px, 0, gridW, 0, 0, gridW, gridH)
         if (small !== bitmap) small.recycle()
 
-        val (maskPx, box) = computeContourAlphaGrid(px, gridW, gridH)
+        val (maskPx, box) = computeContourAlphaGrid(px, gridW, gridH, bitmap.width.toFloat() / bitmap.height)
         val maskBmp = Bitmap.createBitmap(gridW, gridH, Bitmap.Config.ARGB_8888).apply {
             setPixels(maskPx, 0, gridW, 0, 0, gridW, gridH)
         }
-        val jpeg = prepareFastUploadJpeg(bitmap, box)
+        // A contrast outline is only a visual hint. Avoid cropping out the actual vehicle.
+        val jpeg = prepareFastUploadJpeg(bitmap)
         return ExtractedVehicleContour(
             maskBitmap = maskBmp,
             imageWidth = bitmap.width,

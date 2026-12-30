@@ -46,6 +46,19 @@ targets:
         basedOnDependencyAnalysis: false
         script: |
           /usr/bin/python3 "$SRCROOT/scripts/prepare_client_artwork.py" "$SRCROOT/GTA6Radio/Resources" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH" ios "$CONFIGURATION"
+      - name: Prepare optional scanner cues
+        basedOnDependencyAnalysis: false
+        script: |
+          set -e
+          dest="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/ScannerCues"
+          for name in focus scan lock dismiss; do
+            if [ -n "$VICE_SCANNER_CUES" ]; then
+              mkdir -p "$dest"
+              cp "$VICE_SCANNER_CUES/$name.wav" "$dest/$name.wav"
+            else
+              rm -f "$dest/$name.wav"
+            fi
+          done
     settings:
       configs:
         Release:
@@ -64,15 +77,14 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         DEVELOPMENT_TEAM: ""
         VICE_SCANNER_HOST: ""
-        VICE_MODEL_MANIFEST_URL: ""
     dependencies:
       - sdk: Accelerate.framework
       - sdk: AVFoundation.framework
-      - sdk: CoreML.framework
       - sdk: MediaPlayer.framework
       - sdk: MediaToolbox.framework
       - sdk: PhotosUI.framework
       - sdk: UniformTypeIdentifiers.framework
+      - sdk: CoreML.framework
       - sdk: Vision.framework
 
   GTA6RadioTests:

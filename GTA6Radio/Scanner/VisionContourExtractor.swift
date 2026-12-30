@@ -207,31 +207,11 @@ enum VisionContourExtractor {
         return centerBonus + sizeBoost - distPenalty + confidence * 0.35
     }
 
-    /// Live viewfinder contour detector prioritizing YOLO11n-seg CoreML segmentation
-    /// when downloaded from R2, with per-instance Vision vehicle gate fallback otherwise.
+    /// Gate live focus cues on the classification of each Vision foreground instance.
     static func detectLiveVehicleContour(
         from pixelBuffer: CVPixelBuffer,
         orientation: CGImagePropertyOrientation = .right
     ) async -> LiveContourDetection? {
-        let yoloInstalled = await MainActor.run { CoreMLVehicleModelManager.shared.isModelInstalled }
-        if yoloInstalled {
-            let uprightCI = CIImage(cvPixelBuffer: pixelBuffer).oriented(orientation)
-            let extent = uprightCI.extent
-            if let uprightCG = await Task.detached(priority: .userInitiated, operation: {
-                sharedCIContext.createCGImage(uprightCI, from: extent)
-            }).value,
-               let yoloSeg = await CoreMLVehicleModelManager.shared.segmentLiveWithYOLO384(in: uprightCG) {
-                return LiveContourDetection(
-                    polygons: yoloSeg.polygons,
-                    maskImage: yoloSeg.maskImage,
-                    imageSize: CGSize(width: uprightCG.width, height: uprightCG.height),
-                    boundingBox: yoloSeg.boundingBox,
-                    isCenterTargetLocked: true
-                )
-            }
-            return nil
-        }
-
         return await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
                 let request = VNGenerateForegroundInstanceMaskRequest()
@@ -365,25 +345,7 @@ enum VisionContourExtractor {
         }
         let imgSize = CGSize(width: cgImage.width, height: cgImage.height)
 
-        // Priority 1: YOLO vehicle segmentation, refined with native full-res Vision matte when cleanly aligned
-        if let yoloSeg = await CoreMLVehicleModelManager.shared.segmentAndRefineStill(in: cgImage) {
-            let hiResMask = await refineMaskWithVisionInstance(cgImage: cgImage, targetBox: yoloSeg.boundingBox)
-            let cropped = cropAndEncodeJPEG(cgImage: cgImage, normalizedBox: yoloSeg.boundingBox)
-            let colorNames = sampleDominantColor(cgImage: cgImage, normalizedBox: yoloSeg.boundingBox)
-            return ExtractedVehicleContour(
-                polygons: yoloSeg.polygons,
-                maskImage: hiResMask ?? yoloSeg.maskImage,
-                imageSize: imgSize,
-                normalizedBoundingBox: yoloSeg.boundingBox,
-                croppedJPEGData: cropped,
-                dominantColorChinese: colorNames.zh,
-                dominantColorEnglish: colorNames.en,
-                isFallbackOutline: false,
-                isVehicleDetected: true
-            )
-        }
-
-        // Priority 2: Native Vision Foreground Instance Mask (prefers verified vehicles,
+        // Priority 1: Native Vision Foreground Instance Mask (prefers verified vehicles,
         // falls back to strongest central object so ambiguous EVs/Teslas still get crisp cutouts).
         if let instanceMatch = await detectBestVehicleForegroundInstance(cgImage: cgImage) {
             let cropped = cropAndEncodeJPEG(cgImage: cgImage, normalizedBox: instanceMatch.boundingBox)
@@ -401,7 +363,7 @@ enum VisionContourExtractor {
             )
         }
 
-        // Priority 3: On explicit hold-to-scan / photo import, NEVER block locally; forward
+        // Priority 2: On explicit hold-to-scan / photo import, NEVER block locally; forward
         // the frame to Cloudflare Workers AI so ambiguous/close-up cars (e.g. Tesla) succeed
         // and the cloud model acts as the authoritative `isVehicle` gate.
         if let contrastPolygons = detectDirectContours(cgImage: cgImage, imageSize: imgSize),
@@ -464,49 +426,6 @@ enum VisionContourExtractor {
     }
 
     // MARK: - Native Vision Instance Mask + Contour Pipeline
-
-    private static func refineMaskWithVisionInstance(cgImage: CGImage, targetBox: CGRect) async -> UIImage? {
-        await withCheckedContinuation { continuation in
-            DispatchQueue.global(qos: .userInitiated).async {
-                let request = VNGenerateForegroundInstanceMaskRequest()
-                let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
-                do {
-                    try handler.perform([request])
-                    guard let obs = request.results?.first, !obs.allInstances.isEmpty else {
-                        continuation.resume(returning: nil)
-                        return
-                    }
-                    let expandedTarget = targetBox.insetBy(dx: -0.04, dy: -0.04)
-                    var best: (mask: CIImage, iou: CGFloat)?
-                    for idx in obs.allInstances.prefix(6) {
-                        guard let buf = try? obs.generateScaledMaskForImage(forInstances: IndexSet(integer: idx), from: handler) else {
-                            continue
-                        }
-                        let ciMask = CIImage(cvPixelBuffer: buf)
-                        guard let maskCG = sharedCIContext.createCGImage(ciMask, from: ciMask.extent),
-                              let polys = traceContours(fromMaskCGImage: maskCG),
-                              !polys.isEmpty else {
-                            continue
-                        }
-                        let instBox = boundingBox(for: polys)
-                        guard expandedTarget.contains(instBox) else { continue }
-                        let iou = CoreMLVehicleModelManager.intersectionOverUnion(instBox, targetBox)
-                        guard iou >= 0.50 else { continue }
-                        if best == nil || iou > best!.iou {
-                            best = (ciMask, iou)
-                        }
-                    }
-                    guard let win = best else {
-                        continuation.resume(returning: nil)
-                        return
-                    }
-                    continuation.resume(returning: makeAlphaMaskImage(from: win.mask))
-                } catch {
-                    continuation.resume(returning: nil)
-                }
-            }
-        }
-    }
 
     private static func detectBestVehicleForegroundInstance(
         cgImage: CGImage
