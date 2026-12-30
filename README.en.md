@@ -1,138 +1,49 @@
 # Vice Radio
 
-![iOS 17+](https://img.shields.io/badge/iOS-17.0%2B-000000?logo=apple)
-![macOS 14+](https://img.shields.io/badge/macOS-14.0%2B-000000?logo=apple)
-![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white)
-![Windows 10/11](https://img.shields.io/badge/Windows-10%2F11%20x64%2FARM64-0078D6?logo=windows&logoColor=white)
-![Built with Antigravity](https://img.shields.io/badge/Built%20with-Google%20Antigravity-4285F4?logo=google&logoColor=white)
-![Powered by Gemini](https://img.shields.io/badge/Model-Gemini-8E75B2?logo=googlegemini&logoColor=white)
-![License: MIT](https://img.shields.io/badge/License-MIT-green)
+**12 games · 159 stations · 7 podcasts**　 [简体中文](README.md) · [Release notes](https://github.com/PorkLegoGuy/GTA6Radio/releases/tag/v1.0.19) · [Report an issue](https://github.com/PorkLegoGuy/GTA6Radio/issues)
 
-[简体中文](README.md) | **English**
+Tune in with the station strip or the classic wheel. Each station follows a continuous broadcast schedule, so you can leave and come back to whatever is playing now. Turn a local music folder into your own station with Self Radio.
 
-> [!NOTE]
-> **Unofficial fan project**
->
-> This project is free and non-commercial, and is not affiliated with or endorsed by Rockstar Games or Take-Two Interactive. Grand Theft Auto and all related names, logos, and artwork are trademarks of their respective owners. All music, station recordings, and artwork belong to their respective rights holders and are used here for non-commercial fan purposes; some station logos are fan-made, and this repository bundles no copyrighted game audio files. Rights holders can request removal via [GitHub Issues](https://github.com/PorkLegoGuy/GTA6Radio/issues) and it will be taken down promptly.
+## Download v1.0.19
 
-A cross-platform GTA VI-style radio player for **iOS (SwiftUI / UIKit)**, **macOS (AppKit / SwiftUI Liquid Glass)**, **Android (Kotlin / Jetpack Compose)**, and **Windows (Win32 / WebView2)**. Includes 23 live stations and 7 On Demand podcasts, with 24/7 timeline sync, local audio pack support, custom Cloudflare R2 / NAS manifests, and offline caching.
+| Platform | Installer | What to know |
+| --- | --- | --- |
+| Android 8+ | [Lite APK · 24.5 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-Android-Lite-test.apk) | Draws vehicle outlines after capture. No model download needed. |
+| Android 8+ | [Enhanced APK · 37.2 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-Android-Enhanced-test.apk) | Supports optional models for live focus and finer outlines. |
+| iOS or iPadOS 17+ | [Unsigned IPA · 24.5 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-iOS-unsigned.ipa) | Sign before installing. Supports offline vehicle identification. |
+| macOS 14+ on Apple silicon | [DMG · 9.6 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-macOS-arm64-adhoc.dmg) | Drag to Applications. Ad hoc signed and unnotarized. |
+| Windows 10 or 11, x64 or ARM64 | [Setup EXE · 12.0 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-Setup.exe) | Run the installer to update in place. |
 
-Prebuilt packages are available on the [Releases](https://github.com/PorkLegoGuy/GTA6Radio/releases) page:
-- **macOS**: `ViceRadio-macOS-arm64-adhoc.dmg` (Apple silicon; ad hoc signed, not notarized; drag the app into Applications)
-- **Windows**: [ViceRadio-Setup.exe · v1.0.19](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-Setup.exe) (one-click installer & updater)
-- **Android**: `ViceRadio-Android-universal-test.apk` (Release build, debug signed; per-ABI packages also available)
-- **iOS**: `ViceRadio-iOS-unsigned.ipa` (sign before installation, or build with Xcode)
+Both Android builds support 32-bit and 64-bit ARM and use the same debug signature and package ID. Choose one. [SHA-256 checksums](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/SHA256SUMS) · [All versions](https://github.com/PorkLegoGuy/GTA6Radio/releases)
 
----
+**Android head units**　[Standalone v1.0.18 APK](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.18/ViceRadioCar-v1.0.18-optimized.apk) for landscape displays. It has no camera and can coexist with the phone app. Its signature differs from the older 39.8 MiB car beta. Removing that beta erases its local data.
 
-## Lightweight test builds · v1.0.18
+## WAiNK vehicle scanner
 
-Five lightweight test packages keep version 1.0.18. Superseded mobile, Mac and car beta packages have been removed. Sizes use decimal MB (1 MB = 1,000,000 bytes).
+The scanner traces the vehicle, then keeps the full mask and a looping sound active while it waits for a result. Swipe the lower-right panel for the original estimate. Registration fees, sale values and security details are game simulations.
 
-| Platform | Download | Size (MB) | Installation |
-| :--- | :--- | ---: | :--- |
-| iOS | [ViceRadio-iOS-unsigned.ipa](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.18/ViceRadio-iOS-unsigned.ipa) | 24.43 | Unsigned; sign before installation |
-| macOS · Apple silicon | [ViceRadio-macOS-arm64-adhoc.dmg](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.18/ViceRadio-macOS-arm64-adhoc.dmg) | 9.72 | Apple silicon; ad hoc signed, not notarized |
-| Android · universal | [ViceRadio-Android-universal-test.apk](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.18/ViceRadio-Android-universal-test.apk) | 39.32 | Release build, debug signed |
-| Android · arm64-v8a | [ViceRadio-Android-arm64-v8a-test.apk](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.18/ViceRadio-Android-arm64-v8a-test.apk) | 33.18 | Release build, debug signed |
-| Android · armeabi-v7a | [ViceRadio-Android-armeabi-v7a-test.apk](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.18/ViceRadio-Android-armeabi-v7a-test.apk) | 32.71 | Release build, debug signed |
+- **iOS** uses Vision for outlines. Download [EfficientNet-B4](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-VehicleClassifier-v1.vrcar), [SigLIP](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-SigLIP-v1.vrcar) or both. Under Scanner Settings, choose offline recognition and import the `.vrcar` files. Photos stay on the device in offline mode.
+- **Android Enhanced** accepts [384 for live focus](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/yolo11n_seg_384.onnx) and [640 for photos](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/yolo11n_seg_640.onnx). Under Scanner Settings → Vehicle outlines, choose **Import .onnx files**. These models detect and outline vehicles. Make and model identification still requires a network service.
 
-The Android test packages cannot replace an installed app signed with a different certificate. Uninstalling clears local data. Public mobile builds do not include a private scanner service address.
+Cloud recognition sends a compressed photo to a service you configure. [Setup guide in Chinese](docs/WAINK_SCANNER_GUIDE.md) · [Model sources and licenses](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/MODEL-NOTICES.txt)
 
-[Build notes, validation scope and rebuilding](docs/LIGHTWEIGHT_BUILDS.md) · [SHA-256 checksums](docs/LIGHTWEIGHT_SHA256SUMS.txt)
+<details>
+<summary>View scanner settings and sample results</summary>
 
-## Screenshots
+![iOS model settings, offline result and example online vehicle card](docs/screenshots/ios-scanner-19.jpg)
 
-### Windows Desktop (GTA VI Top Strip / GTA V 30-Slot Floating Wheel)
-<p align="center">
-  <img src="docs/screenshots/windows-gta6-bar.jpg" alt="Windows GTA VI Top Bar" width="48%" />
-  <img src="docs/screenshots/windows-gta5-wheel.jpg" alt="Windows GTA V Floating Wheel" width="48%" />
-</p>
+</details>
 
-### iOS & WAiNK Vehicle Scanner
+## Mac and Windows
 
-Release build tested on the iPhone 17 simulator running iOS 27.2, using local silent audio for playback checks.
+Enable the mini player, favorites wheel and Game Mode independently under **Desktop & Games**. Open favorites with `Option + Shift + R` on Mac or `Alt + Shift + R` on Windows. Use the arrow keys or scroll to select, then press Return to tune in.
 
-![Tested iOS home, carousel, classic wheel and now-playing bar](docs/screenshots/ios-radio-tested.jpg)
+![Mac favorites wheel with cover and compact mini player layouts](docs/screenshots/mac-desktop-19.jpg)
 
-[Landscape](docs/screenshots/ios-landscape-tested.jpg) · [Podcast pause, resume and seeking](docs/screenshots/ios-playback-tested.jpg) · [Page preview](docs/screenshots/ios-preview-tested.jpg) · [Favorites](docs/screenshots/ios-favorites-tested.jpg)
+[Desktop controls](docs/USER_GUIDE.md#桌面快捷键) · [Self Radio](docs/USER_GUIDE.md#自建电台) · [Custom sources](docs/CUSTOM_SOURCE_GUIDE.md) · [Phone screenshots](docs/USER_GUIDE.md#手机与平板)
 
-<p align="center">
-  <img src="docs/screenshots/ios-carousel.jpg" alt="iOS GTA VI Carousel" width="28%" />
-  <img src="docs/screenshots/ios-wheel.jpg" alt="iOS Classic Wheel" width="28%" />
-  <img src="docs/screenshots/waink-scanner.jpg" alt="WAiNK Vehicle Scanner" width="28%" />
-</p>
-
-### Android Client
-<p align="center">
-  <img src="docs/screenshots/android-carousel.jpg" alt="Android GTA VI Carousel" width="28%" />
-  <img src="docs/screenshots/android-wheel.jpg" alt="Android Classic Wheel" width="28%" />
-</p>
-
-### CarPlay Demo
-<p align="center">
-  <img src="docs/screenshots/carplay-demo.jpg" alt="CarPlay Now Playing Demo" width="68%" />
-</p>
-
----
-
-## Features
-
-### Radio & Playback
-- **23 Live Stations + 7 On Demand Podcasts**: Includes `Drunk Kings`, `Final Act`, `Fuck, Marry, Murder`, `The Safe Trap`, `Vice City True Stories`, `The Sniper of La Perle`, and `Thrillbilly Mud Club Radio`, with seek scrubbing and in-place mute/resume on the active station.
-- **Two Interface Styles**: Switch between the GTA VI horizontal top strip and the classic GTA V circular wheel.
-- **Broadcast Details**: 24/7 Unix-anchored live clock, dual-deck DJ voice-over ducking and crossfades, 2.4 kHz analog FM tuning static and detent clicks, automatic volume leveling (AGC), and sleep timer (`15 / 30 / 45 / 60 / 90` min with a 3-second fade-out).
-- **Flexible Audio Sources & Self Radio**: Supports **Self Radio custom local stations** (custom logo, local music folder/files, embedded cover art & metadata tags, manual track skip & seek), built-in trial stream source, custom `manifest.json` or base URLs (see [`docs/CUSTOM_SOURCE_GUIDE.md`](docs/CUSTOM_SOURCE_GUIDE.md)), and per-station offline caching.
-
-### Windows Desktop (`windows/`)
-- **Fullscreen Blur Overlay**: Uses Windows DWM acrylic blur behind the HUD. Supports the GTA VI top horizontal strip (top-edge mouse hover or hotkey) and a 30-slot GTA V floating circular wheel (23 stations + 7 podcasts).
-- **Game-Style Controls**: Hold the global hotkey to show and release to hide (wheel mode tunes on release; default `Alt+R`, customizable in settings). Auto-hide pauses whenever the cursor rests over the radio strip or wheel.
-- **Direct Local Pack Import**: Plays `.ogg`, `.m4a`, `.mp3`, `.flac`, and `.wav` files directly in-place without transcoding or copying. Recognizes `<root>/<Station Name>/<audio>` and `DJ & Idents` subfolders automatically.
-- **Standalone Tray Settings**: Click the system tray icon to open settings in a standard window with Per-Monitor HiDPI scaling and automatic Windows Dark/Light theme support. The installer detects existing install locations for in-place updates.
-
-#### Windows Default Shortcuts (Customizable in Settings)
-
-| Shortcut / Action | Description |
-| :--- | :--- |
-| `Alt + R` (Hold) | Summon fullscreen blurred HUD, release to hide (wheel tunes on release; tap-toggle option in Settings) |
-| `Alt + ←` / `Alt + →` | Global previous / next station |
-| `Alt + P` | Global play / mute toggle |
-| `Alt + M` | Switch between GTA VI Top Strip and GTA V Floating Wheel |
-| `←` / `→` or Mouse Wheel | Step stations / podcasts while HUD is open (customizable) |
-| `↑` / `↓` | Switch between `Favorites` / `Radio` / `On Demand` (top strip mode) |
-| `Space` / `X` or Click Active Tile | Toggle play / mute in-place |
-| `Ctrl + Wheel` or `+` / `-` | Adjust volume |
-| Top Screen Edge Hover | Summon top strip automatically (GTA VI bar mode) |
-| `Esc` / Click Blurred Area | Hide HUD (left-click tray icon to open Settings) |
-
-### macOS Desktop (`macos/`)
-- **Native Fullscreen Liquid Glass HUD**: Renders a unified fullscreen `NSGlassEffectView` refractive surface (with `.fullScreenUI` blur fallback on macOS 14–15), matching the **GTA VI top horizontal strip** (`Favorites` / `Radio` / `On Demand`) and **30-slot GTA V circular wheel** (23 live stations + 7 podcasts) at ~60 MB RAM and ~6.9 MB `.dmg`.
-- **Zero-Permission Global Hotkeys & Menu Bar App**: Registers global hotkeys via Carbon without requiring Accessibility permissions (default `Option+R` hold-to-show / release-to-hide, `Option+←/→`, `Option+Space`, `Option+Shift+G`), plus top-edge hover summon, Control Center `Now Playing`, and Mac keyboard Media Keys.
-- **Local Packs & Settings Window**: Mounts `.m4a`, `.mp3`, `.flac`, `.wav`, and `.aac` directories directly (plus automatic `.ogg` conversion when `ffmpeg` is installed) and provides a native 5-tab settings window from the menu bar icon.
-
-### iOS & Android (`GTA6Radio/`, `android/`)
-- **System Media Controls**: Native `MPNowPlayingInfoCenter` integration on iOS (Dynamic Island + full-screen Lock Screen artwork) and Media3 lock-screen / Bluetooth controls on Android.
-- **WAiNK Vehicle Scanner (Home Screen)**: Mobile camera vehicle scanner with reticle animation, parody/real badges, sound effects, scan history, and share cards; supports both Self-Hosted Cloudflare Workers and custom OpenAI-compatible Vision APIs with a built-in JSON prompt (see [`docs/WAINK_SCANNER_GUIDE.md`](docs/WAINK_SCANNER_GUIDE.md)).
-- **CarPlay Support**: CarPlay templates are included in `GTA6Radio/CarPlay/CarPlaySceneDelegate.swift` (entitlement disabled by default so free Apple IDs can sign and build; re-enable in project settings if you have a paid Apple Developer account).
-
----
-
-## Self-Hosting Audio on Cloudflare R2 / NAS
-
-Use [`scripts/prepare_radio_pack.py`](scripts/prepare_radio_pack.py) and [`scripts/upload_to_r2.py`](scripts/upload_to_r2.py) to convert local `.ogg` / `.m4a` packs, generate `manifest.json`, and upload to Cloudflare R2 (credentials are read from environment variables only):
-
-```bash
-export R2_ACCOUNT_ID="your-account-id"
-export R2_ACCESS_KEY_ID="your-access-key-id"
-export R2_SECRET_ACCESS_KEY="your-secret-access-key"
-python3 scripts/upload_to_r2.py --pack-dir /path/to/pack --bucket your-bucket
-```
-
-Then enter your `https://your-domain/manifest.json` URL in app settings and save to sync.
-
----
-
-## Building Locally
+<details>
+<summary>Build locally</summary>
 
 ### iOS (Xcode + XcodeGen)
 
@@ -151,6 +62,8 @@ cd android
 ./gradlew testReleaseUnitTest assembleRelease
 ```
 
+For the enhanced build, run `./gradlew testReleaseUnitTest assembleRelease -PwithVehicleModel=true` inside `android/`. Download the weights separately.
+
 ### macOS (Xcode + XcodeGen, builds `.dmg`)
 
 ```bash
@@ -161,7 +74,7 @@ brew install xcodegen
 
 ### Windows (PowerShell, no extra SDK required)
 
-Uses the built-in Windows `.NET Framework 4.8` compiler, fetches WebView2 automatically on first build, and reuses shared assets from `GTA6Radio/Resources/`:
+Uses the built-in Windows `.NET Framework 4.8` compiler, fetches WebView2 automatically on first build, and reuses shared assets from `GTA6Radio/Resources/`.
 
 ```powershell
 cd windows
@@ -169,18 +82,10 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 # Output: windows\dist\ViceRadio-Setup.exe
 ```
 
----
+</details>
 
-## Credits & Community
+## Credits and disclaimer
 
-- Inspiration, station metadata, logos, and optional backup test stream from **ShrikarT**'s open-source project [ShrikarT/gta-radio-player](https://github.com/ShrikarT/gta-radio-player) ([gtamusic.fun](https://gtamusic.fun)). See [`CREDITS.md`](CREDITS.md).
-- Community: [LINUX DO](https://linux.do/) ([https://linux.do](https://linux.do))
+Developed by [PorkLegoGuy](https://github.com/PorkLegoGuy). Thanks to ShrikarT for [gta-radio-player](https://github.com/ShrikarT/gta-radio-player) and [gtamusic.fun](https://gtamusic.fun), which provided inspiration, metadata, some artwork and a backup test stream. [Credits](CREDITS.md) · [Community](https://linux.do/)
 
----
-
-## Disclaimer
-
-1. This is an independent, fan-made open-source project for educational and personal use. It is **not** affiliated with, endorsed by, or sponsored by **Rockstar Games**, **Take-Two Interactive**, or any of their subsidiaries.
-2. All game titles, radio station names, logos, and related artwork remain trademarks and copyrights of **Rockstar Games** and their respective rights holders.
-3. This repository contains and distributes **no copyrighted game audio files**. The application only acts as a media player for local files or user-configured streams; users are solely responsible for the legality and licensing of any local audio packs (`.ogg` / `.m4a`, etc.) or third-party URLs they import.
-4. Provided "as is" under the [MIT License](LICENSE) for non-commercial, personal study and demonstration only. If any rights holder believes content in this repository infringes their rights, please open an Issue and it will be promptly removed or replaced.
+Vice Radio is an unofficial, noncommercial fan project with no affiliation with or endorsement from Rockstar Games or Take-Two Interactive. The [MIT License](LICENSE) covers project code. Trademarks, artwork and third-party models remain subject to their respective rights and licenses. This repository contains no copyrighted game audio. Use only sources you have permission to play.

@@ -1,6 +1,49 @@
-## Vice Radio Windows v1.0.19 · 构建 24
+## Vice Radio v1.0.19 · 构建 24
 
-本次仅更新 Windows 10 / 11（x64 和 ARM64）。[下载 Windows 安装包](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-Setup.exe) · [其他平台请前往 v1.0.18](https://github.com/PorkLegoGuy/GTA6Radio/releases/tag/v1.0.18)
+**望尻相机重大更新**。手机端会沿车身描出完整轮廓，等结果时保留遮罩和扫描声。iOS 可在本机识车，Android 可按需增强车身分割。Mac 和 Windows 都加入了迷你播放器、跨作品收藏轮盘和游戏免打扰。
+
+| 平台 | 下载安装包 | 安装提示 |
+| --- | --- | --- |
+| Android 8+ 手机、平板 | [轻量版 APK · 24.5 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-Android-Lite-test.apk) | 日常使用选这个。拍摄后直接描出车身轮廓 |
+| Android 8+ 手机、平板 | [增强版 APK · 37.2 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-Android-Enhanced-test.apk) | 可导入 384 / 640 分割模型，支持实时对焦和精细轮廓 |
+| iPhone、iPad · 系统 17+ | [未签名 IPA · 24.5 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-iOS-unsigned.ipa) | 需自行签名。系统提取车身轮廓，可选离线识车 |
+| Mac · macOS 14+，Apple 芯片 | [DMG · 9.6 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-macOS-arm64-adhoc.dmg) | 拖入「应用程序」。ad hoc 签名，未公证 |
+| Windows 10 / 11 · x64、ARM64 | [安装程序 · 12.0 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-Setup.exe) | 运行 EXE 覆盖更新 |
+
+Android 手机 APK 均为 ARM 32 / 64 位通用包，使用相同的调试签名，任选其一。[独立安卓车机版仍为 v1.0.18](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.18/ViceRadioCar-v1.0.18-optimized.apk)，无相机功能。
+
+## 望尻相机 · iOS 与 Android
+
+- **扫描反馈**　保留六瓣动画，沿车身逐步描边和填充。网络慢时保持完整轮廓，扫描声循环到成功、取消或出错。公共版采用程序合成提示音。
+- **车辆信息**　右下角显示车辆卡。联网结果可查看权限、保全、追踪器、出售价值与新增的登记费用。左右滑动或点 R3 查看估价。金额与安防状态仅供游戏模拟。
+- **车标**　选择原厂车标后，联网识车按需加载对应品牌图标。无匹配或下载失败时显示本地图形。恶搞车标继续在设备上绘制。
+- **轻量安装**　iOS 直接用系统 Vision 提取车身。Android 轻量版拍照后估算轮廓。四个模型均为独立附件，听电台无需下载。
+
+### 可选模型
+
+| 适用客户端 | 下载 | 用途 |
+| --- | --- | --- |
+| iOS / iPadOS | [EfficientNet-B4 · 67.6 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-VehicleClassifier-v1.vrcar) | 离线识车，覆盖 8,949 个品牌、车型与年份组合 |
+| iOS / iPadOS | [SigLIP · 96.9 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-SigLIP-v1.vrcar) | 离线匹配 2,542 个车型与年份候选，含部分中国品牌 |
+| Android 增强版 | [YOLO11n-seg 384 · 3.3 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/yolo11n_seg_384.onnx) | 实时对焦，也可用于照片轮廓 |
+| Android 增强版 | [YOLO11n-seg 640 · 3.4 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/yolo11n_seg_640.onnx) | 拍照和相册图片的精细轮廓 |
+
+**iOS**　在「望尻相机 → 设置 → 离线识车」导入一个或两个 `.vrcar` 文件。离线模式照片留在本机，显示候选车型与参考年份，不请求车标或估价。
+
+**Android**　在增强版「望尻相机 → 设置 → 车身分割」导入一个或两个 `.onnx` 文件。分割模型只负责检测和描边，品牌与车型识别仍需联网。
+
+云端识车需自己配置服务，压缩照片会发送到所选服务商。[导入与配置图解](https://github.com/PorkLegoGuy/GTA6Radio/blob/main/docs/WAINK_SCANNER_GUIDE.md) · [模型来源与许可](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/MODEL-NOTICES.txt)
+
+## macOS
+
+从菜单栏打开「桌面与游戏」。以下三项默认关闭，可分别开启，重启后保留设置。
+
+- **迷你播放器**可选横条和封面布局，支持上一项、暂停或播放、下一项。拖动后记住位置，双击打开主界面，右键打开设置。支持置顶、位置锁定、不透明度和鼠标穿透，穿透后可从菜单栏恢复点击。
+- **跨作品收藏轮盘**与原有星标共用。可搜索和排序内置台、自建台，每页 8、12 或 16 台。按 `Option + Shift + R` 呼出，方向键或滚轮选择，翻页键切页，回车收听，`Esc` 退出。可在设置修改快捷键。
+- **游戏免打扰**让切台、切换作品和样式的快捷键在后台生效，暂停顶部悬停呼出。前台应用全屏时隐藏同一显示器的小窗，退出后恢复。仍可手动打开主界面和收藏轮盘。
+- **自建电台与播放**支持拖入音乐文件夹和台标、调整顺序、直接试听。拖动播客和自建台进度时暂停自动更新，防止旧的目录扫描和音源请求覆盖新结果。
+
+## Windows
 
 ### 桌面与游戏
 
@@ -15,5 +58,11 @@
 - 自建电台支持拖入文件夹或台标、调整顺序和直接试听。拖动播客或自建台的进度条时，进度不再被定时刷新打断。
 - 修复播客与自建台暂停续播时进度跳回、重扫后节目表未及时更新、不同目录下同名缓存文件混用，以及旧音源响应覆盖新目录的问题。
 - 主界面、托盘和设置页只保存本次修改的字段，减少同时操作时覆盖其他设置的情况。
+
+## 校验与源码
+
+[下载 SHA-256 校验表](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/SHA256SUMS) · [本次四端完整源码](https://github.com/PorkLegoGuy/GTA6Radio/tree/71b4549e1f3f830302fc6fd5d0f11431ee61bf42) · [完整源码 ZIP](https://github.com/PorkLegoGuy/GTA6Radio/archive/71b4549e1f3f830302fc6fd5d0f11431ee61bf42.zip)
+
+本次沿用 Windows 已发布的 v1.0.19 标签和原安装包。GitHub 自动生成的 Source code 对应 Windows 首发提交，编译本次 Mac、iOS 和 Android 版本请使用上方完整源码。
 
 开发者为 [PorkLegoGuy](https://github.com/PorkLegoGuy)。感谢 [ShrikarT](https://github.com/ShrikarT/gta-radio-player) 的开源项目。本项目为非官方、非商业的粉丝作品，与 Rockstar Games 或 Take-Two Interactive 无隶属或背书关系。安装包不含受版权保护的游戏音频，相关商标与素材归各自权利人所有。
