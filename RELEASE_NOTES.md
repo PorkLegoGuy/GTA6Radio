@@ -1,16 +1,25 @@
 ## Vice Radio v1.0.19 · 构建 24
 
-**望尻相机重大更新**。手机端会沿车身描出完整轮廓，等结果时保留遮罩和扫描声。iOS 可在本机识车，Android 可按需增强车身分割。Mac 和 Windows 都加入了迷你播放器、跨作品收藏轮盘和游戏免打扰。
+**望尻相机重大更新**。手机端会沿车身描出完整轮廓，等结果时保留遮罩和扫描声。iOS 可在本机识车，Android 可按需增强车身分割。Mac 和 Windows 都加入了迷你播放器、跨作品收藏轮盘和游戏免打扰。安卓车机版调整了超宽屏上的界面大小和按钮位置。
 
 | 平台 | 下载安装包 | 安装提示 |
 | --- | --- | --- |
 | Android 8+ 手机、平板 | [轻量版 APK · 24.5 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-Android-Lite-test.apk) | 日常使用选这个。拍摄后直接描出车身轮廓 |
 | Android 8+ 手机、平板 | [增强版 APK · 37.2 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-Android-Enhanced-test.apk) | 可导入 384 / 640 分割模型，支持实时对焦和精细轮廓 |
+| Android 8+ 车机 | [独立车机版 APK · 23.7 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadioCar-v1.0.19-optimized.apk) | 适配横屏和超宽屏，可直接覆盖 v1.0.18 车机精简版 |
 | iPhone、iPad · 系统 17+ | [未签名 IPA · 24.5 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-iOS-unsigned.ipa) | 需自行签名。系统提取车身轮廓，可选离线识车 |
 | Mac · macOS 14+，Apple 芯片 | [DMG · 9.6 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-macOS-arm64-adhoc.dmg) | 拖入「应用程序」。ad hoc 签名，未公证 |
 | Windows 10 / 11 · x64、ARM64 | [安装程序 · 12.0 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-Setup.exe) | 运行 EXE 覆盖更新 |
 
-Android 手机 APK 均为 ARM 32 / 64 位通用包，使用相同的调试签名，任选其一。[独立安卓车机版仍为 v1.0.18](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.18/ViceRadioCar-v1.0.18-optimized.apk)，无相机功能。
+Android 手机 APK 均为 ARM 32 / 64 位通用包，使用相同的调试签名，任选其一。
+
+## 安卓车机版
+
+- **图标与界面**　放大桌面图标，按可用窗口大小校正显示比例，改善部分车机上首页标志、文字和按钮过小的问题。
+- **通知栏与底部控制栏**　下移首页右上角的设置按钮，将点击区域扩大到 48 dp。超宽屏底部也留出空间，减少车机控制栏对播放操作的遮挡。
+- **安装与升级**　支持 ARM 32 / 64 位，可与手机版共存，不含相机功能。沿用 v1.0.18 车机精简版的调试签名。早期 39.8 MiB 测试版签名不同，无法直接覆盖，卸载会清空本地数据。[安装说明与截图](https://github.com/PorkLegoGuy/GTA6Radio/blob/main/docs/USER_GUIDE.md#安卓车机版)
+
+车机 APK 单独校验，SHA-256 为 `203b510ce533a57b6679b760c2304571766a21ca257459ced3345590b959aed4`。
 
 ## 望尻相机 · iOS 与 Android
 
@@ -61,8 +70,8 @@ Android 手机 APK 均为 ARM 32 / 64 位通用包，使用相同的调试签名
 
 ## 校验与源码
 
-[下载 SHA-256 校验表](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/SHA256SUMS) · [本次四端完整源码](https://github.com/PorkLegoGuy/GTA6Radio/tree/71b4549e1f3f830302fc6fd5d0f11431ee61bf42) · [完整源码 ZIP](https://github.com/PorkLegoGuy/GTA6Radio/archive/71b4549e1f3f830302fc6fd5d0f11431ee61bf42.zip)
+[下载其他安装包与模型的 SHA-256 校验表](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/SHA256SUMS) · [本次四端完整源码](https://github.com/PorkLegoGuy/GTA6Radio/tree/71b4549e1f3f830302fc6fd5d0f11431ee61bf42) · [完整源码 ZIP](https://github.com/PorkLegoGuy/GTA6Radio/archive/71b4549e1f3f830302fc6fd5d0f11431ee61bf42.zip)
 
-本次沿用 Windows 已发布的 v1.0.19 标签和原安装包。GitHub 自动生成的 Source code 对应 Windows 首发提交，编译本次 Mac、iOS 和 Android 版本请使用上方完整源码。
+本次沿用 Windows 已发布的 v1.0.19 标签和原安装包。GitHub 自动生成的 Source code 对应 Windows 首发提交，编译本次 Mac、iOS 和 Android 手机版请使用上方完整源码。
 
 开发者为 [PorkLegoGuy](https://github.com/PorkLegoGuy)。感谢 [ShrikarT](https://github.com/ShrikarT/gta-radio-player) 的开源项目。本项目为非官方、非商业的粉丝作品，与 Rockstar Games 或 Take-Two Interactive 无隶属或背书关系。安装包不含受版权保护的游戏音频，相关商标与素材归各自权利人所有。

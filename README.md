@@ -10,13 +10,30 @@
 | --- | --- | --- |
 | Android 8+ 手机、平板 | [轻量版 APK · 24.5 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-Android-Lite-test.apk) | 日常使用选这个。拍摄后直接描出车身轮廓 |
 | Android 8+ 手机、平板 | [增强版 APK · 37.2 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-Android-Enhanced-test.apk) | 可导入 384 / 640 分割模型，支持实时对焦和精细轮廓 |
+| Android 8+ 车机 | [独立车机版 APK · 23.7 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadioCar-v1.0.19-optimized.apk) | 适配横屏和超宽屏，可直接覆盖 v1.0.18 车机精简版 |
 | iPhone、iPad · 系统 17+ | [未签名 IPA · 24.5 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-iOS-unsigned.ipa) | 需自行签名。系统提取车身轮廓，可选离线识车 |
 | Mac · macOS 14+，Apple 芯片 | [DMG · 9.6 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-macOS-arm64-adhoc.dmg) | 拖入「应用程序」。ad hoc 签名，未公证 |
 | Windows 10 / 11 · x64、ARM64 | [安装程序 · 12.0 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-Setup.exe) | 运行 EXE 覆盖更新 |
 
-两款手机 APK 均为 ARM 32 / 64 位通用包，使用调试签名，任选其一。四个可选模型均单独下载。[所有附件与历史版本](https://github.com/PorkLegoGuy/GTA6Radio/releases) · [SHA-256 校验值](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/SHA256SUMS)
+两款手机 APK 均为 ARM 32 / 64 位通用包，使用调试签名，任选其一。四个可选模型均单独下载。[所有附件与历史版本](https://github.com/PorkLegoGuy/GTA6Radio/releases) · [车机版校验值](docs/USER_GUIDE.md#安卓车机版) · [其他附件校验值](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/SHA256SUMS)
 
-**安卓车机**　[下载独立车机版 v1.0.18](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.18/ViceRadioCar-v1.0.18-optimized.apk) · [安装与旧版签名说明](docs/USER_GUIDE.md#安卓车机版)。横屏界面，可与手机版共存，无相机功能。卸载旧车机测试版会清空本地数据。
+## 安卓车机版
+
+v1.0.19 放大了桌面图标，并按车机窗口大小调整首页的标志、文字和按钮。右上角的设置按钮向下移，为通知栏留出空间。超宽屏底部也为车机控制栏预留了位置。
+
+车机版可与手机版共存，不含相机功能。早期 39.8 MiB 测试版签名不同，卸载前请先查看[安装与升级说明](docs/USER_GUIDE.md#安卓车机版)。
+
+<details>
+<summary>查看车机界面 · 作品首页、横排选台与播放条</summary>
+
+![车机横排选台界面，顶部可切换直播电台与播客点播](docs/screenshots/car-radio.jpg)
+
+<p align="center">
+  <img src="docs/screenshots/car-home.jpg" alt="车机版 GTA VI 首页" width="49%" />
+  <img src="docs/screenshots/car-now-playing.jpg" alt="浏览初代 GTA 时，底部播放条仍显示正在播放的 Cocoteo FM" width="49%" />
+</p>
+
+</details>
 
 ## 望尻相机重大更新
 

@@ -16,7 +16,7 @@ Tune in with the station strip or the classic wheel. Each station follows a cont
 
 Both Android builds support 32-bit and 64-bit ARM and use the same debug signature and package ID. Choose one. [SHA-256 checksums](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/SHA256SUMS) · [All versions](https://github.com/PorkLegoGuy/GTA6Radio/releases)
 
-**Android head units**　[Standalone v1.0.18 APK](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.18/ViceRadioCar-v1.0.18-optimized.apk) for landscape displays. It has no camera and can coexist with the phone app. Its signature differs from the older 39.8 MiB car beta. Removing that beta erases its local data.
+**Android head units**　[Standalone v1.0.19 APK](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadioCar-v1.0.19-optimized.apk) for landscape displays. It has no camera and can coexist with the phone app. Its signature differs from the older 39.8 MiB car beta. Removing that beta erases its local data.
 
 ## WAiNK vehicle scanner
 
