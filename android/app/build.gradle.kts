@@ -4,9 +4,7 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-// The default remains a universal APK. -PsplitByAbi=true also builds smaller per-ABI APKs.
-val splitByAbi = providers.gradleProperty("splitByAbi").orNull.toBoolean()
-val withVehicleModel = providers.gradleProperty("withVehicleModel").orNull.toBoolean()
+// One full-feature phone APK supports both ARM architectures. Models are imported separately.
 val supportedAbis = listOf("arm64-v8a", "armeabi-v7a")
 
 fun findTool(name: String): File? = (System.getenv("PATH").orEmpty().split(File.pathSeparator)
@@ -39,20 +37,12 @@ android {
         applicationId = "com.leonida.viceradio"
         minSdk = 26
         targetSdk = 35
-        versionCode = 25
+        testInstrumentationRunner = "android.test.InstrumentationTestRunner"
+        versionCode = 26
         versionName = "1.0.19"
         val scannerHost = (project.findProperty("VICE_SCANNER_HOST") as? String)?.trim().orEmpty()
         buildConfigField("String", "VICE_SCANNER_HOST", "\"$scannerHost\"")
-        if (!splitByAbi) ndk { abiFilters += supportedAbis }
-    }
-
-    splits {
-        abi {
-            isEnable = splitByAbi
-            reset()
-            include(*supportedAbis.toTypedArray())
-            isUniversalApk = true
-        }
+        ndk { abiFilters += supportedAbis }
     }
 
     if (compactArtwork) {
@@ -65,12 +55,6 @@ android {
 
     sourceSets {
         getByName("main").assets.srcDir(rootProject.file("../GTA6Radio/Resources/VehicleLogos"))
-        if (withVehicleModel) {
-            getByName("main").java.srcDir("src/vehicleModel/java")
-            getByName("test").java.srcDir("src/vehicleModelTest/java")
-        } else {
-            getByName("main").java.srcDir("src/lite/java")
-        }
     }
 
     // Optional local PCM pack. Only the four named files can enter the APK.
@@ -134,8 +118,6 @@ android {
     packaging {
         jniLibs {
             useLegacyPackaging = true
-            // ABI splits otherwise put every transitive x86 library in the universal APK.
-            if (splitByAbi) excludes += setOf("**/x86/**", "**/x86_64/**")
         }
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
@@ -144,6 +126,7 @@ android {
 }
 
 dependencies {
+    androidTestCompileOnly(files(android.sdkDirectory.resolve("platforms/android-35/optional/android.test.base.jar")))
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation(platform("androidx.compose:compose-bom:2024.10.01"))
@@ -157,7 +140,7 @@ dependencies {
     implementation("androidx.camera:camera-camera2:1.4.0")
     implementation("androidx.camera:camera-lifecycle:1.4.0")
     implementation("androidx.camera:camera-view:1.4.0")
-    if (withVehicleModel) implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
 
     testImplementation("junit:junit:4.13.2")

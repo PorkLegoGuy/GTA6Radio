@@ -154,7 +154,7 @@ class ScannerSettingsStore(context: Context) {
 
     val isBackendReady: Boolean
         get() = when (backendMode) {
-            ScannerBackendMode.OFFLINE -> vehicleSegmenter?.uiState?.value?.offlineReady == true
+            ScannerBackendMode.OFFLINE -> vehicleSegmenter.uiState.value.offlineReady
             ScannerBackendMode.WORKER -> effectiveWorkerEndpoint.isNotEmpty()
             ScannerBackendMode.VISION_API -> effectiveVisionEndpoint.isNotEmpty() && visionModelName.isNotBlank()
         }

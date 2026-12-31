@@ -1,6 +1,7 @@
 package com.leonida.viceradio.scanner
 
 import android.util.Base64
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -94,13 +95,17 @@ object VehicleIdentifierService {
                         if (isChinese) "识车服务返回格式异常，请稍后再试" else "Scanner backend returned an unreadable payload."
                     )
                 }
+            } catch (cancel: CancellationException) {
+                throw cancel
             } catch (e: SocketTimeoutException) {
                 VehicleIdentificationOutcome.Failed(if (isChinese) "识车网络连接超时，请重试" else "Connection timed out.")
             } catch (e: IOException) {
                 VehicleIdentificationOutcome.Failed(if (isChinese) "网络连接中断，请检查网络后重试" else (e.message ?: "Network error"))
             } catch (e: HttpStatusException) {
                 VehicleIdentificationOutcome.Failed(e.message ?: "HTTP error")
-            } catch (e: Throwable) {
+            } catch (_: OutOfMemoryError) {
+                VehicleIdentificationOutcome.Failed(if (isChinese) "内存不足，请关闭其他应用后重试" else "Not enough memory. Close other apps and retry.")
+            } catch (e: Exception) {
                 VehicleIdentificationOutcome.Failed(e.message ?: "Unknown error")
             }
         }

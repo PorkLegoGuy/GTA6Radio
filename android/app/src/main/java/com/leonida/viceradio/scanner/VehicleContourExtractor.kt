@@ -169,7 +169,7 @@ object VehicleContourExtractor {
     }
 
     fun extractContourWithSegmenter(context: android.content.Context, bitmap: Bitmap): ExtractedVehicleContour {
-        val seg = vehicleSegmenter?.segmentStill(context, bitmap)
+        val seg = vehicleSegmenter.segmentStill(context, bitmap)
         if (seg != null) {
             val jpeg = prepareFastUploadJpeg(bitmap, seg.normalizedBox)
             return ExtractedVehicleContour(

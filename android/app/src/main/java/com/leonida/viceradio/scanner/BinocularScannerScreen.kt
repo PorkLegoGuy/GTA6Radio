@@ -178,8 +178,8 @@ fun BinocularScannerScreen(
     var showHistorySheet by remember { mutableStateOf(false) }
     var showSettingsSheet by remember { mutableStateOf(false) }
 
-    val modelState = vehicleSegmenter?.uiState?.collectAsState()?.value
-    val liveModelInstalled = modelState?.installed?.contains(VehicleModel.LIVE) == true
+    val modelState = vehicleSegmenter.uiState.collectAsState().value
+    val liveModelInstalled = VehicleModel.LIVE in modelState.installed
     LaunchedEffect(liveModelInstalled) {
         if (!liveModelInstalled) liveMask = null
     }
@@ -249,7 +249,7 @@ fun BinocularScannerScreen(
 
     LaunchedEffect(Unit) {
         soundEngine.preload()
-        vehicleSegmenter?.refreshState(context.applicationContext)
+        vehicleSegmenter.refreshState(context.applicationContext)
         if (!hasCameraPerm) {
             permLauncher.launch(Manifest.permission.CAMERA)
         }
@@ -407,7 +407,7 @@ fun BinocularScannerScreen(
                 isLiveAnalysisActive = liveModelInstalled && !showSettingsSheet && !showHistorySheet &&
                     (phase == ScanPhase.AIMING || phase == ScanPhase.ACQUIRED),
                 onLiveFrame = { uprightBmp ->
-                    val seg = vehicleSegmenter?.segmentLive384(context, uprightBmp)
+                    val seg = vehicleSegmenter.segmentLive384(context, uprightBmp)
                     if (uprightBmp.isRecycled.not()) {
                         uprightBmp.recycle()
                     }
@@ -670,8 +670,7 @@ private fun launchIdentification(
         val lockAt = VehicleScanTiming.lockAt(startedAt, SystemClock.elapsedRealtime())
 
         val outcome = if (offline) {
-            vehicleSegmenter?.identify(context.applicationContext, contour, isChinese)
-                ?: VehicleIdentificationOutcome.NeedsBackendConfiguration
+            vehicleSegmenter.identify(context.applicationContext, contour, isChinese)
         } else VehicleIdentifierService.identifyVehicle(
             jpegBytes = contour.uploadJpegBytes,
             settings = settings,
@@ -753,7 +752,7 @@ private fun CameraXPreviewSurface(
                 val capture = ImageCapture.Builder()
                     .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
                     .build()
-                val analysis = if (vehicleSegmenter == null) null else ImageAnalysis.Builder()
+                val analysis = ImageAnalysis.Builder()
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                     .build()
                     .also { imgAnalysis ->
@@ -1217,7 +1216,7 @@ fun ScannerSettingsSheet(
             }
 
             val segmenter = vehicleSegmenter
-            val models = segmenter?.uiState?.collectAsState()?.value ?: SegmenterUiState()
+            val models = segmenter.uiState.collectAsState().value
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1334,7 +1333,6 @@ fun ScannerSettingsSheet(
                 val offline = mode == ScannerBackendMode.OFFLINE
                 val explanation = when {
                     !offline -> if (isChinese) "压缩照片会发给你设置的服务商。" else "Compressed photos go to the service you configure."
-                    segmenter == null -> if (isChinese) "请先安装增强版，再导入 Android 车型模型。" else "Install Enhanced to use offline models."
                     models.offlineReady -> if (isChinese) "已就绪 · 照片只在本机处理。结果包含参考年份和备选车型。" else "Ready · Photos stay on this device. Results include years and alternatives."
                     VehicleModel.B4 in models.installed -> if (isChinese) "还需要 YOLO 384、640 或 SigLIP 中的一个来检测车辆。" else "Add YOLO 384, 640 or SigLIP to detect vehicles."
                     else -> if (isChinese) "只装一个选 SigLIP。也可以选 EfficientNet-B4 搭配任一 YOLO 模型。" else "Use SigLIP alone, or pair EfficientNet-B4 with either YOLO model."
@@ -1350,62 +1348,47 @@ fun ScannerSettingsSheet(
             ) {
                 Text(if (isChinese) "本机模型" else "On-device models", fontSize = 13.sp,
                     fontWeight = FontWeight.Bold, color = LeonidaTheme.warmIvory)
-                if (segmenter == null) {
-                    Text(if (isChinese) "轻量版拍照后描边，识车需要联网。离线识车和实时对焦请安装增强版。"
-                        else "Lite uses online recognition. Install Enhanced for offline recognition and live focus.",
-                        color = LeonidaTheme.mutedIvory, fontSize = 12.sp)
-                } else {
-                    val state = models
-                    LaunchedEffect(segmenter) { segmenter.refreshState(context.applicationContext) }
-                    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-                        if (uris.isNotEmpty()) modelScope.launch {
-                            segmenter.importModels(context.applicationContext, uris, isChinese)
-                        }
+                val state = models
+                LaunchedEffect(segmenter) { segmenter.refreshState(context.applicationContext) }
+                val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+                    if (uris.isNotEmpty()) modelScope.launch {
+                        segmenter.importModels(context.applicationContext, uris, isChinese)
                     }
-                    Text(if (isChinese) "可一次导入多份 Android .onnx 文件。两款车型模型同时安装时会合并排序。" else "Select multiple Android .onnx files at once. Both classifiers can rank matches together.",
-                        color = LeonidaTheme.mutedIvory, fontSize = 12.sp)
-                    for (model in VehicleModel.entries) {
-                        if (model == VehicleModel.SIGLIP || model == VehicleModel.LIVE) {
-                            Text(if (model.classifier) (if (isChinese) "离线识车" else "Offline recognition")
-                                else (if (isChinese) "车身分割 · 384 实时对焦 / 640 照片" else "Outlines · 384 live / 640 photos"),
-                                fontSize = 11.sp, fontWeight = FontWeight.Bold, color = LeonidaTheme.aquaTeal)
-                        }
-                        val installed = model in state.installed
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically) {
-                            Text(model.title + "  ·  " + when {
-                                installed -> if (isChinese) "已安装" else "Installed"
-                                else -> if (isChinese) "未安装" else "Not installed"
-                            }, color = if (installed) LeonidaTheme.aquaTeal else LeonidaTheme.mutedIvory, fontSize = 12.sp)
-                            if (installed) Text(if (isChinese) "移除" else "Remove", color = LeonidaTheme.coralPink,
-                                modifier = Modifier.clickable(enabled = !state.busy) {
-                                    modelScope.launch { segmenter.removeModel(context.applicationContext, model, isChinese) }
-                                }.padding(10.dp), fontSize = 13.sp)
-                        }
+                }
+                Text(if (isChinese) "可一次导入多份 Android .onnx 文件。两款车型模型同时安装时会合并排序。" else "Select multiple Android .onnx files at once. Both classifiers can rank matches together.",
+                    color = LeonidaTheme.mutedIvory, fontSize = 12.sp)
+                for (model in VehicleModel.entries) {
+                    if (model == VehicleModel.SIGLIP || model == VehicleModel.LIVE) {
+                        Text(if (model.classifier) (if (isChinese) "离线识车" else "Offline recognition")
+                            else (if (isChinese) "车身分割 · 384 实时对焦 / 640 照片" else "Outlines · 384 live / 640 photos"),
+                            fontSize = 11.sp, fontWeight = FontWeight.Bold, color = LeonidaTheme.aquaTeal)
                     }
-                    Text(when {
-                        state.busy -> if (isChinese) "正在校验模型…" else "Checking models…"
-                        else -> if (isChinese) "从文件导入 .onnx" else "Import .onnx files"
-                    }, color = LeonidaTheme.aquaTeal, fontSize = 14.sp, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.clickable(enabled = !state.busy) { picker.launch(arrayOf("*/*")) }.padding(vertical = 10.dp))
-                    state.statusMessage?.let { Text(it, color = LeonidaTheme.warmIvory, fontSize = 12.sp) }
+                    val installed = model in state.installed
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text(model.title + "  ·  " + when {
+                            installed -> if (isChinese) "已安装" else "Installed"
+                            else -> if (isChinese) "未安装" else "Not installed"
+                        }, color = if (installed) LeonidaTheme.aquaTeal else LeonidaTheme.mutedIvory, fontSize = 12.sp)
+                        if (installed) Text(if (isChinese) "移除" else "Remove", color = LeonidaTheme.coralPink,
+                            modifier = Modifier.clickable(enabled = !state.busy) {
+                                modelScope.launch { segmenter.removeModel(context.applicationContext, model, isChinese) }
+                            }.padding(10.dp), fontSize = 13.sp)
+                    }
                 }
                 Text(when {
-                    segmenter == null -> if (isChinese) "下载 Android 增强版 ↗" else "Get Android Enhanced ↗"
-                    else -> if (isChinese) "下载车型和分割模型 ↗" else "Download Android models ↗"
-                }, color = LeonidaTheme.aquaTeal, fontSize = 13.sp,
+                    state.busy -> if (isChinese) "正在校验模型…" else "Checking models…"
+                    else -> if (isChinese) "从文件导入 .onnx" else "Import .onnx files"
+                }, color = LeonidaTheme.aquaTeal, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.clickable(enabled = !state.busy) { picker.launch(arrayOf("*/*")) }.padding(vertical = 10.dp))
+                state.statusMessage?.let { Text(it, color = LeonidaTheme.warmIvory, fontSize = 12.sp) }
+                Text(if (isChinese) "下载车型和分割模型 ↗" else "Download Android models ↗",
+                    color = LeonidaTheme.aquaTeal, fontSize = 13.sp,
                     modifier = Modifier.clickable {
-                        val release = if (segmenter == null) "https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-Android-Enhanced-test.apk"
-                            else ScannerSettingsStore.SCANNER_GUIDE_URL
-                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(release))) }
+                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ScannerSettingsStore.SCANNER_GUIDE_URL))) }
                     }.padding(vertical = 9.dp))
                 val oldFiles = remember {
-                    VehicleModel.entries.flatMap { model ->
-                        listOfNotNull(
-                            if (!model.classifier) File(context.filesDir, "models/${model.filename}") else null,
-                            if (segmenter == null) File(context.noBackupFilesDir, "vehicle-seg-v1/${model.filename}") else null
-                        )
-                    }
+                    VehicleModel.entries.filter { !it.classifier }.map { File(context.filesDir, "models/${it.filename}") }
                 }
                 var hasOldFiles by remember { mutableStateOf(oldFiles.any { it.isFile }) }
                 if (hasOldFiles) {

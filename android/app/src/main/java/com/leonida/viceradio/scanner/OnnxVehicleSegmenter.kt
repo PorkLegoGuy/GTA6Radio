@@ -44,7 +44,7 @@ data class YoloLetterboxInfo(
     val scaledHeight: Float
 )
 
-internal val vehicleSegmenter: VehicleSegmenter? = OnnxVehicleSegmenter
+internal val vehicleSegmenter: VehicleSegmenter = OnnxVehicleSegmenter
 
 internal object OnnxVehicleSegmenter : VehicleSegmenter {
     /** COCO 80-class IDs for vehicles: car(2), motorcycle(3), bus(5), truck(7). */
