@@ -52,7 +52,7 @@ Core ML 清单包含生成时分配的标识符，重新导出会改变文件摘
 
 两款均以 FP32 RGB NCHW、0 到 1 为输入，归一化包含在图内。大权重按输出通道量化为 INT8，激活保留 FP32。车型标签和许可写入 ONNX 元数据，不需要附加标签文件或文本编码器。脚本会检查 ONNX 格式与导出前后的输出相关性。
 
-Android 增强版使用 ONNX Runtime 1.20.0。SigLIP 可以自行判断车辆与背景，B4 需搭配 SigLIP 或任一车身分割模型。分类器逐个加载、释放，两款同时安装时按 SigLIP 70%、B4 30% 合并候选。离线结果写入本机历史，不请求云端、车标或估价。
+Android 手机版默认包含 ONNX Runtime 1.20.0，执行 `./gradlew testReleaseUnitTest assembleRelease` 即可构建全功能包。SigLIP 可以自行判断车辆与背景，B4 需搭配 SigLIP 或任一车身分割模型。分类器逐个加载、释放，两款同时安装时按 SigLIP 70%、B4 30% 合并候选。离线结果写入本机历史，不请求云端、车标或估价。
 
 发布时将两份 `.onnx`、两份 YOLO 分割模型、`MODEL-NOTICES.txt` 和 `SHA256SUMS` 放到同一 Release。生成物留在仓库外。重新导出可能改变摘要，需核对来源、类别顺序、输入输出与预测结果，再同步 `VehicleModelFile.kt` 中的 SHA-256，重新测试和构建。
 

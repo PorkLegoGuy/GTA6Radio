@@ -86,7 +86,7 @@ iOS、Android、macOS 和 Windows 均支持 **Self Radio**。以安卓端为例�
 
 - **首页播放条**　iOS 和 Android 首页底部显示正在播放的电台或播客、封面和曲目信息。点按播放条即可回到播放页，音频无需重新加载。12 部作品的主题背景、轮播插画和台标也已更新。
 - **锁屏和耳机控制**　iOS 支持锁屏封面和灵动岛，Android 支持通知栏、锁屏和蓝牙耳机控制。v1.0.18 修复了 Android 轮盘松手跳回 Flash FM，以及自动切歌后媒体卡片信息不更新的问题。
-- **WAiNK 望尻相机**　从作品首页进入。iOS 和 Android 增强版都可导入模型离线识车。Android 也可单独导入车身分割模型。使用云端识车时需自行配置服务。详见[模型下载与相机设置](WAINK_SCANNER_GUIDE.md)。
+- **WAiNK 望尻相机**　从作品首页进入。iOS 和 Android 手机版都可导入模型离线识车。Android 也可单独导入车身分割模型。使用云端识车时需自行配置服务。详见[模型下载与相机设置](WAINK_SCANNER_GUIDE.md)。
 
 <details>
 <summary>查看更多安卓手机截图与 CarPlay 开发演示</summary>
@@ -168,7 +168,7 @@ cd android
 ./gradlew testReleaseUnitTest assembleRelease
 ```
 
-需要离线识车和模型导入的增强版时，在 `android` 目录执行 `./gradlew testReleaseUnitTest assembleRelease -PwithVehicleModel=true`。模型文件单独下载。
+Android 手机版统一包含离线识车和模型导入，无需额外构建参数。模型文件单独下载。
 
 ### macOS（Xcode + XcodeGen，生成 `.dmg`）
 

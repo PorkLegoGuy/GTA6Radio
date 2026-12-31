@@ -8,18 +8,17 @@
 
 ## 下载安装
 
-当前版本 **v1.0.19**。本次重点更新 WAiNK 望尻相机，iOS 和 Android 增强版都能导入模型支持离线识车。Mac 与 Windows 加入了迷你播放器、跨作品收藏轮盘和游戏免打扰。
+当前版本 **v1.0.19**。本次重点更新 WAiNK 望尻相机，iOS 和 Android 都能导入模型支持离线识车。Mac 与 Windows 加入了迷你播放器、跨作品收藏轮盘和游戏免打扰。
 
 | 平台 | 下载 | 安装说明 |
 | --- | --- | --- |
 | **iPhone / iPad** · iOS 17+ | [IPA · 24.5 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-iOS-unsigned.ipa) | 未签名，需自行签名安装 |
-| Android 手机 / 平板 · Android 8+ | [轻量版 · 24.5 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-Android-Lite-test.apk) | 听电台、拍照描边与联网识车 |
-| Android 手机 / 平板 · Android 8+ | [增强版 · 37.2 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-Android-Enhanced-test.apk) | 增加模型导入、离线识车和实时车辆检测 |
+| Android 手机 / 平板 · Android 8+ | [APK · 37.2 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-Android-test.apk) | 联网识车、离线模型导入、实时对焦与照片分割 |
 | Mac · macOS 14+，Apple 芯片 | [DMG · 9.6 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-macOS-arm64-adhoc.dmg) | 拖入「应用程序」，ad hoc 签名、未公证 |
 | Windows 10 / 11 · x64、ARM64 | [安装程序 · 12.0 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-Setup.exe) | 运行 EXE 安装或覆盖更新 |
 | Android 车机 · Android 8+ | [独立车机版 · 23.7 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadioCar-v1.0.19-optimized.apk) | 横屏与超宽屏适配，可与手机版共存 |
 
-Android 手机版已更新到构建 25，沿用原测试签名。轻量版和增强版使用同一包名，选一个安装即可。模型不占安装包体积，用到时再下载。
+Android 手机版统一为构建 26，沿用原包名和测试签名，可直接覆盖之前的手机版，保留设置、历史与已导入模型。联网识车和离线模型导入都包含在同一个安装包中，模型用到时再单独下载。
 
 [全部附件与历史版本](https://github.com/PorkLegoGuy/GTA6Radio/releases) · [SHA-256 校验表](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/SHA256SUMS) · [各平台安装说明](docs/USER_GUIDE.md)
 
@@ -74,7 +73,7 @@ Android 手机版已更新到构建 25，沿用原测试签名。轻量版和增
 
 ### Android 离线识车
 
-安装上面的**增强版**，在「望尻相机 → 设置」切到「离线识车」，点击「从文件导入 .onnx」。
+安装上面的 Android 手机版，在「望尻相机 → 设置」切到「离线识车」，点击「从文件导入 .onnx」。
 
 | 模型 | 下载 | 怎么选 |
 | --- | --- | --- |
@@ -85,7 +84,7 @@ Android 手机版已更新到构建 25，沿用原测试签名。轻量版和增
 
 可以一次导入多份文件，两款车型模型同时安装时会合并排序。YOLO 负责找车和提取轮廓。选择 B4 时，需要同时装 SigLIP 或任一 YOLO，避免把没有车辆的画面也猜成车。
 
-![Android 增强版模型导入与飞行模式下的识车结果](docs/screenshots/android-models-19.jpg)
+![Android 模型导入与飞行模式下的识车结果](docs/screenshots/android-models-19.jpg)
 
 离线结果显示品牌、车型、参考年份和备选车型，照片只在本机处理，也不会自动切到云端。车型和年份可能猜错，未收录的车辆可能匹配到相似车型。iOS 的 `.vrcar` 与 Android 的 `.onnx` 请按平台下载。
 
@@ -102,7 +101,7 @@ Android 手机版已更新到构建 25，沿用原测试签名。轻量版和增
 
 ## Android 手机与平板
 
-支持横排和轮盘选台、首页播放条、播客、自建电台、通知栏与蓝牙耳机控制。轻量版拍照后按图像边缘描出轮廓，识车需要联网。增强版可按需导入上面的模型。
+支持横排和轮盘选台、首页播放条、播客、自建电台、通知栏与蓝牙耳机控制。相机可使用 Worker、视觉 API 或离线识车。未导入分割模型时，拍照后按图像边缘描出轮廓，导入后可使用实时车辆检测和照片分割。
 
 <p align="center">
   <img src="docs/screenshots/android-carousel.jpg" alt="Android 横排选台" width="32%" />
@@ -158,7 +157,7 @@ v1.0.19 放大了图标，按窗口大小调整界面，为通知栏和底部控
 
 ## 源码与文档
 
-[使用手册](docs/USER_GUIDE.md) · [自定义音源](docs/CUSTOM_SOURCE_GUIDE.md) · [相机与模型](docs/WAINK_SCANNER_GUIDE.md) · [本地编译](docs/USER_GUIDE.md#本地编译) · [本次客户端源码](https://github.com/PorkLegoGuy/GTA6Radio/tree/8076743d62ae6cf010ad5de3799e9db2ba978da1) · [源码 ZIP](https://github.com/PorkLegoGuy/GTA6Radio/archive/8076743d62ae6cf010ad5de3799e9db2ba978da1.zip)
+[使用手册](docs/USER_GUIDE.md) · [自定义音源](docs/CUSTOM_SOURCE_GUIDE.md) · [相机与模型](docs/WAINK_SCANNER_GUIDE.md) · [本地编译](docs/USER_GUIDE.md#本地编译) · [本次客户端源码](https://github.com/PorkLegoGuy/GTA6Radio/tree/40ad62a49c1f68784710c9adf39145080ce41f74) · [源码 ZIP](https://github.com/PorkLegoGuy/GTA6Radio/archive/40ad62a49c1f68784710c9adf39145080ce41f74.zip)
 
 v1.0.19 的标签沿用 Windows 首发提交。本次手机与 Mac 功能的源码请使用上方链接或 `main` 分支。
 

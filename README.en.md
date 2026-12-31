@@ -8,18 +8,17 @@ GTA radio on your phone and desktop, with a station carousel, the classic wheel,
 
 ## Downloads
 
-**v1.0.19** updates the vehicle scanner. iOS and Android Enhanced can import models for offline vehicle recognition. Mac and Windows add mini players, a favorites wheel across games, and a game mode.
+**v1.0.19** updates the vehicle scanner. iOS and Android can import models for offline vehicle recognition. Mac and Windows add mini players, a favorites wheel across games, and a game mode.
 
 | Platform | Download | Installation |
 | --- | --- | --- |
 | **iPhone / iPad** · iOS 17+ | [IPA · 24.5 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-iOS-unsigned.ipa) | Unsigned, requires your own signing method |
-| Android phone / tablet · Android 8+ | [Lite · 24.5 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-Android-Lite-test.apk) | Radio, photo outlines and online vehicle recognition |
-| Android phone / tablet · Android 8+ | [Enhanced · 37.2 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-Android-Enhanced-test.apk) | Adds model import, offline recognition and live vehicle detection |
+| Android phone / tablet · Android 8+ | [APK · 37.2 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-Android-test.apk) | Online recognition, offline model import, live focus and photo segmentation |
 | Mac · macOS 14+, Apple silicon | [DMG · 9.6 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-macOS-arm64-adhoc.dmg) | Drag to Applications, ad hoc signed and unnotarized |
 | Windows 10 / 11 · x64, ARM64 | [Installer · 12.0 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-Setup.exe) | Run the EXE to install or update |
 | Android car head unit · Android 8+ | [Separate car app · 23.7 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadioCar-v1.0.19-optimized.apk) | Landscape and ultrawide layouts, installs alongside the phone app |
 
-The Android phone apps are now build 25 and retain their previous test signing certificate. Lite and Enhanced share an application ID, so install one. Models are separate downloads and are optional.
+The Android phone app is now a single build 26 package. It retains the previous application ID and test signing certificate, allowing an update that preserves settings, history and imported models. Online recognition and offline model import are included. Download models separately when needed.
 
 [All assets and previous releases](https://github.com/PorkLegoGuy/GTA6Radio/releases) · [SHA-256 checksums](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/SHA256SUMS) · [Installation guide](docs/USER_GUIDE.md)
 
@@ -74,7 +73,7 @@ Download [SigLIP · 96.9 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/d
 
 ### Offline recognition on Android
 
-Install **Enhanced**, select Offline in WAiNK → Settings, and choose Import .onnx files.
+Install the Android phone app, select Offline in WAiNK → Settings, and choose Import .onnx files.
 
 | Model | Download | Use |
 | --- | --- | --- |
@@ -85,7 +84,7 @@ Install **Enhanced**, select Offline in WAiNK → Settings, and choose Import .o
 
 Import multiple files at once. With both classifiers installed, their candidates are ranked together. YOLO detects vehicles and extracts outlines. B4 needs SigLIP or either YOLO model to reject scenes without a vehicle.
 
-![Android Enhanced model import and recognition with airplane mode enabled](docs/screenshots/android-models-19.jpg)
+![Android model import and recognition with airplane mode enabled](docs/screenshots/android-models-19.jpg)
 
 Offline results show the make, model, estimated model years and alternatives. Photos stay on the device, with no automatic cloud fallback. Recognition can be wrong, particularly for vehicles missing from the candidate list. Download `.vrcar` files for iOS and `.onnx` files for Android.
 
@@ -102,7 +101,7 @@ Online recognition requires a service you configure and sends compressed photos 
 
 ## Android phones and tablets
 
-The phone app includes carousel and wheel layouts, the home playback bar, podcasts, custom stations, notification controls and Bluetooth headset controls. Lite extracts outlines from photo edges and uses an online service for recognition. Enhanced can import the models above.
+The phone app includes carousel and wheel layouts, the home playback bar, podcasts, custom stations, notification controls and Bluetooth headset controls. The scanner supports Worker, Vision API and offline recognition. Without a segmentation model it traces photo edges. Import models to enable live vehicle detection and photo segmentation.
 
 <p align="center">
   <img src="docs/screenshots/android-carousel.jpg" alt="Android station carousel" width="32%" />
@@ -158,7 +157,7 @@ The repository retains the [CarPlay interface code](GTA6Radio/CarPlay/CarPlaySce
 
 ## Source and documentation
 
-[User guide](docs/USER_GUIDE.md) · [Audio sources](docs/CUSTOM_SOURCE_GUIDE.md) · [Scanner and models](docs/WAINK_SCANNER_GUIDE.md) · [Building locally](docs/USER_GUIDE.md#本地编译) · [Client source for this update](https://github.com/PorkLegoGuy/GTA6Radio/tree/8076743d62ae6cf010ad5de3799e9db2ba978da1) · [Source ZIP](https://github.com/PorkLegoGuy/GTA6Radio/archive/8076743d62ae6cf010ad5de3799e9db2ba978da1.zip)
+[User guide](docs/USER_GUIDE.md) · [Audio sources](docs/CUSTOM_SOURCE_GUIDE.md) · [Scanner and models](docs/WAINK_SCANNER_GUIDE.md) · [Building locally](docs/USER_GUIDE.md#本地编译) · [Client source for this update](https://github.com/PorkLegoGuy/GTA6Radio/tree/40ad62a49c1f68784710c9adf39145080ce41f74) · [Source ZIP](https://github.com/PorkLegoGuy/GTA6Radio/archive/40ad62a49c1f68784710c9adf39145080ce41f74.zip)
 
 The v1.0.19 tag retains the original Windows release commit. Use the source links above or `main` for the mobile and Mac updates.
 

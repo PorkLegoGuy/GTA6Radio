@@ -4,7 +4,7 @@
 
 从作品首页右上角进入相机，对准车辆后长按扫描，也可以从相册选图。轮廓画完后，遮罩和扫描声会持续到结果返回、取消或报错。
 
-iOS 用系统 Vision 提取轮廓，Android 轻量版拍照后按图像边缘估算轮廓。Android 增强版支持额外导入车型和分割模型。所有模型均为单独下载，车机版没有相机功能。
+iOS 用系统 Vision 提取轮廓。Android 手机版统一支持 Worker、视觉 API、离线识车和模型导入，未导入分割模型时，拍照后按图像边缘估算轮廓。所有模型均为单独下载，车机版没有相机功能。
 
 ## 在 iPhone 或 iPad 上离线识车
 
@@ -23,7 +23,7 @@ iOS 用系统 Vision 提取轮廓，Android 轻量版拍照后按图像边缘估
 
 ## 在 Android 上离线识车
 
-1. 安装 [Android 增强版](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-Android-Enhanced-test.apk)，在应用设置页确认版本为 `v1.0.19 (25)`。两个手机版使用相同包名和测试签名，可以覆盖切换。轻量版没有模型运行库。
+1. 安装 [Android 手机版](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-Android-test.apk)，在应用设置页确认版本为 `v1.0.19 (26)`。可直接覆盖之前的手机版，保留设置、扫描历史和已导入模型。
 2. 先下载 [Android SigLIP](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-Android-SigLIP-v1.onnx)。在「望尻相机 → 设置」选择「离线识车」，点击「从文件导入 .onnx」。
 3. 看到「已安装」和「已就绪」后保存设置。此时可以断网识车，也可以继续导入其他模型。
 
@@ -38,7 +38,7 @@ iOS 用系统 Vision 提取轮廓，Android 轻量版拍照后按图像边缘估
 
 支持一次多选导入，也可以分别移除。应用会校验文件大小、SHA-256 和模型能否在设备上加载，导入失败不会替换原来能用的模型。请下载本次 Release 的 Android `.onnx`，iOS 的 `.vrcar` 无法在 Android 使用。
 
-![Android 增强版模型设置与飞行模式下的识车结果](screenshots/android-models-19.jpg)
+![Android 模型设置与飞行模式下的识车结果](screenshots/android-models-19.jpg)
 
 ### 离线结果和隐私
 
@@ -99,5 +99,5 @@ npx wrangler deploy
 ## 开发与模型转换
 
 - [车型模型来源与转换脚本](../scripts/vehicle_models/README.md)包含 iOS Core ML 和 Android ONNX 两种导出方式。
-- Android 默认构建为轻量版。在 `android` 目录执行 `./gradlew testReleaseUnitTest assembleRelease -PwithVehicleModel=true` 可构建增强版，模型文件仍需单独导入。
+- Android 默认构建即包含全部相机功能。在 `android` 目录执行 `./gradlew testReleaseUnitTest assembleRelease`，模型文件仍需单独导入。
 - 车身分割模型由 [YOLO11n-seg 导出脚本](../scripts/export_yolo11_seg_onnx.py)转换。重新导出后需核对模型接口、大小、SHA-256 和实际识别结果，再更新客户端校验信息。
