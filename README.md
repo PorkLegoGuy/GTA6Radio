@@ -1,6 +1,6 @@
 # Vice Radio
 
-在手机和电脑上听 GTA 电台。横排台标、经典轮盘，也可以放进自己的音乐。
+在手机和电脑上听原生 GTA 电台。、经典轮盘或新版横排布局，电脑版1:1还原，也可以自建电台。
 
 [English](README.en.md) · [下载](#下载安装) · [望尻相机](#望尻相机) · [使用手册](docs/USER_GUIDE.md) · [更新记录](RELEASE_NOTES.md) · [反馈问题](https://github.com/PorkLegoGuy/GTA6Radio/issues)
 
@@ -8,7 +8,7 @@
 
 ## 下载安装
 
-当前版本 **v1.0.19**。本次更新了望尻相机，iOS 和 Android 增强版都能导入模型离线识车。Mac 与 Windows 加入了迷你播放器、跨作品收藏轮盘和游戏免打扰。
+当前版本 **v1.0.19**。本次重点更新 WAiNK 望尻相机，iOS 和 Android 增强版都能导入模型支持离线识车。Mac 与 Windows 加入了迷你播放器、跨作品收藏轮盘和游戏免打扰。
 
 | 平台 | 下载 | 安装说明 |
 | --- | --- | --- |
