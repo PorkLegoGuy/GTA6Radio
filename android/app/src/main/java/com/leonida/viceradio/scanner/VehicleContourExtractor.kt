@@ -13,7 +13,8 @@ data class ExtractedVehicleContour(
     val imageWidth: Int,
     val imageHeight: Int,
     val normalizedBox: NormalizedBox,
-    val uploadJpegBytes: ByteArray
+    val uploadJpegBytes: ByteArray,
+    val vehicleDetected: Boolean = false
 )
 
 object VehicleContourExtractor {
@@ -176,6 +177,7 @@ object VehicleContourExtractor {
                 imageWidth = bitmap.width,
                 imageHeight = bitmap.height,
                 normalizedBox = seg.normalizedBox,
+                vehicleDetected = true,
                 uploadJpegBytes = jpeg
             )
         }

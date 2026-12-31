@@ -40,12 +40,12 @@ import androidx.compose.ui.unit.sp
 @Composable
 internal fun CompletedDossierContent(
     result: VehicleScanResult, logoStyle: ScannerLogoStyle, isChinese: Boolean, isLandscape: Boolean,
-    specs: Boolean, onPage: (Boolean) -> Unit, onBack: () -> Unit
+    specs: Boolean, allowRemoteLogo: Boolean, onPage: (Boolean) -> Unit, onBack: () -> Unit
 ) {
     val context = LocalContext.current.applicationContext
-    val logo by key(result.make, logoStyle) {
-        produceState(VehicleRemoteLogo.cached(result.make, logoStyle)) {
-            if (value == null) value = VehicleRemoteLogo.load(context, result.make, logoStyle)
+    val logo by key(result.make, logoStyle, result.offline, allowRemoteLogo) {
+        produceState(if (result.offline) null else VehicleRemoteLogo.cached(result.make, logoStyle)) {
+            if (value == null && !result.offline && allowRemoteLogo) value = VehicleRemoteLogo.load(context, result.make, logoStyle)
         }
     }
     val card = remember(result, logoStyle, isChinese, specs, logo) {
@@ -55,7 +55,7 @@ internal fun CompletedDossierContent(
         val preferred = if (isLandscape) (maxWidth * .282f).coerceIn(198.dp, 230.dp) else minOf(290.dp, maxWidth * .70f)
         val width = minOf(preferred, maxWidth, (maxHeight - 88.dp) / .778f).coerceAtLeast(0.dp)
         Column(Modifier.width(width).align(Alignment.BottomEnd), horizontalAlignment = Alignment.End) {
-            Row(Modifier.height(44.dp).widthIn(min = 68.dp)
+            if (!result.offline) Row(Modifier.height(44.dp).widthIn(min = 68.dp)
                 .clickable(onClickLabel = if (isChinese) "切换车辆信息" else "Change vehicle page") { onPage(!specs) }
                 .padding(bottom = width * .02f).wrapContentSize(Alignment.BottomEnd),
                 horizontalArrangement = Arrangement.spacedBy(width * .023f), verticalAlignment = Alignment.CenterVertically) {
@@ -70,7 +70,8 @@ internal fun CompletedDossierContent(
                 }
             }
             Box(Modifier.size(width, width * .778f).semantics { contentDescription = card.description }
-                .pointerInput(specs) {
+                .pointerInput(specs, result.offline) {
+                    if (result.offline) return@pointerInput
                     var distance = 0f
                     detectHorizontalDragGestures(onDragStart = { distance = 0f }, onDragEnd = {
                         if (distance < -24.dp.toPx()) onPage(true)
@@ -80,12 +81,15 @@ internal fun CompletedDossierContent(
                 ComposeCanvas(Modifier.fillMaxSize()) { card.draw(drawContext.canvas.nativeCanvas, size.width) }
                 if (logo == null) Box(Modifier.size(width, width * .176f).clipToBounds(), contentAlignment = Alignment.CenterEnd) {
                     Box(Modifier.requiredSize(width * .405f).alpha(.09f)) {
-                        VehicleBrandLogoView(result.make, if (specs) ScannerLogoStyle.REAL else logoStyle, width * .405f)
+                        VehicleBrandLogoView(result.make, if (specs || result.offline) ScannerLogoStyle.REAL else logoStyle, width * .405f)
                     }
                 }
             }
             Row(Modifier.fillMaxWidth().height(44.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (!specs) Text(if (isChinese) "游戏模拟" else "IN-GAME VALUES", color = Color.White.copy(.8f),
+                if (result.offline || !specs) Text(when {
+                    result.offline -> if (isChinese) "离线推测" else "OFFLINE MATCH"
+                    else -> if (isChinese) "游戏模拟" else "IN-GAME VALUES"
+                }, color = Color.White.copy(.8f),
                     fontWeight = FontWeight.SemiBold, fontSize = maxOf(9f, width.value * .041f).sp, maxLines = 1,
                     modifier = Modifier.weight(1f)) else Spacer(Modifier.weight(1f))
                 Row(Modifier.fillMaxHeight().widthIn(min = 66.dp).clickable(onClick = onBack),
@@ -104,11 +108,17 @@ internal fun CompletedDossierContent(
 /** Same 500 x 389 layout in the viewfinder and shared image. */
 internal class VehicleDossier(
     private val result: VehicleScanResult, style: ScannerLogoStyle, chinese: Boolean, private val specs: Boolean,
-    private val logo: Bitmap? = VehicleRemoteLogo.cached(result.make, style)
+    private val logo: Bitmap? = if (result.offline) null else VehicleRemoteLogo.cached(result.make, style)
 ) {
     private val brand = VehicleBrandCatalog.resolve(result.make)
-    private val make = if (specs) brand.realMake else brand.displayMake(style)
-    private val rows = if (specs) listOf(
+    private val make = if (result.offline) result.make else if (specs) brand.realMake else brand.displayMake(style)
+    private val rows = if (result.offline) listOf(
+        (if (chinese) "品牌" else "Make") to make,
+        (if (chinese) "车型" else "Model") to result.model,
+        (if (chinese) "参考年份" else "Years") to result.years,
+        (if (chinese) "备选一" else "Alt. 1") to (result.alternatives.getOrNull(0) ?: "—"),
+        (if (chinese) "备选二" else "Alt. 2") to (result.alternatives.getOrNull(1) ?: "—")
+    ) else if (specs) listOf(
         (if (chinese) "型号" else "Chassis") to result.chassisCode,
         (if (chinese) "年份" else "Years") to result.years,
         (if (chinese) "类别" else "Class") to result.vehicleClass,
@@ -161,7 +171,7 @@ internal class VehicleDossier(
         text(c, result.model, 15f, 63f, 464f, stroke = false)
         rows.forEachIndexed { index, (name, value) ->
             val y = 130.25f + index * 57.5f
-            val hasBadge = !specs && index < 2
+            val hasBadge = !result.offline && !specs && index < 2
             val right = if (hasBadge) 438f else 485f
             val labelWidth = text(c, name, 15f, y, 215f)
             text(c, value, right, y, right - labelWidth - 28f, alignRight = true)

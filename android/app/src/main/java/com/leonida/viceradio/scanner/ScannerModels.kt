@@ -63,12 +63,15 @@ data class VehicleScanResult(
     val imageFilename: String? = null,
     val maskFilename: String? = null,
     val normalizedBox: NormalizedBox? = null,
-    val isFullFrameImage: Boolean = false
+    val isFullFrameImage: Boolean = false,
+    val offline: Boolean = false,
+    val alternatives: List<String> = emptyList()
 )
 
 enum class ScannerBackendMode(val code: String, val labelZh: String, val labelEn: String) {
-    WORKER("worker", "自建 Worker", "Self-Hosted Worker"),
-    VISION_API("visionAPI", "自定义视觉 API", "Custom Vision API");
+    WORKER("worker", "Worker", "Worker"),
+    VISION_API("visionAPI", "视觉 API", "Vision API"),
+    OFFLINE("offline", "离线识车", "Offline");
 
     companion object {
         fun fromCode(code: String?): ScannerBackendMode =
@@ -137,7 +140,11 @@ class ScannerSettingsStore(context: Context) {
         get() = normalizeVisionChatUrl(visionApiEndpoint)
 
     val effectiveEndpoint: String
-        get() = if (backendMode == ScannerBackendMode.VISION_API) effectiveVisionEndpoint else effectiveWorkerEndpoint
+        get() = when (backendMode) {
+            ScannerBackendMode.OFFLINE -> ""
+            ScannerBackendMode.VISION_API -> effectiveVisionEndpoint
+            ScannerBackendMode.WORKER -> effectiveWorkerEndpoint
+        }
 
     fun resolvedVisionPrompt(isChinese: Boolean): String {
         val custom = visionCustomPrompt.trim()
@@ -147,6 +154,7 @@ class ScannerSettingsStore(context: Context) {
 
     val isBackendReady: Boolean
         get() = when (backendMode) {
+            ScannerBackendMode.OFFLINE -> vehicleSegmenter?.uiState?.value?.offlineReady == true
             ScannerBackendMode.WORKER -> effectiveWorkerEndpoint.isNotEmpty()
             ScannerBackendMode.VISION_API -> effectiveVisionEndpoint.isNotEmpty() && visionModelName.isNotBlank()
         }
@@ -250,7 +258,11 @@ class VehicleScanHistoryStore(context: Context) {
                             imageFilename = o.optString("imageFilename").takeIf { it.isNotBlank() },
                             maskFilename = o.optString("maskFilename").takeIf { it.isNotBlank() },
                             normalizedBox = box,
-                            isFullFrameImage = o.optBoolean("isFullFrameImage", false)
+                            isFullFrameImage = o.optBoolean("isFullFrameImage", false),
+                            offline = o.optBoolean("offline", false),
+                            alternatives = o.optJSONArray("alternatives")?.let { names ->
+                                List(minOf(2, names.length())) { names.optString(it) }
+                            }.orEmpty()
                         )
                     )
                 }
@@ -329,6 +341,8 @@ class VehicleScanHistoryStore(context: Context) {
                 .put("imageFilename", r.imageFilename ?: "")
                 .put("maskFilename", r.maskFilename ?: "")
                 .put("isFullFrameImage", r.isFullFrameImage)
+                .put("offline", r.offline)
+                .put("alternatives", JSONArray(r.alternatives))
             if (r.normalizedBox != null) {
                 o.put(
                     "box",

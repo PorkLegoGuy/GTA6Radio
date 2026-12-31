@@ -9,6 +9,7 @@ import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.net.Uri
+import android.os.Build
 import android.os.SystemClock
 import android.provider.MediaStore
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -78,6 +79,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -176,7 +178,8 @@ fun BinocularScannerScreen(
     var showHistorySheet by remember { mutableStateOf(false) }
     var showSettingsSheet by remember { mutableStateOf(false) }
 
-    val liveModelInstalled = vehicleSegmenter?.uiState?.collectAsState()?.value?.installed?.contains(384) == true
+    val modelState = vehicleSegmenter?.uiState?.collectAsState()?.value
+    val liveModelInstalled = modelState?.installed?.contains(VehicleModel.LIVE) == true
     LaunchedEffect(liveModelInstalled) {
         if (!liveModelInstalled) liveMask = null
     }
@@ -191,12 +194,24 @@ fun BinocularScannerScreen(
         if (!granted) cameraUnavailable = true
     }
 
+    fun checkSetup(): Boolean {
+        if (settings.isBackendReady) return true
+        showSettingsSheet = true
+        return false
+    }
+
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
-        if (uri == null) return@rememberLauncherForActivityResult
+        if (uri == null || !checkSetup()) return@rememberLauncherForActivityResult
         scope.launch {
             val bmp = withContext(Dispatchers.IO) {
                 runCatching {
-                    context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+                    val options = BitmapFactory.Options().apply { inJustDecodeBounds = true; inSampleSize = 1 }
+                    context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+                    options.inJustDecodeBounds = false
+                    while (max(options.outWidth, options.outHeight) / options.inSampleSize > 2048) {
+                        options.inSampleSize *= 2
+                    }
+                    context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
                 }.getOrNull()
             }
             if (bmp != null) {
@@ -300,12 +315,7 @@ fun BinocularScannerScreen(
 
     fun beginHoldToScan() {
         if (phase == ScanPhase.COMPLETED || phase == ScanPhase.IDENTIFYING || isPressingScan) return
-        if (!settings.isBackendReady) {
-            soundEngine.playScanError(settings.soundEffectsEnabled)
-            showTempBanner(if (isChinese) "请先在设置中配置识车 Worker 或视觉模型 API" else "Configure scanner Worker or Vision API first")
-            showSettingsSheet = true
-            return
-        }
+        if (!checkSetup()) return
 
         if (!hasCameraPerm || cameraUnavailable || previewViewRef == null) {
             showTempBanner(if (isChinese) "相机未就绪，请从相册选择照片" else "Camera unavailable. Choose a photo instead.")
@@ -377,11 +387,18 @@ fun BinocularScannerScreen(
         val isLandscape = maxWidth > maxHeight
 
         // 1. Live CameraX preview OR Frozen still OR studio car fallback
-        if (frozenBitmap != null) {
+        val still = frozenBitmap
+        if (still != null) {
+            val image = still.asImageBitmap()
+            // A landscape photo should keep both ends of the car in portrait orientation.
+            if (Build.VERSION.SDK_INT >= 31 && (still.width > still.height) != isLandscape) {
+                Image(image, contentDescription = null, contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize().alpha(.32f).blur(32.dp))
+            }
             Image(
-                bitmap = frozenBitmap!!.asImageBitmap(),
+                bitmap = image,
                 contentDescription = null,
-                contentScale = ContentScale.Crop,
+                contentScale = ContentScale.Fit,
                 modifier = Modifier.fillMaxSize()
             )
         } else if (hasCameraPerm && !cameraUnavailable) {
@@ -441,7 +458,8 @@ fun BinocularScannerScreen(
                 imageHeight = frame?.height ?: liveImgH,
                 normalizedBox = frozenBox ?: liveBox,
                 startedAt = scanStartedAt,
-                completed = phase == ScanPhase.COMPLETED
+                completed = phase == ScanPhase.COMPLETED,
+                fit = frame != null
             )
         }
 
@@ -485,7 +503,7 @@ fun BinocularScannerScreen(
                     onDismiss()
                 },
                 onPickPhoto = {
-                    photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    if (checkSetup()) photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                 },
                 onShare = if (phase == ScanPhase.COMPLETED && activeResult != null && frozenBitmap != null) {
                     {
@@ -513,6 +531,7 @@ fun BinocularScannerScreen(
                         isChinese = isChinese,
                         isLandscape = isLandscape,
                         specs = showSpecs,
+                        allowRemoteLogo = settings.backendMode != ScannerBackendMode.OFFLINE,
                         onPage = { showSpecs = it },
                         onBack = { resetToAiming() }
                     )
@@ -639,6 +658,7 @@ private fun launchIdentification(
     onError: (String) -> Unit,
     onIdentifyJob: (Job) -> Unit
 ) {
+    val offline = settings.backendMode == ScannerBackendMode.OFFLINE
     onPhase(ScanPhase.IDENTIFYING)
     if (precomputedContour == null) onFrozen(frame, null, null)
 
@@ -649,7 +669,10 @@ private fun launchIdentification(
         onFrozen(frame, contour.maskBitmap, contour.normalizedBox)
         val lockAt = VehicleScanTiming.lockAt(startedAt, SystemClock.elapsedRealtime())
 
-        val outcome = VehicleIdentifierService.identifyVehicle(
+        val outcome = if (offline) {
+            vehicleSegmenter?.identify(context.applicationContext, contour, isChinese)
+                ?: VehicleIdentificationOutcome.NeedsBackendConfiguration
+        } else VehicleIdentifierService.identifyVehicle(
             jpegBytes = contour.uploadJpegBytes,
             settings = settings,
             isChinese = isChinese,
@@ -683,7 +706,10 @@ private fun launchIdentification(
                 soundEngine.playScanError(settings.soundEffectsEnabled)
                 onFrozen(null, null, null)
                 onPhase(ScanPhase.AIMING)
-                onError(if (isChinese) "请先配置识车服务地址" else "Please configure scanner backend")
+                onError(when {
+                    offline -> if (isChinese) "请先导入离线识车模型" else "Import an offline model first."
+                    else -> if (isChinese) "请先选择识车方式" else "Set up vehicle recognition first."
+                })
             }
             is VehicleIdentificationOutcome.Failed -> {
                 soundEngine.playScanError(settings.soundEffectsEnabled)
@@ -1111,7 +1137,8 @@ private fun ScannerHistorySheet(
                             }
                             Column(modifier = Modifier.weight(1f)) {
                                 Text("${item.make} ${item.model}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
-                                Text("${item.accessStatus} • ${item.estimatedPrice}", color = LeonidaTheme.mutedIvory, fontSize = 11.5.sp)
+                                Text(if (item.offline) (if (isChinese) "离线推测" else "Offline match") + " · " + item.years
+                                    else "${item.accessStatus} • ${item.estimatedPrice}", color = LeonidaTheme.mutedIvory, fontSize = 11.5.sp)
                             }
                         }
                     }
@@ -1189,7 +1216,8 @@ fun ScannerSettingsSheet(
                 )
             }
 
-            // Cloud recognition mode switch (Self-Hosted Worker vs Custom OpenAI-Compatible Vision API)
+            val segmenter = vehicleSegmenter
+            val models = segmenter?.uiState?.collectAsState()?.value ?: SegmenterUiState()
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1199,7 +1227,7 @@ fun ScannerSettingsSheet(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = if (isChinese) "云端车型识别（自建 Worker / 自定义视觉模型）" else "Vehicle Recognition Backend",
+                    text = if (isChinese) "车型识别" else "Vehicle recognition",
                     color = LeonidaTheme.aquaTeal,
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.Bold
@@ -1240,7 +1268,7 @@ fun ScannerSettingsSheet(
                         colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White),
                         modifier = Modifier.fillMaxWidth()
                     )
-                } else {
+                } else if (mode == ScannerBackendMode.VISION_API) {
                     OutlinedTextField(
                         value = visionEndpoint,
                         onValueChange = { visionEndpoint = it },
@@ -1303,52 +1331,55 @@ fun ScannerSettingsSheet(
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
-                Text(
-                    text = if (isChinese) {
-                        "开源版本不包含公共识车额度；请部署自建 Cloudflare Worker，或直接填入支持视觉输入的 OpenAI 兼容模型接口。"
-                    } else {
-                        "Public builds do not bundle shared cloud quota. Deploy your own Cloudflare Worker or connect any OpenAI-compatible Vision API."
-                    },
-                    color = LeonidaTheme.mutedIvory,
-                    fontSize = 10.5.sp,
-                    lineHeight = 14.sp
-                )
+                val offline = mode == ScannerBackendMode.OFFLINE
+                val explanation = when {
+                    !offline -> if (isChinese) "压缩照片会发给你设置的服务商。" else "Compressed photos go to the service you configure."
+                    segmenter == null -> if (isChinese) "请先安装增强版，再导入 Android 车型模型。" else "Install Enhanced to use offline models."
+                    models.offlineReady -> if (isChinese) "已就绪 · 照片只在本机处理。结果包含参考年份和备选车型。" else "Ready · Photos stay on this device. Results include years and alternatives."
+                    VehicleModel.B4 in models.installed -> if (isChinese) "还需要 YOLO 384、640 或 SigLIP 中的一个来检测车辆。" else "Add YOLO 384, 640 or SigLIP to detect vehicles."
+                    else -> if (isChinese) "只装一个选 SigLIP。也可以选 EfficientNet-B4 搭配任一 YOLO 模型。" else "Use SigLIP alone, or pair EfficientNet-B4 with either YOLO model."
+                }
+                Text(explanation, color = if (offline && models.offlineReady) LeonidaTheme.aquaTeal else LeonidaTheme.mutedIvory,
+                    fontSize = 12.sp, lineHeight = 16.sp)
             }
 
-            val segmenter = vehicleSegmenter
             Column(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
                     .background(Color.White.copy(alpha = .08f)).padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Text(if (isChinese) "车身分割" else "Vehicle outlines", fontSize = 13.sp,
+                Text(if (isChinese) "本机模型" else "On-device models", fontSize = 13.sp,
                     fontWeight = FontWeight.Bold, color = LeonidaTheme.warmIvory)
                 if (segmenter == null) {
-                    Text(if (isChinese) "轻量版通过画面边缘描出轮廓。需要实时对焦或导入分割模型时，请安装增强版。"
-                        else "Lite traces edges after capture. Install Enhanced for live focus and model imports.",
+                    Text(if (isChinese) "轻量版拍照后描边，识车需要联网。离线识车和实时对焦请安装增强版。"
+                        else "Lite uses online recognition. Install Enhanced for offline recognition and live focus.",
                         color = LeonidaTheme.mutedIvory, fontSize = 12.sp)
                 } else {
-                    val state by segmenter.uiState.collectAsState()
+                    val state = models
                     LaunchedEffect(segmenter) { segmenter.refreshState(context.applicationContext) }
                     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
                         if (uris.isNotEmpty()) modelScope.launch {
                             segmenter.importModels(context.applicationContext, uris, isChinese)
                         }
                     }
-                    Text(if (isChinese) "384 用于实时对焦，640 用于拍照和相册。可单独安装，车型识别仍需联网。"
-                        else "384 enables live focus. 640 refines photos. Install either or both. Vehicle lookup still needs a connection.",
+                    Text(if (isChinese) "可一次导入多份 Android .onnx 文件。两款车型模型同时安装时会合并排序。" else "Select multiple Android .onnx files at once. Both classifiers can rank matches together.",
                         color = LeonidaTheme.mutedIvory, fontSize = 12.sp)
-                    for (size in listOf(384, 640)) {
-                        val installed = size in state.installed
+                    for (model in VehicleModel.entries) {
+                        if (model == VehicleModel.SIGLIP || model == VehicleModel.LIVE) {
+                            Text(if (model.classifier) (if (isChinese) "离线识车" else "Offline recognition")
+                                else (if (isChinese) "车身分割 · 384 实时对焦 / 640 照片" else "Outlines · 384 live / 640 photos"),
+                                fontSize = 11.sp, fontWeight = FontWeight.Bold, color = LeonidaTheme.aquaTeal)
+                        }
+                        val installed = model in state.installed
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically) {
-                            Text("YOLO $size  ·  " + when {
+                            Text(model.title + "  ·  " + when {
                                 installed -> if (isChinese) "已安装" else "Installed"
                                 else -> if (isChinese) "未安装" else "Not installed"
                             }, color = if (installed) LeonidaTheme.aquaTeal else LeonidaTheme.mutedIvory, fontSize = 12.sp)
                             if (installed) Text(if (isChinese) "移除" else "Remove", color = LeonidaTheme.coralPink,
                                 modifier = Modifier.clickable(enabled = !state.busy) {
-                                    modelScope.launch { segmenter.removeModel(context.applicationContext, size, isChinese) }
+                                    modelScope.launch { segmenter.removeModel(context.applicationContext, model, isChinese) }
                                 }.padding(10.dp), fontSize = 13.sp)
                         }
                     }
@@ -1361,22 +1392,24 @@ fun ScannerSettingsSheet(
                 }
                 Text(when {
                     segmenter == null -> if (isChinese) "下载 Android 增强版 ↗" else "Get Android Enhanced ↗"
-                    else -> if (isChinese) "下载 384 / 640 分割模型 ↗" else "Get 384 / 640 models ↗"
+                    else -> if (isChinese) "下载车型和分割模型 ↗" else "Download Android models ↗"
                 }, color = LeonidaTheme.aquaTeal, fontSize = 13.sp,
                     modifier = Modifier.clickable {
-                        val release = "https://github.com/PorkLegoGuy/GTA6Radio/releases/tag/v1.0.19"
+                        val release = if (segmenter == null) "https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-Android-Enhanced-test.apk"
+                            else ScannerSettingsStore.SCANNER_GUIDE_URL
                         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(release))) }
                     }.padding(vertical = 9.dp))
                 val oldFiles = remember {
-                    listOf(384, 640).flatMap { size ->
-                        val name = "yolo11n_seg_$size.onnx"
-                        listOfNotNull(File(context.filesDir, "models/$name"),
-                            if (segmenter == null) File(context.noBackupFilesDir, "vehicle-seg-v1/$name") else null)
+                    VehicleModel.entries.flatMap { model ->
+                        listOfNotNull(
+                            if (!model.classifier) File(context.filesDir, "models/${model.filename}") else null,
+                            if (segmenter == null) File(context.noBackupFilesDir, "vehicle-seg-v1/${model.filename}") else null
+                        )
                     }
                 }
                 var hasOldFiles by remember { mutableStateOf(oldFiles.any { it.isFile }) }
                 if (hasOldFiles) {
-                    Text(if (isChinese) "移除未使用的分割模型" else "Remove unused segmentation models",
+                    Text(if (isChinese) "移除未使用的本机模型" else "Remove unused on-device models",
                         color = LeonidaTheme.coralPink, modifier = Modifier.clickable {
                             oldFiles.filter { it.isFile }.forEach { it.delete() }
                             hasOldFiles = oldFiles.any { it.isFile }
@@ -1387,40 +1420,43 @@ fun ScannerSettingsSheet(
                 Text(if (isChinese) "扫描与解锁音效" else "Scanner SFX", color = LeonidaTheme.warmIvory, fontSize = 13.5.sp)
                 Switch(checked = sfx, onCheckedChange = { sfx = it }, colors = SwitchDefaults.colors(checkedTrackColor = LeonidaTheme.coralPink))
             }
-            Text(if (isChinese) "估价货币" else "Currency", color = LeonidaTheme.aquaTeal, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ScannerCurrency.entries.forEach { c ->
-                    val active = cur == c
-                    Text(
-                        text = if (isChinese) c.labelZh else c.labelEn,
-                        color = Color.White,
-                        fontSize = 11.sp,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(if (active) LeonidaTheme.coralPink else Color.White.copy(alpha = 0.14f))
-                            .clickable { cur = c }
-                            .padding(horizontal = 10.dp, vertical = 6.dp)
-                    )
+            if (mode != ScannerBackendMode.OFFLINE) {
+                Text(if (isChinese) "估价货币" else "Currency", color = LeonidaTheme.aquaTeal, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ScannerCurrency.entries.forEach { c ->
+                        val active = cur == c
+                        Text(
+                            text = if (isChinese) c.labelZh else c.labelEn,
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(if (active) LeonidaTheme.coralPink else Color.White.copy(alpha = 0.14f))
+                                .clickable { cur = c }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
                 }
-            }
-            Text(if (isChinese) "品牌标识风格" else "Brand Style", color = LeonidaTheme.aquaTeal, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ScannerLogoStyle.entries.forEach { st ->
-                    val active = style == st
-                    Text(
-                        text = if (isChinese) st.labelZh else st.labelEn,
-                        color = Color.White,
-                        fontSize = 11.sp,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(if (active) LeonidaTheme.aquaTeal.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.14f))
-                            .clickable { style = st }
-                            .padding(horizontal = 10.dp, vertical = 6.dp)
-                    )
+                Text(if (isChinese) "品牌标识风格" else "Brand Style", color = LeonidaTheme.aquaTeal, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ScannerLogoStyle.entries.forEach { st ->
+                        val active = style == st
+                        Text(
+                            text = if (isChinese) st.labelZh else st.labelEn,
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(if (active) LeonidaTheme.aquaTeal.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.14f))
+                                .clickable { style = st }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
                 }
+                Text(if (isChinese) "原厂标志按品牌从 GitHub 加载，恶搞标志在本机绘制。" else "Original logos load by make from GitHub. Parody logos are local.",
+                    color = Color.White.copy(alpha = .65f), fontSize = 11.sp)
             }
-            Text(if (isChinese) "原厂标志按品牌从 GitHub 加载，恶搞标志在本机绘制。" else "Original logos load by make from GitHub. Parody logos are local.",
-                color = Color.White.copy(alpha = .65f), fontSize = 11.sp)
+            val canSave = !models.busy && (mode != ScannerBackendMode.OFFLINE || models.offlineReady)
             Text(
                 text = if (isChinese) "保存设置" else "Save Settings",
                 color = Color.White,
@@ -1429,8 +1465,8 @@ fun ScannerSettingsSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(50))
-                    .background(LeonidaTheme.coralPink)
-                    .clickable {
+                    .background(LeonidaTheme.coralPink.copy(alpha = if (canSave) 1f else .38f))
+                    .clickable(enabled = canSave) {
                         onSave(mode, endpoint, workerToken, visionEndpoint, visionKey, visionModel, visionPrompt, sfx, cur, style)
                     }
                     .padding(vertical = 10.dp)

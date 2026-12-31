@@ -19,6 +19,17 @@ class VehicleScanOverlayTest {
     }
 
     @Test
+    fun galleryPhotoAndMaskFitTheSamePortraitViewport() {
+        val scan = VehicleScanGeometry(NormalizedBox(0.1f, 0.2f, 0.8f, 0.6f), 800, 400, Size(300f, 600f), fit = true)
+        assertEquals(225f, scan.imageRect.top, 0.01f)
+        assertEquals(375f, scan.imageRect.bottom, 0.01f)
+        assertEquals(30f, scan.bounds.left, 0.01f)
+        assertEquals(270f, scan.bounds.right, 0.01f)
+        assertEquals(255f, scan.bounds.top, 0.01f)
+        assertEquals(345f, scan.bounds.bottom, 0.01f)
+    }
+
+    @Test
     fun landscapeSweepStartsOnNearFlankAndNeverReverses() {
         val scan = VehicleScanGeometry(NormalizedBox(0.1f, 0.1f, 0.8f, 0.8f), 300, 600, Size(600f, 300f))
         assertEquals(218.4f, scan.origin.x, 0.01f)

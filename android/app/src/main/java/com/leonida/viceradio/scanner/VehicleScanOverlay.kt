@@ -38,7 +38,7 @@ internal object VehicleScanTiming {
     fun fadeAt(startedAt: Long, resultShown: Long) = maxOf(startedAt + 2460L, resultShown + 400L)
 }
 
-internal class VehicleScanGeometry(box: NormalizedBox, imageWidth: Int, imageHeight: Int, viewport: Size) {
+internal class VehicleScanGeometry(box: NormalizedBox, imageWidth: Int, imageHeight: Int, viewport: Size, fit: Boolean = false) {
     val imageRect: Rect
     val bounds: Rect
     val origin: Offset
@@ -46,7 +46,9 @@ internal class VehicleScanGeometry(box: NormalizedBox, imageWidth: Int, imageHei
     val gradientEnd: Offset
 
     init {
-        val scale = max(viewport.width / imageWidth.coerceAtLeast(1), viewport.height / imageHeight.coerceAtLeast(1))
+        val scaleX = viewport.width / imageWidth.coerceAtLeast(1)
+        val scaleY = viewport.height / imageHeight.coerceAtLeast(1)
+        val scale = if (fit) minOf(scaleX, scaleY) else max(scaleX, scaleY)
         val w = imageWidth * scale
         val h = imageHeight * scale
         val x = (viewport.width - w) / 2
@@ -76,7 +78,8 @@ internal fun VehicleScanOverlay(
     imageHeight: Int,
     normalizedBox: NormalizedBox,
     startedAt: Long?,
-    completed: Boolean
+    completed: Boolean,
+    fit: Boolean
 ) {
     val reveal = remember { Animatable(0f) }
     val finish = remember { Animatable(0f) }
@@ -100,7 +103,7 @@ internal fun VehicleScanOverlay(
     Spacer(Modifier.fillMaxSize()
         .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
         .drawWithCache {
-            val geometry = VehicleScanGeometry(normalizedBox, imageWidth, imageHeight, size)
+            val geometry = VehicleScanGeometry(normalizedBox, imageWidth, imageHeight, size, fit)
             val image = geometry.imageRect
             val dst = IntOffset(image.left.roundToInt(), image.top.roundToInt())
             val extent = IntSize(image.width.roundToInt().coerceAtLeast(1), image.height.roundToInt().coerceAtLeast(1))

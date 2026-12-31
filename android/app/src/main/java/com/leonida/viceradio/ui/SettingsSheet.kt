@@ -1,5 +1,6 @@
 package com.leonida.viceradio.ui
 
+import com.leonida.viceradio.BuildConfig
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -334,7 +335,7 @@ fun SettingsSheet(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = if (isZh) "切换自建 Worker 或自定义视觉模型 API" else "Configure Self-Hosted Worker or Custom Vision API",
+                        text = if (isZh) "离线识车、模型下载与云端设置" else "Offline recognition, model downloads and cloud settings",
                         color = LeonidaTheme.mutedIvory,
                         fontSize = 12.sp,
                         modifier = Modifier.weight(1f).padding(end = 8.dp)
@@ -528,7 +529,7 @@ fun SettingsSheet(
                     Column {
                         Text("Vice Radio", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Black)
                         Text(
-                            text = if (isZh) "版本 v1.0.19" else "Version v1.0.19",
+                            text = (if (isZh) "版本" else "Version") + " v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
                             color = LeonidaTheme.mutedIvory,
                             fontSize = 11.sp
                         )

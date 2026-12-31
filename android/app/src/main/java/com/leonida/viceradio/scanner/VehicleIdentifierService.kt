@@ -54,6 +54,7 @@ object VehicleIdentifierService {
         currency: ScannerCurrency
     ): VehicleIdentificationOutcome {
         val mode = settings.backendMode
+        if (mode == ScannerBackendMode.OFFLINE) return VehicleIdentificationOutcome.NeedsBackendConfiguration
         val endpoint = if (mode == ScannerBackendMode.VISION_API) {
             settings.effectiveVisionEndpoint
         } else {

@@ -6,6 +6,9 @@ import ai.onnxruntime.OrtSession
 import ai.onnxruntime.TensorInfo
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import org.json.JSONArray
+import kotlinx.coroutines.ensureActive
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -99,15 +102,19 @@ internal object OnnxVehicleSegmenter : VehicleSegmenter {
     }
 
     private fun directory(context: Context) = File(context.noBackupFilesDir, "vehicle-seg-v1")
-    private fun file(context: Context, size: Int) = File(directory(context), "yolo11n_seg_$size.onnx")
+    private fun file(context: Context, model: VehicleModel) = File(directory(context), model.filename)
 
+    // These private files are only changed by install/remove, which update the state under the same lock.
+    private var checkedOnDisk = false
     override suspend fun refreshState(context: Context) = withContext(Dispatchers.IO) {
         modelMutex.withLock {
-            val installed = SegmentationFile.sizes.filterTo(mutableSetOf()) { size ->
-                val path = file(context, size)
-                path.isFile && runCatching { path.inputStream().use { SegmentationFile.read(it) } == size }.getOrDefault(false)
+            if (checkedOnDisk) return@withLock
+            val installed = VehicleModel.entries.filterTo(mutableSetOf()) { model ->
+                val path = file(context, model)
+                path.isFile && runCatching { path.inputStream().use { VehicleModelFile.read(it) } == model }.getOrDefault(false)
             }
             _uiState.value = SegmenterUiState(installed)
+            checkedOnDisk = true
         }
     }
 
@@ -123,9 +130,10 @@ internal object OnnxVehicleSegmenter : VehicleSegmenter {
     // Keep the session alive for the entire inference when the settings sheet changes a model.
     private fun segment(context: Context, bitmap: Bitmap, size: Int, threshold: Float): VehicleSegmentation? =
         synchronized(sessionLock) {
-            if (size !in _uiState.value.installed) return@synchronized null
+            val model = if (size == 384) VehicleModel.LIVE else VehicleModel.STILL
+            if (model !in _uiState.value.installed) return@synchronized null
             runCatching {
-                val session = sessions.getOrPut(size) { open(file(context, size)) }
+                val session = sessions.getOrPut(size) { open(file(context, model)) }
                 runSegmentation(session, bitmap, size, threshold)
             }.getOrNull()
         }
@@ -135,21 +143,94 @@ internal object OnnxVehicleSegmenter : VehicleSegmenter {
     override fun segmentStill(context: Context, bitmap: Bitmap) =
         segment(context, bitmap, 640, .20f) ?: segment(context, bitmap, 384, .18f)
 
-    private fun install(context: Context, uri: Uri): Int {
+    private fun labels(session: OrtSession, model: VehicleModel): JSONArray {
+        val side = model.side.toLong()
+        val input = session.inputInfo.getValue("image").info as TensorInfo
+        val output = session.outputInfo.getValue("scores").info as TensorInfo
+        check(input.shape.contentEquals(longArrayOf(1, 3, side, side)))
+        val count = model.classes + if (model == VehicleModel.SIGLIP) 49 else 0
+        check(output.shape.contentEquals(longArrayOf(1, count.toLong())))
+        return JSONArray(session.metadata.customMetadata.getValue("labels")).also { check(it.length() == model.classes) }
+    }
+
+    // Release each classifier before opening the other, especially on 32-bit devices.
+    private fun score(context: Context, model: VehicleModel, photo: Bitmap, detected: Boolean,
+                      ranking: OfflineVehicleRanking): Boolean {
+        val side = model.side
+        val scaled = Bitmap.createScaledBitmap(photo, side, side, true)
+        val pixels = bitmapToNchwFloatBuffer(scaled, side)
+        if (scaled !== photo) scaled.recycle()
+        val shape = longArrayOf(1, 3, side.toLong(), side.toLong())
+        val env = OrtEnvironment.getEnvironment()
+        open(file(context, model)).use { session ->
+            val labels = labels(session, model)
+            OnnxTensor.createTensor(env, pixels, shape).use { input ->
+                session.run(mapOf("image" to input)).use { result ->
+                    val buffer = (result[0] as OnnxTensor).floatBuffer
+                    val scores = FloatArray(buffer.remaining())
+                    buffer.get(scores)
+                    return ranking.add(model, labels, scores, detected)
+                }
+            }
+        }
+    }
+
+    override suspend fun identify(context: Context, contour: ExtractedVehicleContour, isChinese: Boolean) =
+        withContext(Dispatchers.Default) {
+            modelMutex.withLock {
+                val state = _uiState.value
+                if (!state.offlineReady) return@withLock VehicleIdentificationOutcome.NeedsBackendConfiguration
+                val models = VehicleModel.entries.filter { it.classifier && it in state.installed }
+                val notCar = VehicleIdentificationOutcome.NotAVehicle(
+                    if (isChinese) "未检测到车辆，请靠近车身再试" else "No vehicle detected. Move closer and try again.")
+                if (!contour.vehicleDetected && VehicleModel.SIGLIP !in models) return@withLock notCar
+                try {
+                    val ranking = OfflineVehicleRanking(models.size == 2)
+                    val bytes = contour.uploadJpegBytes
+                    val photo = requireNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size))
+                    try {
+                        for (model in models) {
+                            ensureActive()
+                            if (!score(context, model, photo, contour.vehicleDetected, ranking)) return@withLock notCar
+                        }
+                    } finally { photo.recycle() }
+                    ensureActive()
+                    val guesses = ranking.best()
+                    val top = guesses.firstOrNull() ?: return@withLock VehicleIdentificationOutcome.Failed(
+                        if (isChinese) "无法确定车型，换个角度再试" else "Uncertain match. Try a different angle.")
+                    VehicleIdentificationOutcome.Identified(VehicleScanResult(
+                        make = top.make.uppercase(), model = top.model, years = top.year,
+                        offline = true, alternatives = guesses.drop(1).map { it.make + " " + it.model },
+                        chassisCode = "—", accessStatus = "—", isLockedStatus = false, securityLevel = "—",
+                        trackerLevel = "—", estimatedPrice = "—", distinctiveFeature = "—", vehicleClass = "—"))
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (_: Exception) {
+                    VehicleIdentificationOutcome.Failed(if (isChinese) "离线识车失败，请在设置中检查模型" else "Offline scan failed. Check the installed models.")
+                } catch (_: OutOfMemoryError) {
+                    VehicleIdentificationOutcome.Failed(if (isChinese) "内存不足，请关闭其他应用后重试" else "Not enough memory. Close other apps and retry.")
+                }
+            }
+        }
+
+    private fun install(context: Context, uri: Uri): VehicleModel {
         val dir = directory(context).apply { mkdirs() }
         val partial = File.createTempFile("scan-", ".part", dir)
         try {
-            val size = requireNotNull(context.contentResolver.openInputStream(uri)).use { input ->
-                partial.outputStream().use { output -> SegmentationFile.read(input, output) }
+            val model = requireNotNull(context.contentResolver.openInputStream(uri)).use { input ->
+                partial.outputStream().use { output -> VehicleModelFile.read(input, output) }
             }
             synchronized(sessionLock) {
                 // Validate on this device before replacing a working model.
-                open(partial).use { check(it.numInputs == 1L && it.numOutputs == 2L) }
-                Files.move(partial.toPath(), file(context, size).toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-                sessions.remove(size)?.close()
-                _uiState.value = _uiState.value.copy(installed = _uiState.value.installed + size)
+                open(partial).use {
+                    if (model.classifier) labels(it, model)
+                    else check(it.numInputs == 1L && it.numOutputs == 2L)
+                }
+                Files.move(partial.toPath(), file(context, model).toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+                sessions.remove(model.side)?.close()
+                _uiState.value = _uiState.value.copy(installed = _uiState.value.installed + model)
             }
-            return size
+            return model
         } finally {
             partial.delete()
         }
@@ -157,7 +238,7 @@ internal object OnnxVehicleSegmenter : VehicleSegmenter {
 
     override suspend fun importModels(context: Context, uris: List<Uri>, isChinese: Boolean) = withContext(Dispatchers.IO) {
         modelMutex.withLock {
-            val loaded = mutableSetOf<Int>()
+            val loaded = mutableSetOf<VehicleModel>()
             var failed = 0
             _uiState.value = _uiState.value.copy(busy = true, statusMessage = null)
             try {
@@ -172,7 +253,7 @@ internal object OnnxVehicleSegmenter : VehicleSegmenter {
                 }
             } finally {
                 val message = buildList {
-                    val names = loaded.sorted().joinToString(" / ")
+                    val names = loaded.sorted().joinToString(" / ") { it.title }
                     if (loaded.isNotEmpty()) add(if (isChinese) "已导入 $names" else "Imported $names")
                     if (failed > 0) add(if (isChinese) "$failed 个文件导入失败，请使用本版 .onnx 文件" else "$failed failed. Select .onnx files from this release.")
                 }.joinToString(" · ")
@@ -181,17 +262,17 @@ internal object OnnxVehicleSegmenter : VehicleSegmenter {
         }
     }
 
-    override suspend fun removeModel(context: Context, size: Int, isChinese: Boolean) = withContext(Dispatchers.IO) {
+    override suspend fun removeModel(context: Context, model: VehicleModel, isChinese: Boolean) = withContext(Dispatchers.IO) {
         modelMutex.withLock {
             synchronized(sessionLock) {
-                val path = file(context, size)
+                val path = file(context, model)
                 val removed = !path.exists() || path.delete()
-                if (removed) sessions.remove(size)?.close()
+                if (removed) sessions.remove(model.side)?.close()
                 val current = _uiState.value.installed
-                _uiState.value = SegmenterUiState(if (removed) current - size else current, statusMessage = when {
+                _uiState.value = SegmenterUiState(if (removed) current - model else current, statusMessage = when {
                     !removed -> if (isChinese) "移除失败" else "Could not remove model"
-                    isChinese -> "已移除 $size"
-                    else -> "Removed $size"
+                    isChinese -> "已移除 " + model.title
+                    else -> "Removed " + model.title
                 })
             }
         }
