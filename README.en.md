@@ -1,91 +1,169 @@
 # Vice Radio
 
-**12 games · 159 stations · 7 podcasts**　 [简体中文](README.md) · [Release notes](https://github.com/PorkLegoGuy/GTA6Radio/releases/tag/v1.0.19) · [Report an issue](https://github.com/PorkLegoGuy/GTA6Radio/issues)
+GTA radio on your phone and desktop, with a station carousel, the classic wheel, and room for your own music.
 
-Tune in with the station strip or the classic wheel. Each station follows a continuous broadcast schedule, so you can leave and come back to whatever is playing now. Turn a local music folder into your own station with Self Radio.
+[简体中文](README.md) · [Downloads](#downloads) · [WAiNK scanner](#waink-scanner) · [User guide](docs/USER_GUIDE.md) · [Release notes](RELEASE_NOTES.md) · [Report an issue](https://github.com/PorkLegoGuy/GTA6Radio/issues)
 
-## Download v1.0.19
+![iOS home, station carousel, classic wheel and home playback bar](docs/screenshots/ios-radio-tested.jpg)
 
-| Platform | Installer | What to know |
+## Downloads
+
+**v1.0.19** updates the vehicle scanner. iOS and Android Enhanced can import models for offline vehicle recognition. Mac and Windows add mini players, a favorites wheel across games, and a game mode.
+
+| Platform | Download | Installation |
 | --- | --- | --- |
-| Android 8+ | [Lite APK · 24.5 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-Android-Lite-test.apk) | Draws vehicle outlines after capture. No model download needed. |
-| Android 8+ | [Enhanced APK · 37.2 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-Android-Enhanced-test.apk) | Supports optional models for live focus and finer outlines. |
-| iOS or iPadOS 17+ | [Unsigned IPA · 24.5 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-iOS-unsigned.ipa) | Sign before installing. Supports offline vehicle identification. |
-| macOS 14+ on Apple silicon | [DMG · 9.6 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-macOS-arm64-adhoc.dmg) | Drag to Applications. Ad hoc signed and unnotarized. |
-| Windows 10 or 11, x64 or ARM64 | [Setup EXE · 12.0 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-Setup.exe) | Run the installer to update in place. |
+| **iPhone / iPad** · iOS 17+ | [IPA · 24.5 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-iOS-unsigned.ipa) | Unsigned, requires your own signing method |
+| Android phone / tablet · Android 8+ | [Lite · 24.5 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-Android-Lite-test.apk) | Radio, photo outlines and online vehicle recognition |
+| Android phone / tablet · Android 8+ | [Enhanced · 37.2 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-Android-Enhanced-test.apk) | Adds model import, offline recognition and live vehicle detection |
+| Mac · macOS 14+, Apple silicon | [DMG · 9.6 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-macOS-arm64-adhoc.dmg) | Drag to Applications, ad hoc signed and unnotarized |
+| Windows 10 / 11 · x64, ARM64 | [Installer · 12.0 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-Setup.exe) | Run the EXE to install or update |
+| Android car head unit · Android 8+ | [Separate car app · 23.7 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadioCar-v1.0.19-optimized.apk) | Landscape and ultrawide layouts, installs alongside the phone app |
 
-Both Android builds support 32-bit and 64-bit ARM and use the same debug signature and package ID. Choose one. [SHA-256 checksums](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/SHA256SUMS) · [All versions](https://github.com/PorkLegoGuy/GTA6Radio/releases)
+The Android phone apps are now build 25 and retain their previous test signing certificate. Lite and Enhanced share an application ID, so install one. Models are separate downloads and are optional.
 
-**Android head units**　[Standalone v1.0.19 APK](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadioCar-v1.0.19-optimized.apk) for landscape displays. It has no camera and can coexist with the phone app. Its signature differs from the older 39.8 MiB car beta. Removing that beta erases its local data.
+[All assets and previous releases](https://github.com/PorkLegoGuy/GTA6Radio/releases) · [SHA-256 checksums](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/SHA256SUMS) · [Installation guide](docs/USER_GUIDE.md)
 
-## WAiNK vehicle scanner
+## Stations and playback
 
-The scanner traces the vehicle, then keeps the full mask and a looping sound active while it waits for a result. Swipe the lower-right panel for the original estimate. Registration fees, sale values and security details are game simulations.
+Browse **159 stations across 12 games**, from the original GTA to GTA VI. Swipe between games and choose either the horizontal station carousel or the classic wheel. Tap the selected station to switch the radio on or off, and filter the list to your favorites.
 
-- **iOS** uses Vision for outlines. Download [EfficientNet-B4](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-VehicleClassifier-v1.vrcar), [SigLIP](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-SigLIP-v1.vrcar) or both. Under Scanner Settings, choose offline recognition and import the `.vrcar` files. Photos stay on the device in offline mode.
-- **Android Enhanced** accepts [384 for live focus](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/yolo11n_seg_384.onnx) and [640 for photos](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/yolo11n_seg_640.onnx). Under Scanner Settings → Vehicle outlines, choose **Import .onnx files**. These models detect and outline vehicles. Make and model identification still requires a network service.
+Stations follow a continuous timeline. Switching back brings you to the current program. GTA VI also has seven on-demand podcasts with seeking and pause/resume.
 
-Cloud recognition sends a compressed photo to a service you configure. [Setup guide in Chinese](docs/WAINK_SCANNER_GUIDE.md) · [Model sources and licenses](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/MODEL-NOTICES.txt)
+- Adjust tuning effects, DJ voice-over mixing and automatic volume leveling in Settings.
+- Set a sleep timer for 15, 30, 45, 60 or 90 minutes, or choose a custom duration from 1 to 480 minutes. Playback fades out at the end.
+- Cache stations manually, import audio packs or configure your own source. [Audio source guide](docs/CUSTOM_SOURCE_GUIDE.md)
+
+## iPhone and iPad
+
+The home playback bar keeps the current station within reach while browsing other games. Lock-screen artwork, Dynamic Island and headset controls are supported. Landscape mode rearranges the wheel and program information.
+
+<p align="center">
+  <img src="docs/screenshots/ios-carousel.jpg" alt="iOS station carousel" width="30%" />
+  <img src="docs/screenshots/ios-wheel.jpg" alt="iOS classic station wheel" width="30%" />
+</p>
+
+![iOS landscape wheel and program information](docs/screenshots/ios-landscape-tested.jpg)
+
+Podcasts and custom stations support pausing, resuming, seeking and skipping forward or backward.
+
+![iOS podcast and custom station playback controls](docs/screenshots/ios-playback-tested.jpg)
 
 <details>
-<summary>View scanner settings and sample results</summary>
+<summary>Page previews and favorites</summary>
 
-![iOS model settings, offline result and example online vehicle card](docs/screenshots/ios-scanner-19.jpg)
+<p align="center">
+  <img src="docs/screenshots/ios-preview-tested.jpg" alt="iOS page preview and current playback" width="35%" />
+  <img src="docs/screenshots/ios-favorites-tested.jpg" alt="iOS favorites and radio toggle" width="35%" />
+</p>
+
+These playback screenshots were captured with local silent samples in the v1.0.18 simulator build. Scanner screenshots appear below.
 
 </details>
 
-## Mac and Windows
+## WAiNK scanner
 
-Enable the mini player, favorites wheel and Game Mode independently under **Desktop & Games**. Open favorites with `Option + Shift + R` on Mac or `Alt + Shift + R` on Windows. Use the arrow keys or scroll to select, then press Return to tune in.
+Open the scanner from the top right of the game home screen. Aim at a vehicle and hold to scan, or choose a photo. The six-petal animation stays in place while the scanner traces the body. On a slow connection, the completed mask and scanning sound remain until a result, cancellation or error.
 
-![Mac favorites wheel with cover and compact mini player layouts](docs/screenshots/mac-desktop-19.jpg)
+The vehicle card sits at the bottom right. Online recognition supports original and parody brand marks. Swipe the card or tap R3 to view details and the estimate. Sale value, registration fee and security status are game simulations.
 
-[Desktop controls](docs/USER_GUIDE.md#桌面快捷键) · [Self Radio](docs/USER_GUIDE.md#自建电台) · [Custom sources](docs/CUSTOM_SOURCE_GUIDE.md) · [Phone screenshots](docs/USER_GUIDE.md#手机与平板)
+![iOS offline model settings, offline recognition and online vehicle card](docs/screenshots/ios-scanner-19.jpg)
+
+### Offline recognition on iOS
+
+Download [SigLIP · 96.9 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-SigLIP-v1.vrcar) or [EfficientNet-B4 · 67.6 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-VehicleClassifier-v1.vrcar). Import the `.vrcar` file under WAiNK → Settings → Offline Recognition. Either model can be used on its own, or both can rank candidates together. iOS uses Vision for outlines and requires no segmentation download.
+
+### Offline recognition on Android
+
+Install **Enhanced**, select Offline in WAiNK → Settings, and choose Import .onnx files.
+
+| Model | Download | Use |
+| --- | --- | --- |
+| SigLIP | [96.5 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-Android-SigLIP-v1.onnx) | Works on its own, start here |
+| EfficientNet-B4 | [34.8 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-Android-VehicleClassifier-v1.onnx) | Vehicle classification, requires SigLIP or either YOLO model |
+| YOLO 384 | [3.3 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/yolo11n_seg_384.onnx) | Live vehicle detection, focus and photo outlines |
+| YOLO 640 | [3.4 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/yolo11n_seg_640.onnx) | Outlines for captured and imported photos |
+
+Import multiple files at once. With both classifiers installed, their candidates are ranked together. YOLO detects vehicles and extracts outlines. B4 needs SigLIP or either YOLO model to reject scenes without a vehicle.
+
+![Android Enhanced model import and recognition with airplane mode enabled](docs/screenshots/android-models-19.jpg)
+
+Offline results show the make, model, estimated model years and alternatives. Photos stay on the device, with no automatic cloud fallback. Recognition can be wrong, particularly for vehicles missing from the candidate list. Download `.vrcar` files for iOS and `.onnx` files for Android.
+
+Online recognition requires a service you configure and sends compressed photos to that service. Original logos load by brand, with a local fallback. Parody marks are drawn on the device.
+
+[Model import and cloud setup](docs/WAINK_SCANNER_GUIDE.md) · [Model sources and licenses](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/MODEL-NOTICES.txt)
 
 <details>
-<summary>Build locally</summary>
+<summary>Earlier scanner interface</summary>
 
-### iOS (Xcode + XcodeGen)
-
-```bash
-brew install xcodegen
-xcodegen generate
-open GTA6Radio.xcodeproj
-```
-
-Select your personal or developer Team under **Signing & Capabilities** and run on a device or simulator.
-
-### Android (Gradle / JDK 17)
-
-```bash
-cd android
-./gradlew testReleaseUnitTest assembleRelease
-```
-
-For the enhanced build, run `./gradlew testReleaseUnitTest assembleRelease -PwithVehicleModel=true` inside `android/`. Download the weights separately.
-
-### macOS (Xcode + XcodeGen, builds `.dmg`)
-
-```bash
-brew install xcodegen
-./macos/build_dmg.sh
-# Output: build/Vice Radio.app & build/ViceRadio-macOS.dmg
-```
-
-### Windows (PowerShell, no extra SDK required)
-
-Uses the built-in Windows `.NET Framework 4.8` compiler, fetches WebView2 automatically on first build, and reuses shared assets from `GTA6Radio/Resources/`.
-
-```powershell
-cd windows
-powershell -ExecutionPolicy Bypass -File .\build.ps1
-# Output: windows\dist\ViceRadio-Setup.exe
-```
+<img src="docs/screenshots/waink-scanner.jpg" alt="Earlier iOS WAiNK scanner interface" width="32%" />
 
 </details>
 
-## Credits and disclaimer
+## Android phones and tablets
 
-Developed by [PorkLegoGuy](https://github.com/PorkLegoGuy). Thanks to ShrikarT for [gta-radio-player](https://github.com/ShrikarT/gta-radio-player) and [gtamusic.fun](https://gtamusic.fun), which provided inspiration, metadata, some artwork and a backup test stream. [Credits](CREDITS.md) · [Community](https://linux.do/)
+The phone app includes carousel and wheel layouts, the home playback bar, podcasts, custom stations, notification controls and Bluetooth headset controls. Lite extracts outlines from photo edges and uses an online service for recognition. Enhanced can import the models above.
 
-Vice Radio is an unofficial, noncommercial fan project with no affiliation with or endorsement from Rockstar Games or Take-Two Interactive. The [MIT License](LICENSE) covers project code. Trademarks, artwork and third-party models remain subject to their respective rights and licenses. This repository contains no copyrighted game audio. Use only sources you have permission to play.
+<p align="center">
+  <img src="docs/screenshots/android-carousel.jpg" alt="Android station carousel" width="32%" />
+  <img src="docs/screenshots/android-wheel.jpg" alt="Android classic wheel" width="32%" />
+</p>
+
+## Make a station from your music
+
+**Self Radio** is available on all four main clients. Open Settings → Custom Local Stations, select a music folder or audio files, and set a name, logo and frequency. Choose shuffle or sequential playback.
+
+The player reads track names, artists, albums and embedded artwork. It can also use `cover.jpg` or `folder.png` from the folder. Supported formats depend on the platform decoder. [Self Radio guide](docs/USER_GUIDE.md#自建电台)
+
+## Mac
+
+Reveal the station carousel from the top of the screen, or hold `Option + R` to open the wheel. Open Desktop & Gaming from the menu bar to enable mini players, the favorites wheel and game mode.
+
+The mini player has bar and artwork layouts, with dragging, pinning, opacity and click-through controls. Press `Option + Shift + R` for the favorites wheel, use the arrows or scroll wheel to select, and Return to play. Game mode suspends hover activation and hides small windows on the same display as a full-screen application.
+
+![Mac favorites wheel and both mini player layouts](docs/screenshots/mac-desktop-19.jpg)
+
+## Windows
+
+Manage playback and settings from the system tray. Hold `Alt + R` to reveal stations and release to select. The horizontal layout can slide down from the screen top. Multiple monitors, global shortcuts and custom stations are supported.
+
+<p align="center">
+  <img src="docs/screenshots/windows-gta6-bar.jpg" alt="Windows station carousel at the top of the desktop" width="49%" />
+  <img src="docs/screenshots/windows-gta5-wheel.jpg" alt="Windows classic wheel on the desktop" width="49%" />
+</p>
+
+v1.0.19 adds mini players, the favorites wheel and game mode under Desktop & Gaming. Press `Alt + Shift + R` to open favorites. [Desktop shortcuts and settings](docs/USER_GUIDE.md#桌面快捷键)
+
+## Android car app
+
+The separate car app supports landscape and ultrawide screens, background playback, podcasts, sleep timers and custom stations. The bottom playback bar stays available when browsing other games. The car app has no scanner.
+
+![Android car app station carousel and radio/podcast tabs](docs/screenshots/car-radio.jpg)
+
+<p align="center">
+  <img src="docs/screenshots/car-home.jpg" alt="Car app GTA VI home" width="49%" />
+  <img src="docs/screenshots/car-now-playing.jpg" alt="Car app playback bar while browsing another game" width="49%" />
+</p>
+
+v1.0.19 enlarges the icon, scales the interface to the window and leaves space for system controls. It can update the v1.0.18 optimized car app directly. The earlier 39.8 MiB test app has a different signature. [Upgrade details](docs/USER_GUIDE.md#安卓车机版)
+
+<details>
+<summary>CarPlay development demo</summary>
+
+<img src="docs/screenshots/carplay-demo.jpg" alt="CarPlay development demo in a car" width="70%" />
+
+The repository retains the [CarPlay interface code](GTA6Radio/CarPlay/CarPlaySceneDelegate.swift). CarPlay is disabled in the default iOS project. This image shows a development demo.
+
+</details>
+
+## Source and documentation
+
+[User guide](docs/USER_GUIDE.md) · [Audio sources](docs/CUSTOM_SOURCE_GUIDE.md) · [Scanner and models](docs/WAINK_SCANNER_GUIDE.md) · [Building locally](docs/USER_GUIDE.md#本地编译) · [Client source for this update](https://github.com/PorkLegoGuy/GTA6Radio/tree/8076743d62ae6cf010ad5de3799e9db2ba978da1) · [Source ZIP](https://github.com/PorkLegoGuy/GTA6Radio/archive/8076743d62ae6cf010ad5de3799e9db2ba978da1.zip)
+
+The v1.0.19 tag retains the original Windows release commit. Use the source links above or `main` for the mobile and Mac updates.
+
+## Credits and license
+
+Developed by [PorkLegoGuy](https://github.com/PorkLegoGuy). Thanks to ShrikarT's [gta-radio-player](https://github.com/ShrikarT/gta-radio-player) and [gtamusic.fun](https://gtamusic.fun) for inspiration, metadata, some station artwork and backup test streams. Early development used Google Antigravity and Gemini. [Full credits](CREDITS.md) · [Community](https://linux.do/)
+
+Vice Radio is an unofficial, non-commercial fan project with no affiliation with or endorsement by Rockstar Games or Take-Two Interactive. Code is available under the [MIT License](LICENSE). Trademarks, artwork and third-party models belong to their respective owners and retain their own licenses. The repository contains no copyrighted game audio. Use audio sources you have permission to use.

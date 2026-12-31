@@ -1,66 +1,169 @@
 # Vice Radio
 
-**12 部作品 · 159 个电台 · 7 档播客**　 [English](README.en.md) · [更新日志](RELEASE_NOTES.md) · [使用手册](docs/USER_GUIDE.md) · [反馈问题](https://github.com/PorkLegoGuy/GTA6Radio/issues)
+在手机和电脑上听 GTA 电台。横排台标、经典轮盘，也可以放进自己的音乐。
 
-从初代 GTA 到 GTA VI，用横排台标或经典轮盘选台。切走时电台继续播，切回来就能听到此刻的节目。也可以把自己的音乐文件夹做成一座电台。
+[English](README.en.md) · [下载](#下载安装) · [望尻相机](#望尻相机) · [使用手册](docs/USER_GUIDE.md) · [更新记录](RELEASE_NOTES.md) · [反馈问题](https://github.com/PorkLegoGuy/GTA6Radio/issues)
 
-## 下载 v1.0.19
+![iOS 首页、横排选台、经典轮盘与首页播放条](docs/screenshots/ios-radio-tested.jpg)
 
-| 平台 | 下载安装包 | 安装提示 |
+## 下载安装
+
+当前版本 **v1.0.19**。本次更新了望尻相机，iOS 和 Android 增强版都能导入模型离线识车。Mac 与 Windows 加入了迷你播放器、跨作品收藏轮盘和游戏免打扰。
+
+| 平台 | 下载 | 安装说明 |
 | --- | --- | --- |
-| Android 8+ 手机、平板 | [轻量版 APK · 24.5 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-Android-Lite-test.apk) | 日常使用选这个。拍摄后直接描出车身轮廓 |
-| Android 8+ 手机、平板 | [增强版 APK · 37.2 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-Android-Enhanced-test.apk) | 可导入 384 / 640 分割模型，支持实时对焦和精细轮廓 |
-| Android 8+ 车机 | [独立车机版 APK · 23.7 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadioCar-v1.0.19-optimized.apk) | 适配横屏和超宽屏，可直接覆盖 v1.0.18 车机精简版 |
-| iPhone、iPad · 系统 17+ | [未签名 IPA · 24.5 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-iOS-unsigned.ipa) | 需自行签名。系统提取车身轮廓，可选离线识车 |
-| Mac · macOS 14+，Apple 芯片 | [DMG · 9.6 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-macOS-arm64-adhoc.dmg) | 拖入「应用程序」。ad hoc 签名，未公证 |
-| Windows 10 / 11 · x64、ARM64 | [安装程序 · 12.0 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-Setup.exe) | 运行 EXE 覆盖更新 |
+| **iPhone / iPad** · iOS 17+ | [IPA · 24.5 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-iOS-unsigned.ipa) | 未签名，需自行签名安装 |
+| Android 手机 / 平板 · Android 8+ | [轻量版 · 24.5 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-Android-Lite-test.apk) | 听电台、拍照描边与联网识车 |
+| Android 手机 / 平板 · Android 8+ | [增强版 · 37.2 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-Android-Enhanced-test.apk) | 增加模型导入、离线识车和实时车辆检测 |
+| Mac · macOS 14+，Apple 芯片 | [DMG · 9.6 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-macOS-arm64-adhoc.dmg) | 拖入「应用程序」，ad hoc 签名、未公证 |
+| Windows 10 / 11 · x64、ARM64 | [安装程序 · 12.0 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-Setup.exe) | 运行 EXE 安装或覆盖更新 |
+| Android 车机 · Android 8+ | [独立车机版 · 23.7 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadioCar-v1.0.19-optimized.apk) | 横屏与超宽屏适配，可与手机版共存 |
 
-两款手机 APK 均为 ARM 32 / 64 位通用包，使用调试签名，任选其一。四个可选模型均单独下载。[所有附件与历史版本](https://github.com/PorkLegoGuy/GTA6Radio/releases) · [车机版校验值](docs/USER_GUIDE.md#安卓车机版) · [其他附件校验值](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/SHA256SUMS)
+Android 手机版已更新到构建 25，沿用原测试签名。轻量版和增强版使用同一包名，选一个安装即可。模型不占安装包体积，用到时再下载。
+
+[全部附件与历史版本](https://github.com/PorkLegoGuy/GTA6Radio/releases) · [SHA-256 校验表](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/SHA256SUMS) · [各平台安装说明](docs/USER_GUIDE.md)
+
+## 选台与收听
+
+收录 **12 部作品、159 个电台**，从初代 GTA 到 GTA VI。左右滑动切换作品，在横排电台条和经典轮盘之间选择习惯的操作方式。点当前台标开关广播，收藏后可以只看常听的台。
+
+电台按时间轴播放，切走后节目继续走。回来时听到的是当前节目。GTA VI 另有 7 档播客，可以从头播放、暂停续播和拖动进度。
+
+- 切台调频声、DJ 串场混音、自动音量均衡均可在设置中调整。
+- 定时关闭可选 15、30、45、60、90 分钟，也可自定义 1 至 480 分钟，到时渐弱停止。
+- 支持手动缓存电台、导入音频包和自定义音源。[音源设置](docs/CUSTOM_SOURCE_GUIDE.md)
+
+## iPhone 与 iPad
+
+首页底部保留当前播放条，浏览其他作品时也能暂停、切台或回到播放页。支持锁屏封面、灵动岛和耳机控制。横屏会重新安排轮盘与节目信息。
+
+<p align="center">
+  <img src="docs/screenshots/ios-carousel.jpg" alt="iOS 横排选台" width="30%" />
+  <img src="docs/screenshots/ios-wheel.jpg" alt="iOS 经典轮盘" width="30%" />
+</p>
+
+![iOS 横屏轮盘与曲目信息](docs/screenshots/ios-landscape-tested.jpg)
+
+播客、自建电台都可以暂停、续播和快进快退。下图展示了播放页操作。
+
+![iOS 播客与自建电台播放操作](docs/screenshots/ios-playback-tested.jpg)
+
+<details>
+<summary>查看页面预览与收藏筛选</summary>
+
+<p align="center">
+  <img src="docs/screenshots/ios-preview-tested.jpg" alt="iOS 页面预览和当前播放状态" width="35%" />
+  <img src="docs/screenshots/ios-favorites-tested.jpg" alt="iOS 收藏筛选与电台开关" width="35%" />
+</p>
+
+这些播放截图来自 v1.0.18 的模拟器测试，使用本地静音样本。相机截图见下一节。
+
+</details>
+
+## 望尻相机
+
+从作品首页右上角进入。对准车辆后长按扫描，也能从相册选图。保留六瓣动画，车身轮廓会逐段描出。网络慢时，完整遮罩和扫描声会一直保留到返回结果、取消或出错。
+
+车辆卡放在右下角。联网模式可以切换原厂与恶搞车标，左右滑动或点 R3 查看车辆资料和估价。出售价值、登记费用与安防状态用于游戏模拟。
+
+![iOS 离线模型设置、离线识车与联网车辆卡](docs/screenshots/ios-scanner-19.jpg)
+
+### iOS 离线识车
+
+下载 [SigLIP · 96.9 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-SigLIP-v1.vrcar) 或 [EfficientNet-B4 · 67.6 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-VehicleClassifier-v1.vrcar)，在「望尻相机 → 设置 → 离线识车」导入 `.vrcar`。可单独安装，也可同时使用两款。iOS 用系统 Vision 提取轮廓，无需下载分割模型。
+
+### Android 离线识车
+
+安装上面的**增强版**，在「望尻相机 → 设置」切到「离线识车」，点击「从文件导入 .onnx」。
+
+| 模型 | 下载 | 怎么选 |
+| --- | --- | --- |
+| SigLIP | [96.5 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-Android-SigLIP-v1.onnx) | 单独安装就能识车，先试这款 |
+| EfficientNet-B4 | [34.8 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-Android-VehicleClassifier-v1.onnx) | 搭配 SigLIP 或任一 YOLO 模型，用于车型匹配 |
+| YOLO 384 | [3.3 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/yolo11n_seg_384.onnx) | 实时检测车辆、对焦和拍照轮廓 |
+| YOLO 640 | [3.4 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/yolo11n_seg_640.onnx) | 拍照与相册图片的车身轮廓 |
+
+可以一次导入多份文件，两款车型模型同时安装时会合并排序。YOLO 负责找车和提取轮廓。选择 B4 时，需要同时装 SigLIP 或任一 YOLO，避免把没有车辆的画面也猜成车。
+
+![Android 增强版模型导入与飞行模式下的识车结果](docs/screenshots/android-models-19.jpg)
+
+离线结果显示品牌、车型、参考年份和备选车型，照片只在本机处理，也不会自动切到云端。车型和年份可能猜错，未收录的车辆可能匹配到相似车型。iOS 的 `.vrcar` 与 Android 的 `.onnx` 请按平台下载。
+
+联网识车需自行配置服务，压缩照片会发给你选择的服务商。原厂车标按品牌加载，失败时显示本地图形，恶搞车标在设备上绘制。
+
+[模型导入与云端配置](docs/WAINK_SCANNER_GUIDE.md) · [模型来源与许可](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/MODEL-NOTICES.txt)
+
+<details>
+<summary>查看早期相机界面</summary>
+
+<img src="docs/screenshots/waink-scanner.jpg" alt="早期 iOS 望尻相机界面" width="32%" />
+
+</details>
+
+## Android 手机与平板
+
+支持横排和轮盘选台、首页播放条、播客、自建电台、通知栏与蓝牙耳机控制。轻量版拍照后按图像边缘描出轮廓，识车需要联网。增强版可按需导入上面的模型。
+
+<p align="center">
+  <img src="docs/screenshots/android-carousel.jpg" alt="Android 横排选台" width="32%" />
+  <img src="docs/screenshots/android-wheel.jpg" alt="Android 经典轮盘" width="32%" />
+</p>
+
+## 把自己的音乐做成电台
+
+四个主客户端都支持 **Self Radio**。在「设置 → 自建本地电台」新建电台，选择音乐文件夹或多首音频，填上名称、台标和频率。可以随机轮播，也可以按顺序播放。
+
+播放器会读取歌名、歌手、专辑和内嵌封面，也能使用文件夹里的 `cover.jpg` 或 `folder.png`。支持的格式取决于平台解码能力。[自建电台操作说明](docs/USER_GUIDE.md#自建电台)
+
+## Mac
+
+可从屏幕顶部呼出横排电台条，或长按 `Option + R` 打开轮盘。在菜单栏的「桌面与游戏」中，还能开启迷你播放器、跨作品收藏轮盘和游戏免打扰。
+
+迷你播放器有横条与封面两种布局，能拖动、置顶、调透明度和开启鼠标穿透。收藏轮盘沿用已有星标，按 `Option + Shift + R` 打开，用方向键或滚轮选择，回车收听。游戏免打扰会暂停顶部悬停呼出，全屏时自动收起同屏小窗。
+
+![Mac 跨作品收藏轮盘与两种迷你播放器](docs/screenshots/mac-desktop-19.jpg)
+
+## Windows
+
+从系统托盘管理播放和设置。长按 `Alt + R` 呼出电台，松开选台。横排模式也可以从屏幕顶部滑出。支持多显示器、全局快捷键和自建电台。
+
+<p align="center">
+  <img src="docs/screenshots/windows-gta6-bar.jpg" alt="Windows 桌面顶部的横排电台条" width="49%" />
+  <img src="docs/screenshots/windows-gta5-wheel.jpg" alt="Windows 桌面的经典轮盘" width="49%" />
+</p>
+
+v1.0.19 可从「桌面与游戏」开启迷你播放器、跨作品收藏轮盘和游戏免打扰。按 `Alt + Shift + R` 打开收藏轮盘。[桌面快捷键与设置](docs/USER_GUIDE.md#桌面快捷键)
 
 ## 安卓车机版
 
-v1.0.19 放大了桌面图标，并按车机窗口大小调整首页的标志、文字和按钮。右上角的设置按钮向下移，为通知栏留出空间。超宽屏底部也为车机控制栏预留了位置。
+独立车机版适配横屏和超宽屏，支持后台播放、播客、定时关闭与自建电台。浏览其他作品时，底部播放条仍能控制当前电台。车机版不包含相机功能。
 
-车机版可与手机版共存，不含相机功能。早期 39.8 MiB 测试版签名不同，卸载前请先查看[安装与升级说明](docs/USER_GUIDE.md#安卓车机版)。
-
-<details>
-<summary>查看车机界面 · 作品首页、横排选台与播放条</summary>
-
-![车机横排选台界面，顶部可切换直播电台与播客点播](docs/screenshots/car-radio.jpg)
+![安卓车机横排选台与直播、播客切换](docs/screenshots/car-radio.jpg)
 
 <p align="center">
-  <img src="docs/screenshots/car-home.jpg" alt="车机版 GTA VI 首页" width="49%" />
-  <img src="docs/screenshots/car-now-playing.jpg" alt="浏览初代 GTA 时，底部播放条仍显示正在播放的 Cocoteo FM" width="49%" />
+  <img src="docs/screenshots/car-home.jpg" alt="车机 GTA VI 首页" width="49%" />
+  <img src="docs/screenshots/car-now-playing.jpg" alt="车机浏览其他作品时保留当前播放条" width="49%" />
 </p>
 
-</details>
-
-## 望尻相机重大更新
-
-车身轮廓逐段亮起。等网络返回结果时，完整遮罩和扫描声会保留到识别结束。右下角的车辆卡新增登记费用，左右滑动可查看估价。金额和安防状态仅供游戏模拟。
-
-- **iOS 离线识车**　下载 [EfficientNet-B4](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-VehicleClassifier-v1.vrcar) 或 [SigLIP](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-SigLIP-v1.vrcar)，在「望尻相机 → 设置 → 离线识车」导入 `.vrcar`。可同时使用两款，照片留在设备上。
-- **Android 车身分割**　在增强版「望尻相机 → 设置 → 车身分割」导入 [384 实时对焦](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/yolo11n_seg_384.onnx) 或 [640 照片轮廓](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/yolo11n_seg_640.onnx)。支持一次导入两款。识别品牌和车型仍需联网。
-
-公共版使用云端识车需自行设置服务，扫描时会发送压缩照片。[如何导入模型和配置云端](docs/WAINK_SCANNER_GUIDE.md) · [模型来源与许可](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/MODEL-NOTICES.txt)
+v1.0.19 放大了图标，按窗口大小调整界面，为通知栏和底部控制栏留出位置。可直接覆盖 v1.0.18 车机精简版。早期 39.8 MiB 测试版签名不同，安装前请查看[升级说明](docs/USER_GUIDE.md#安卓车机版)。
 
 <details>
-<summary>查看手机界面 · 离线识车与联网结果卡</summary>
+<summary>CarPlay 开发演示</summary>
 
-![左为离线模型设置，中为离线识别结果，右为联网车辆卡示例](docs/screenshots/ios-scanner-19.jpg)
+<img src="docs/screenshots/carplay-demo.jpg" alt="CarPlay 实车开发演示" width="70%" />
+
+仓库保留了 [CarPlay 界面代码](GTA6Radio/CarPlay/CarPlaySceneDelegate.swift)，默认 iOS 工程未启用 CarPlay。图中为开发演示。
 
 </details>
 
-## Mac 与 Windows
+## 源码与文档
 
-在「桌面与游戏」中分别开启迷你播放器、跨作品收藏轮盘和游戏免打扰。Mac 按 `Option + Shift + R`，Windows 按 `Alt + Shift + R` 打开收藏轮盘。用方向键或滚轮选择，回车收听。
+[使用手册](docs/USER_GUIDE.md) · [自定义音源](docs/CUSTOM_SOURCE_GUIDE.md) · [相机与模型](docs/WAINK_SCANNER_GUIDE.md) · [本地编译](docs/USER_GUIDE.md#本地编译) · [本次客户端源码](https://github.com/PorkLegoGuy/GTA6Radio/tree/8076743d62ae6cf010ad5de3799e9db2ba978da1) · [源码 ZIP](https://github.com/PorkLegoGuy/GTA6Radio/archive/8076743d62ae6cf010ad5de3799e9db2ba978da1.zip)
 
-![Mac 跨作品收藏轮盘和迷你播放器的封面、横条两种布局](docs/screenshots/mac-desktop-19.jpg)
-
-[桌面快捷键](docs/USER_GUIDE.md#桌面快捷键) · [自建电台](docs/USER_GUIDE.md#自建电台) · [自定义音源](docs/CUSTOM_SOURCE_GUIDE.md) · [手机截图](docs/USER_GUIDE.md#手机与平板) · [本地编译](docs/USER_GUIDE.md#本地编译)
+v1.0.19 的标签沿用 Windows 首发提交。本次手机与 Mac 功能的源码请使用上方链接或 `main` 分支。
 
 ## 致谢与声明
 
 由 [PorkLegoGuy](https://github.com/PorkLegoGuy) 开发。感谢 ShrikarT 的 [gta-radio-player](https://github.com/ShrikarT/gta-radio-player) 与 [gtamusic.fun](https://gtamusic.fun) 提供灵感、元数据、部分台标和备用测试音源。早期开发使用 Google Antigravity 与 Gemini 辅助。[完整致谢](CREDITS.md) · [社区交流](https://linux.do/)
 
-Vice Radio 是非官方、非商业的粉丝项目，与 Rockstar Games、Take-Two Interactive 无隶属或背书关系。项目代码使用 [MIT 许可证](LICENSE)。商标、图片和第三方模型归各自权利人所有，另受各自许可约束。仓库不含受版权保护的游戏音频，请仅使用有权使用的音源。
+Vice Radio 是非官方、非商业的粉丝项目，与 Rockstar Games、Take-Two Interactive 无隶属或背书关系。代码使用 [MIT 许可证](LICENSE)。商标、图片和第三方模型归各自权利人所有，另受各自许可约束。仓库不含受版权保护的游戏音频，请仅使用有权使用的音源。
