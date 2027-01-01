@@ -166,3 +166,11 @@ The v1.0.19 tag retains the original Windows release commit. Use the source link
 Developed by [PorkLegoGuy](https://github.com/PorkLegoGuy). Thanks to ShrikarT's [gta-radio-player](https://github.com/ShrikarT/gta-radio-player) and [gtamusic.fun](https://gtamusic.fun) for inspiration, metadata, some station artwork and backup test streams. Early development used Google Antigravity and Gemini. [Full credits](CREDITS.md) · [Community](https://linux.do/)
 
 Vice Radio is an unofficial, non-commercial fan project with no affiliation with or endorsement by Rockstar Games or Take-Two Interactive. Code is available under the [MIT License](LICENSE). Trademarks, artwork and third-party models belong to their respective owners and retain their own licenses. The repository contains no copyrighted game audio. Use audio sources you have permission to use.
+
+## Support me with a cola 🥤
+
+If Vice Radio has been useful to you, you're welcome to buy me a cola to support ongoing maintenance and improvements. Donations are optional and do not affect use of the app.
+
+| Alipay | WeChat Pay | USDT (TRC20) |
+| :---: | :---: | :---: |
+| <img src="docs/support/alipay.png" alt="Alipay donation QR code" width="180"> | <img src="docs/support/wechat.png" alt="WeChat Pay donation QR code" width="180"> | <img src="docs/support/usdt-trc20.png" alt="USDT TRC20 donation QR code" width="180"> |

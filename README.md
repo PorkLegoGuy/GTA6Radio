@@ -166,3 +166,11 @@ v1.0.19 的标签沿用 Windows 首发提交。本次手机与 Mac 功能的源�
 由 [PorkLegoGuy](https://github.com/PorkLegoGuy) 开发。感谢 ShrikarT 的 [gta-radio-player](https://github.com/ShrikarT/gta-radio-player) 与 [gtamusic.fun](https://gtamusic.fun) 提供灵感、元数据、部分台标和备用测试音源。早期开发使用 Google Antigravity 与 Gemini 辅助。[完整致谢](CREDITS.md) · [社区交流](https://linux.do/)
 
 Vice Radio 是非官方、非商业的粉丝项目，与 Rockstar Games、Take-Two Interactive 无隶属或背书关系。代码使用 [MIT 许可证](LICENSE)。商标、图片和第三方模型归各自权利人所有，另受各自许可约束。仓库不含受版权保护的游戏音频，请仅使用有权使用的音源。
+
+## 支持我，请我喝可乐 🥤
+
+如果 Vice Radio 对你有帮助，欢迎自愿请我喝一瓶可乐，支持后续维护与改进。赞助不影响使用。
+
+| 支付宝 | 微信支付 | USDT（TRC20） |
+| :---: | :---: | :---: |
+| <img src="docs/support/alipay.png" alt="支付宝收款二维码" width="180"> | <img src="docs/support/wechat.png" alt="微信支付收款二维码" width="180"> | <img src="docs/support/usdt-trc20.png" alt="USDT TRC20 收款二维码" width="180"> |
