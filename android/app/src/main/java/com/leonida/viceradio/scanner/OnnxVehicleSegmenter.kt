@@ -22,7 +22,16 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import android.net.Uri
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.update
 import java.io.File
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.nio.FloatBuffer
@@ -52,6 +61,10 @@ internal object OnnxVehicleSegmenter : VehicleSegmenter {
 
     private val sessionLock = Any()
     private val modelMutex = Mutex()
+    private val downloadScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val downloadGate = Any()
+    private var downloadJob: Job? = null
+    @Volatile private var downloadConnection: HttpURLConnection? = null
     private var ortEnv: OrtEnvironment? = null
     private val sessions = mutableMapOf<Int, OrtSession>()
 
@@ -109,12 +122,97 @@ internal object OnnxVehicleSegmenter : VehicleSegmenter {
     override suspend fun refreshState(context: Context) = withContext(Dispatchers.IO) {
         modelMutex.withLock {
             if (checkedOnDisk) return@withLock
+            // A process exit may interrupt finally. Discard incomplete previous downloads on startup.
+            directory(context).listFiles()?.filter { it.name.startsWith("download-") && it.name.endsWith(".part") }
+                ?.forEach { it.delete() }
             val installed = VehicleModel.entries.filterTo(mutableSetOf()) { model ->
                 val path = file(context, model)
                 path.isFile && runCatching { path.inputStream().use { VehicleModelFile.read(it) } == model }.getOrDefault(false)
             }
-            _uiState.value = SegmenterUiState(installed)
+            _uiState.update { it.copy(installed = installed) }
             checkedOnDisk = true
+        }
+    }
+
+    override fun downloadModel(context: Context, model: VehicleModel, isChinese: Boolean) {
+        val app = context.applicationContext
+        synchronized(downloadGate) {
+            if (downloadJob != null || _uiState.value.busy || model in _uiState.value.installed) return
+            _uiState.update { it.copy(download = VehicleModelDownload(model), statusMessage = null) }
+            var message = if (isChinese) "下载失败，请检查网络和可用空间后重试，也可从文件导入。"
+                else "Download failed. Check your connection and free storage, then retry or import a file."
+            val job = downloadScope.launch(start = CoroutineStart.LAZY) {
+                var partial: File? = null
+                try {
+                    refreshState(app)
+                    if (model !in _uiState.value.installed) {
+                        val dir = directory(app).apply { mkdirs() }
+                        if (dir.usableSpace < model.asset.bytes + 8 * 1024 * 1024) {
+                            message = if (isChinese) "可用空间不足，请清理后重试。" else "Not enough free storage. Free space and retry."
+                            throw IOException("Storage")
+                        }
+                        val staging = File.createTempFile("download-", ".part", dir)
+                        partial = staging
+                        val connection = VehicleModelTransfer.open(URL(model.downloadURL), { downloadConnection = it }, { ensureActive() })
+                        try {
+                            val length = connection.contentLengthLong
+                            require(length < 0 || length == model.asset.bytes)
+                            var lastProgress = 0L
+                            connection.inputStream.use { input ->
+                                staging.outputStream().use { output ->
+                                    VehicleModelTransfer.copy(input, output, model, { received ->
+                                        if (received - lastProgress >= 256 * 1024 || received == model.asset.bytes) {
+                                            lastProgress = received
+                                            _uiState.update { it.copy(download = VehicleModelDownload(model, received)) }
+                                        }
+                                    }, { ensureActive() })
+                                }
+                            }
+                        } finally { connection.disconnect() }
+                        ensureActive()
+                        _uiState.update { it.copy(download = VehicleModelDownload(model, model.asset.bytes, installing = true)) }
+                        modelMutex.withLock {
+                            activate(app, staging, model) { ensureActive() }
+                        }
+                    }
+                    message = if (isChinese) "已安装 " + model.title else "Installed " + model.title
+                } catch (_: CancellationException) {
+                    message = if (isChinese) "已取消下载" else "Download cancelled"
+                } catch (_: IllegalArgumentException) {
+                    message = if (isChinese) "模型校验失败，请重新下载，也可从文件导入。"
+                        else "Model verification failed. Download again or import a file."
+                } catch (_: Exception) {
+                    // Keep existing models. Do not expose response bodies or redirected download URLs.
+                } catch (_: OutOfMemoryError) {
+                    message = if (isChinese) "内存不足，请关闭其他应用后重试。" else "Not enough memory. Close other apps and retry."
+                } finally {
+                    partial?.delete()
+                    downloadConnection = null
+                }
+            }
+            downloadJob = job
+            // Completion also runs if cancelled before the coroutine body gets its first IO turn.
+            job.invokeOnCompletion { cause ->
+                synchronized(downloadGate) {
+                    if (downloadJob === job) {
+                        downloadJob = null
+                        val note = if (cause is CancellationException) {
+                            if (isChinese) "已取消下载" else "Download cancelled"
+                        } else message
+                        _uiState.update { it.copy(download = null, statusMessage = note) }
+                    }
+                }
+            }
+            job.start()
+        }
+    }
+
+    override fun cancelDownload() {
+        synchronized(downloadGate) {
+            if (_uiState.value.download?.installing != false) return
+            downloadJob?.cancel()
+            val connection = downloadConnection
+            downloadScope.launch { connection?.disconnect() }
         }
     }
 
@@ -220,27 +318,36 @@ internal object OnnxVehicleSegmenter : VehicleSegmenter {
             val model = requireNotNull(context.contentResolver.openInputStream(uri)).use { input ->
                 partial.outputStream().use { output -> VehicleModelFile.read(input, output) }
             }
-            synchronized(sessionLock) {
-                // Validate on this device before replacing a working model.
-                open(partial).use {
-                    if (model.classifier) labels(it, model)
-                    else check(it.numInputs == 1L && it.numOutputs == 2L)
-                }
-                Files.move(partial.toPath(), file(context, model).toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-                sessions.remove(model.side)?.close()
-                _uiState.value = _uiState.value.copy(installed = _uiState.value.installed + model)
-            }
+            activate(context, partial, model)
             return model
         } finally {
             partial.delete()
         }
     }
 
+    private fun activate(context: Context, partial: File, model: VehicleModel, checkActive: () -> Unit = {}) {
+        synchronized(sessionLock) {
+            // Validate on this device before replacing a working model.
+            open(partial).use {
+                if (model.classifier) labels(it, model)
+                else check(it.numInputs == 1L && it.numOutputs == 2L)
+            }
+            checkActive()
+            Files.move(partial.toPath(), file(context, model).toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            sessions.remove(model.side)?.close()
+            _uiState.update { it.copy(installed = it.installed + model) }
+        }
+    }
+
     override suspend fun importModels(context: Context, uris: List<Uri>, isChinese: Boolean) = withContext(Dispatchers.IO) {
         modelMutex.withLock {
+            val reserved = synchronized(downloadGate) {
+                if (_uiState.value.download != null || _uiState.value.busy) false
+                else { _uiState.update { it.copy(busy = true, statusMessage = null) }; true }
+            }
+            if (!reserved) return@withLock
             val loaded = mutableSetOf<VehicleModel>()
             var failed = 0
-            _uiState.value = _uiState.value.copy(busy = true, statusMessage = null)
             try {
                 for (uri in uris.distinct()) {
                     try {
@@ -257,24 +364,28 @@ internal object OnnxVehicleSegmenter : VehicleSegmenter {
                     if (loaded.isNotEmpty()) add(if (isChinese) "已导入 $names" else "Imported $names")
                     if (failed > 0) add(if (isChinese) "$failed 个文件导入失败，请使用本版 .onnx 文件" else "$failed failed. Select .onnx files from this release.")
                 }.joinToString(" · ")
-                _uiState.value = _uiState.value.copy(busy = false, statusMessage = message)
+                _uiState.update { it.copy(busy = false, statusMessage = message) }
             }
         }
     }
 
     override suspend fun removeModel(context: Context, model: VehicleModel, isChinese: Boolean) = withContext(Dispatchers.IO) {
         modelMutex.withLock {
-            synchronized(sessionLock) {
+            val reserved = synchronized(downloadGate) {
+                if (_uiState.value.download != null || _uiState.value.busy) false
+                else { _uiState.update { it.copy(busy = true) }; true }
+            }
+            if (!reserved) return@withLock
+            try { synchronized(sessionLock) {
                 val path = file(context, model)
                 val removed = !path.exists() || path.delete()
                 if (removed) sessions.remove(model.side)?.close()
-                val current = _uiState.value.installed
-                _uiState.value = SegmenterUiState(if (removed) current - model else current, statusMessage = when {
+                _uiState.update { it.copy(installed = if (removed) it.installed - model else it.installed, statusMessage = when {
                     !removed -> if (isChinese) "移除失败" else "Could not remove model"
                     isChinese -> "已移除 " + model.title
                     else -> "Removed " + model.title
-                })
-            }
+                }) }
+            } } finally { _uiState.update { it.copy(busy = false) } }
         }
     }
 

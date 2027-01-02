@@ -723,7 +723,7 @@ struct BinocularScannerView: View {
             resetToAiming()
             showTemporaryBanner(
                 l10n.isChinese
-                    ? "请在相机设置中导入离线模型或配置云端识车"
+                    ? "请在相机设置中下载离线模型或配置云端识车"
                     : "Import an offline model or set up cloud recognition in scanner settings.",
                 durationSeconds: 3.0
             )

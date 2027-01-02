@@ -38,7 +38,7 @@ android {
         minSdk = 26
         targetSdk = 35
         testInstrumentationRunner = "android.test.InstrumentationTestRunner"
-        versionCode = 26
+        versionCode = 27
         versionName = "1.0.19"
         val scannerHost = (project.findProperty("VICE_SCANNER_HOST") as? String)?.trim().orEmpty()
         buildConfigField("String", "VICE_SCANNER_HOST", "\"$scannerHost\"")

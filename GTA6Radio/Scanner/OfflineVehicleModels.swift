@@ -11,6 +11,11 @@ actor OfflineVehicleModels {
         case classifier = "VehicleClassifier", siglip = "SigLIP"
         var side: Int { self == .classifier ? 380 : 224 }
         var title: String { self == .classifier ? "EfficientNet-B4" : "SigLIP" }
+        var downloadBytes: Int64 { self == .classifier ? 67_597_081 : 96_889_185 }
+        var downloadURL: URL {
+            URL(string: "https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-\(rawValue)-v1.vrcar")!
+        }
+        var downloadSize: String { self == .classifier ? "67.6 MB" : "96.9 MB" }
         // Pin the complete release files, including metadata and label order, before invoking Core ML.
         var digest: String {
             switch self {
@@ -44,7 +49,7 @@ actor OfflineVehicleModels {
     }
 
     @discardableResult
-    func install(_ file: URL) throws -> Kind {
+    func install(_ file: URL, expectedKind: Kind? = nil) throws -> Kind {
         let scoped = file.startAccessingSecurityScopedResource()
         defer { if scoped { file.stopAccessingSecurityScopedResource() } }
         let source = try FileHandle(forReadingFrom: file)
@@ -63,6 +68,7 @@ actor OfflineVehicleModels {
         guard (1...1_048_576).contains(size) else { throw Failure.invalidPack }
         let meta = try read(size)
         guard let header = try? JSONDecoder().decode(Header.self, from: meta),
+              expectedKind == nil || header.kind == expectedKind,
               header.sizes.count == (header.kind == .classifier ? 3 : 5),
               header.sizes.allSatisfy({ (1...110_000_000).contains($0) }),
               header.sizes.reduce(11 + size, +) == Int(length),

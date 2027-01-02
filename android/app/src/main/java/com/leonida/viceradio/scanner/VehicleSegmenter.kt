@@ -26,7 +26,8 @@ internal enum class VehicleModel(val title: String, val filename: String, val si
 internal data class SegmenterUiState(
     val installed: Set<VehicleModel> = emptySet(),
     val busy: Boolean = false,
-    val statusMessage: String? = null
+    val statusMessage: String? = null,
+    val download: VehicleModelDownload? = null
 ) {
     // B4 is a closed-set classifier. It needs a separate vehicle check to reject empty scenes.
     val offlineReady get() = VehicleModel.SIGLIP in installed ||
@@ -35,6 +36,8 @@ internal data class SegmenterUiState(
 
 internal interface VehicleSegmenter {
     val uiState: StateFlow<SegmenterUiState>
+    fun downloadModel(context: Context, model: VehicleModel, isChinese: Boolean)
+    fun cancelDownload()
     suspend fun refreshState(context: Context)
     fun segmentLive384(context: Context, bitmap: Bitmap): VehicleSegmentation?
     fun segmentStill(context: Context, bitmap: Bitmap): VehicleSegmentation?

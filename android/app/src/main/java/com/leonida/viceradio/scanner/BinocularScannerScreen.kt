@@ -58,6 +58,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -706,7 +707,7 @@ private fun launchIdentification(
                 onFrozen(null, null, null)
                 onPhase(ScanPhase.AIMING)
                 onError(when {
-                    offline -> if (isChinese) "请先导入离线识车模型" else "Import an offline model first."
+                    offline -> if (isChinese) "请先在设置中下载离线识车模型" else "Download an offline model in settings first."
                     else -> if (isChinese) "请先选择识车方式" else "Set up vehicle recognition first."
                 })
             }
@@ -1355,7 +1356,7 @@ fun ScannerSettingsSheet(
                         segmenter.importModels(context.applicationContext, uris, isChinese)
                     }
                 }
-                Text(if (isChinese) "可一次导入多份 Android .onnx 文件。两款车型模型同时安装时会合并排序。" else "Select multiple Android .onnx files at once. Both classifiers can rank matches together.",
+                Text(if (isChinese) "点击下载，完成后自动安装。只装一款识车模型可先选 SigLIP；两款同时安装时会合并排序。" else "Tap Download to install automatically. Start with SigLIP, or install both classifiers for combined ranking.",
                     color = LeonidaTheme.mutedIvory, fontSize = 12.sp)
                 for (model in VehicleModel.entries) {
                     if (model == VehicleModel.SIGLIP || model == VehicleModel.LIVE) {
@@ -1364,28 +1365,53 @@ fun ScannerSettingsSheet(
                             fontSize = 11.sp, fontWeight = FontWeight.Bold, color = LeonidaTheme.aquaTeal)
                     }
                     val installed = model in state.installed
+                    val transfer = state.download?.takeIf { it.model == model }
+                    val canChange = !state.busy && state.download == null
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically) {
-                        Text(model.title + "  ·  " + when {
-                            installed -> if (isChinese) "已安装" else "Installed"
-                            else -> if (isChinese) "未安装" else "Not installed"
-                        }, color = if (installed) LeonidaTheme.aquaTeal else LeonidaTheme.mutedIvory, fontSize = 12.sp)
-                        if (installed) Text(if (isChinese) "移除" else "Remove", color = LeonidaTheme.coralPink,
-                            modifier = Modifier.clickable(enabled = !state.busy) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(model.title, color = LeonidaTheme.warmIvory, fontSize = 13.sp)
+                            Text(String.format(java.util.Locale.US, "%.1f MB", model.asset.bytes / 1_000_000.0) + " · " + when {
+                                installed -> if (isChinese) "已安装" else "Installed"
+                                transfer?.installing == true -> if (isChinese) "正在安装…" else "Installing…"
+                                transfer != null -> if (isChinese) "正在下载" else "Downloading"
+                                else -> if (isChinese) "未安装" else "Not installed"
+                            }, color = if (installed) LeonidaTheme.aquaTeal else LeonidaTheme.mutedIvory, fontSize = 11.sp)
+                        }
+                        if (installed) Text(if (isChinese) "移除" else "Remove", color = LeonidaTheme.coralPink.copy(alpha = if (canChange) 1f else .45f),
+                            modifier = Modifier.clickable(enabled = canChange) {
                                 modelScope.launch { segmenter.removeModel(context.applicationContext, model, isChinese) }
                             }.padding(10.dp), fontSize = 13.sp)
+                        else if (transfer != null) {
+                            if (!transfer.installing) Text(if (isChinese) "取消" else "Cancel", color = LeonidaTheme.coralPink,
+                                modifier = Modifier.clickable { segmenter.cancelDownload() }.padding(10.dp), fontSize = 13.sp)
+                        } else Text(if (isChinese) "下载" else "Download", color = LeonidaTheme.aquaTeal.copy(alpha = if (canChange) 1f else .45f),
+                            modifier = Modifier.clickable(enabled = canChange) {
+                                segmenter.downloadModel(context.applicationContext, model, isChinese)
+                            }.padding(10.dp), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    }
+                    if (transfer != null) {
+                        LinearProgressIndicator(progress = { transfer.progress }, modifier = Modifier.fillMaxWidth(),
+                            color = LeonidaTheme.aquaTeal, trackColor = Color.White.copy(alpha = .1f))
+                        Text(if (transfer.installing) {
+                            if (isChinese) "已下载，正在校验并安装…" else "Downloaded. Verifying and installing…"
+                        } else String.format(java.util.Locale.US, "%.1f / %.1f MB · %d%%", transfer.received / 1_000_000.0,
+                            model.asset.bytes / 1_000_000.0, (transfer.progress * 100).toInt()),
+                            color = LeonidaTheme.mutedIvory, fontSize = 11.sp)
                     }
                 }
+                Text(if (isChinese) "从 GitHub 仓库下载，会使用网络流量。离开设置页会继续下载，退出应用后可重试。" else "Downloads from GitHub use network data. Downloads continue after closing settings. If the app exits, tap Download again.",
+                    color = LeonidaTheme.mutedIvory, fontSize = 11.sp)
                 Text(when {
                     state.busy -> if (isChinese) "正在校验模型…" else "Checking models…"
                     else -> if (isChinese) "从文件导入 .onnx" else "Import .onnx files"
                 }, color = LeonidaTheme.aquaTeal, fontSize = 14.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.clickable(enabled = !state.busy) { picker.launch(arrayOf("*/*")) }.padding(vertical = 10.dp))
+                    modifier = Modifier.clickable(enabled = !state.busy && state.download == null) { picker.launch(arrayOf("*/*")) }.padding(vertical = 10.dp))
                 state.statusMessage?.let { Text(it, color = LeonidaTheme.warmIvory, fontSize = 12.sp) }
-                Text(if (isChinese) "下载车型和分割模型 ↗" else "Download Android models ↗",
+                Text(if (isChinese) "模型来源与许可 ↗" else "Model sources and licenses ↗",
                     color = LeonidaTheme.aquaTeal, fontSize = 13.sp,
                     modifier = Modifier.clickable {
-                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ScannerSettingsStore.SCANNER_GUIDE_URL))) }
+                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(VehicleModelAsset.RELEASE_URL + "MODEL-NOTICES.txt"))) }
                     }.padding(vertical = 9.dp))
                 val oldFiles = remember {
                     VehicleModel.entries.filter { !it.classifier }.map { File(context.filesDir, "models/${it.filename}") }
