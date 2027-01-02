@@ -8,17 +8,17 @@ GTA radio on your phone and desktop, with a station carousel, the classic wheel,
 
 ## Downloads
 
-**v1.0.19** updates the vehicle scanner. iOS and Android can import models for offline vehicle recognition. Mac and Windows add mini players, a favorites wheel across games, and a game mode.
+**v1.0.19** now includes mobile build 27 for iOS and Android. Download optional models from scanner settings and install them automatically after verification. Mac and Windows retain mini players, a favorites wheel across games, and game mode.
 
 | Platform | Download | Installation |
 | --- | --- | --- |
 | **iPhone / iPad** · iOS 17+ | [IPA · 24.5 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-iOS-unsigned.ipa) | Unsigned, requires your own signing method |
-| Android phone / tablet · Android 8+ | [APK · 37.2 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-Android-test.apk) | Online recognition, offline model import, live focus and photo segmentation |
+| Android phone / tablet · Android 8+ | [APK · 37.2 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-Android-test.apk) | Online recognition, offline model downloads and import, live focus and photo segmentation |
 | Mac · macOS 14+, Apple silicon | [DMG · 9.6 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-macOS-arm64-adhoc.dmg) | Drag to Applications, ad hoc signed and unnotarized |
 | Windows 10 / 11 · x64, ARM64 | [Installer · 12.0 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-Setup.exe) | Run the EXE to install or update |
 | Android car head unit · Android 8+ | [Separate car app · 23.7 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadioCar-v1.0.19-optimized.apk) | Landscape and ultrawide layouts, installs alongside the phone app |
 
-The Android phone app is now a single build 26 package. It retains the previous application ID and test signing certificate, allowing an update that preserves settings, history and imported models. Online recognition and offline model import are included. Download models separately when needed.
+Both mobile clients are build 27. Android retains the previous application ID and test signing certificate, allowing an update that preserves settings, history and imported models. The iOS IPA is unsigned and requires your own signing method. Models stay outside the app bundle. Download them from scanner settings when needed, or import existing files.
 
 [All assets and previous releases](https://github.com/PorkLegoGuy/GTA6Radio/releases) · [SHA-256 checksums](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/SHA256SUMS) · [Installation guide](docs/USER_GUIDE.md)
 
@@ -69,11 +69,11 @@ The vehicle card sits at the bottom right. Online recognition supports original 
 
 ### Offline recognition on iOS
 
-Download [SigLIP · 96.9 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-SigLIP-v1.vrcar) or [EfficientNet-B4 · 67.6 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-VehicleClassifier-v1.vrcar). Import the `.vrcar` file under WAiNK → Settings → Offline Recognition. Either model can be used on its own, or both can rank candidates together. iOS uses Vision for outlines and requires no segmentation download.
+Tap Download next to a model under WAiNK → Settings → Offline Recognition. The app verifies, compiles and installs it. You can also manually download [SigLIP · 96.9 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-SigLIP-v1.vrcar) or [EfficientNet-B4 · 67.6 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-VehicleClassifier-v1.vrcar). Import the `.vrcar` file in the same settings section. Either model can be used on its own, or both can rank candidates together. iOS uses Vision for outlines and requires no segmentation download.
 
 ### Offline recognition on Android
 
-Install the Android phone app, select Offline in WAiNK → Settings, and choose Import .onnx files.
+Install the Android phone app and tap Download next to a model under WAiNK → Settings. Once installed, select Offline. Existing .onnx files can still be imported.
 
 | Model | Download | Use |
 | --- | --- | --- |
@@ -82,7 +82,9 @@ Install the Android phone app, select Offline in WAiNK → Settings, and choose 
 | YOLO 384 | [3.3 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/yolo11n_seg_384.onnx) | Live vehicle detection, focus and photo outlines |
 | YOLO 640 | [3.4 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/yolo11n_seg_640.onnx) | Outlines for captured and imported photos |
 
-Import multiple files at once. With both classifiers installed, their candidates are ranked together. YOLO detects vehicles and extracts outlines. B4 needs SigLIP or either YOLO model to reject scenes without a vehicle.
+Downloads show progress and support cancellation and retry. Closing settings keeps the transfer running. Keep the app running during a download. A terminated app must restart the download from the beginning, with no partial-download resume. Keep iOS in the foreground for the initial model compilation.
+
+You can also import multiple files at once. With both classifiers installed, their candidates are ranked together. YOLO detects vehicles and extracts outlines. B4 needs SigLIP or either YOLO model to reject scenes without a vehicle.
 
 ![Android model import and recognition with airplane mode enabled](docs/screenshots/android-models-19.jpg)
 
@@ -157,9 +159,9 @@ The repository retains the [CarPlay interface code](GTA6Radio/CarPlay/CarPlaySce
 
 ## Source and documentation
 
-[User guide](docs/USER_GUIDE.md) · [Audio sources](docs/CUSTOM_SOURCE_GUIDE.md) · [Scanner and models](docs/WAINK_SCANNER_GUIDE.md) · [Building locally](docs/USER_GUIDE.md#本地编译) · [Client source for this update](https://github.com/PorkLegoGuy/GTA6Radio/tree/40ad62a49c1f68784710c9adf39145080ce41f74) · [Source ZIP](https://github.com/PorkLegoGuy/GTA6Radio/archive/40ad62a49c1f68784710c9adf39145080ce41f74.zip)
+[User guide](docs/USER_GUIDE.md) · [Audio sources](docs/CUSTOM_SOURCE_GUIDE.md) · [Scanner and models](docs/WAINK_SCANNER_GUIDE.md) · [Building locally](docs/USER_GUIDE.md#本地编译) · [Client source for this update](https://github.com/PorkLegoGuy/GTA6Radio/tree/692bd07be3da48210f0337f50194b07a0c19a6c4) · [Source ZIP](https://github.com/PorkLegoGuy/GTA6Radio/archive/692bd07be3da48210f0337f50194b07a0c19a6c4.zip)
 
-The v1.0.19 tag retains the original Windows release commit. Use the source links above or `main` for the mobile and Mac updates.
+The v1.0.19 tag retains the original Windows release commit. Use the source links above or `main` for mobile build 27. Windows, Mac and car app packages are unchanged.
 
 ## Credits and license
 

@@ -8,17 +8,17 @@
 
 ## 下载安装
 
-当前版本 **v1.0.19**。本次重点更新 WAiNK 望尻相机，iOS 和 Android 都能导入模型支持离线识车。Mac 与 Windows 加入了迷你播放器、跨作品收藏轮盘和游戏免打扰。
+当前版本 **v1.0.19**，iOS 与 Android 手机版已更新为构建 27。相机设置里可以直接下载模型，校验后自动安装，用到时再下载。Mac 与 Windows 保留迷你播放器、跨作品收藏轮盘和游戏免打扰。
 
 | 平台 | 下载 | 安装说明 |
 | --- | --- | --- |
 | **iPhone / iPad** · iOS 17+ | [IPA · 24.5 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-iOS-unsigned.ipa) | 未签名，需自行签名安装 |
-| Android 手机 / 平板 · Android 8+ | [APK · 37.2 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-Android-test.apk) | 联网识车、离线模型导入、实时对焦与照片分割 |
+| Android 手机 / 平板 · Android 8+ | [APK · 37.2 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-Android-test.apk) | 联网识车、离线模型下载与导入、实时对焦与照片分割 |
 | Mac · macOS 14+，Apple 芯片 | [DMG · 9.6 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-macOS-arm64-adhoc.dmg) | 拖入「应用程序」，ad hoc 签名、未公证 |
 | Windows 10 / 11 · x64、ARM64 | [安装程序 · 12.0 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-Setup.exe) | 运行 EXE 安装或覆盖更新 |
 | Android 车机 · Android 8+ | [独立车机版 · 23.7 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadioCar-v1.0.19-optimized.apk) | 横屏与超宽屏适配，可与手机版共存 |
 
-Android 手机版统一为构建 26，沿用原包名和测试签名，可直接覆盖之前的手机版，保留设置、历史与已导入模型。联网识车和离线模型导入都包含在同一个安装包中，模型用到时再单独下载。
+iOS 和 Android 手机版均为构建 27。Android 沿用原包名和测试签名，可直接覆盖之前的手机版，保留设置、历史与已导入模型。iOS 安装包未签名，需自行签名。模型不打进安装包，两端都能在相机设置里下载，也保留文件导入。
 
 [全部附件与历史版本](https://github.com/PorkLegoGuy/GTA6Radio/releases) · [SHA-256 校验表](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/SHA256SUMS) · [各平台安装说明](docs/USER_GUIDE.md)
 
@@ -69,11 +69,11 @@ Android 手机版统一为构建 26，沿用原包名和测试签名，可直接
 
 ### iOS 离线识车
 
-下载 [SigLIP · 96.9 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-SigLIP-v1.vrcar) 或 [EfficientNet-B4 · 67.6 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-VehicleClassifier-v1.vrcar)，在「望尻相机 → 设置 → 离线识车」导入 `.vrcar`。可单独安装，也可同时使用两款。iOS 用系统 Vision 提取轮廓，无需下载分割模型。
+在「望尻相机 → 设置 → 离线识车」点击模型旁的「下载」，完成校验和编译后即可使用。也可手动下载 [SigLIP · 96.9 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-SigLIP-v1.vrcar) 或 [EfficientNet-B4 · 67.6 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-VehicleClassifier-v1.vrcar)，再从文件导入 `.vrcar`。可单独安装，也可同时使用两款。iOS 用系统 Vision 提取轮廓，无需下载分割模型。
 
 ### Android 离线识车
 
-安装上面的 Android 手机版，在「望尻相机 → 设置」切到「离线识车」，点击「从文件导入 .onnx」。
+安装上面的 Android 手机版，在「望尻相机 → 设置」点击模型旁的「下载」，安装后切到「离线识车」。已有 `.onnx` 文件也可以直接导入。
 
 | 模型 | 下载 | 怎么选 |
 | --- | --- | --- |
@@ -82,7 +82,9 @@ Android 手机版统一为构建 26，沿用原包名和测试签名，可直接
 | YOLO 384 | [3.3 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/yolo11n_seg_384.onnx) | 实时检测车辆、对焦和拍照轮廓 |
 | YOLO 640 | [3.4 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/yolo11n_seg_640.onnx) | 拍照与相册图片的车身轮廓 |
 
-可以一次导入多份文件，两款车型模型同时安装时会合并排序。YOLO 负责找车和提取轮廓。选择 B4 时，需要同时装 SigLIP 或任一 YOLO，避免把没有车辆的画面也猜成车。
+下载时显示进度，可以取消或失败后重试。关闭设置页会继续，下载期间请保持应用运行。应用被系统终止后需从头下载，不支持断点续传。iOS 首次编译模型请保持前台。
+
+也可以一次导入多份文件，两款车型模型同时安装时会合并排序。YOLO 负责找车和提取轮廓。选择 B4 时，需要同时装 SigLIP 或任一 YOLO，避免把没有车辆的画面也猜成车。
 
 ![Android 模型导入与飞行模式下的识车结果](docs/screenshots/android-models-19.jpg)
 
@@ -157,9 +159,9 @@ v1.0.19 放大了图标，按窗口大小调整界面，为通知栏和底部控
 
 ## 源码与文档
 
-[使用手册](docs/USER_GUIDE.md) · [自定义音源](docs/CUSTOM_SOURCE_GUIDE.md) · [相机与模型](docs/WAINK_SCANNER_GUIDE.md) · [本地编译](docs/USER_GUIDE.md#本地编译) · [本次客户端源码](https://github.com/PorkLegoGuy/GTA6Radio/tree/40ad62a49c1f68784710c9adf39145080ce41f74) · [源码 ZIP](https://github.com/PorkLegoGuy/GTA6Radio/archive/40ad62a49c1f68784710c9adf39145080ce41f74.zip)
+[使用手册](docs/USER_GUIDE.md) · [自定义音源](docs/CUSTOM_SOURCE_GUIDE.md) · [相机与模型](docs/WAINK_SCANNER_GUIDE.md) · [本地编译](docs/USER_GUIDE.md#本地编译) · [本次客户端源码](https://github.com/PorkLegoGuy/GTA6Radio/tree/692bd07be3da48210f0337f50194b07a0c19a6c4) · [源码 ZIP](https://github.com/PorkLegoGuy/GTA6Radio/archive/692bd07be3da48210f0337f50194b07a0c19a6c4.zip)
 
-v1.0.19 的标签沿用 Windows 首发提交。本次手机与 Mac 功能的源码请使用上方链接或 `main` 分支。
+v1.0.19 标签保持在 Windows 首发提交。手机端构建 27 对应上方源码提交，也可使用 `main` 分支。Windows、Mac 和车机安装包保持不变。
 
 ## 致谢与声明
 

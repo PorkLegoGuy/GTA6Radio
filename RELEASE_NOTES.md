@@ -1,5 +1,15 @@
 ## Vice Radio v1.0.19
 
+### 手机端构建 27
+
+iOS 和 Android 版本名均为 1.0.19，构建号均为 27。本次仅更新手机端。
+
+- iOS 与 Android 的相机设置新增模型下载按钮，直接从仓库下载，校验后自动安装，保留文件导入。
+- 下载显示进度，支持取消、失败后重试和关闭设置页后继续。文件大小或 SHA-256 校验失败时保留已有模型。下载期间请保持应用运行，进程终止后需从头下载。iOS 首次编译请保持前台。
+- Android 提供两款识车模型和两款分割模型。iOS 提供两款识车模型，轮廓继续使用系统 Vision。模型仍独立下载，未加入安装包。
+
+### 望尻相机与桌面更新
+
 **望尻相机重大更新**。手机端会沿车身描出完整轮廓，等结果时保留遮罩和扫描声。iOS 和 Android 均可在本机识车，Android 也可导入车身分割模型。Mac 和 Windows 都加入了迷你播放器、跨作品收藏轮盘和游戏免打扰。安卓车机版调整了超宽屏上的界面大小和按钮位置。
 
 | 平台 | 下载安装包 | 安装提示 |
@@ -10,9 +20,9 @@
 | Mac · macOS 14+，Apple 芯片 | [DMG · 9.6 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-macOS-arm64-adhoc.dmg) | 拖入「应用程序」。ad hoc 签名，未公证 |
 | Windows 10 / 11 · x64、ARM64 | [安装程序 · 12.0 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/ViceRadio-Setup.exe) | 运行 EXE 覆盖更新 |
 
-Android 手机 APK 统一为构建 26，支持 ARM 32 / 64 位，沿用原包名和调试签名，可覆盖之前的手机版并保留已导入模型。iOS 和 Mac 安装包仍为构建 24。
+iOS 与 Android 手机版均已更新为构建 27。Android 支持 ARM 32 / 64 位，沿用原包名和调试签名，可覆盖之前的手机版并保留已导入模型。iOS 需自行签名。Mac 仍为构建 24，Windows 和车机版保持不变。
 
-## Android 手机版 · 构建 26
+## Android 手机版
 
 - **统一安装包** 所有手机版均包含 Worker、视觉 API、离线识车和模型导入。模型继续单独下载，安装包约 37.2 MB。
 - **联网扫描闪退** 修复原厂车标解码时采样值为零引发的异常。车标下载或解码失败时显示本地图形，车辆资料、游戏估价和登记费用照常显示。
@@ -43,9 +53,9 @@ Android 手机 APK 统一为构建 26，支持 ARM 32 / 64 位，沿用原包名
 | Android 手机版 | [YOLO11n-seg 384 · 3.3 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/yolo11n_seg_384.onnx) | 实时车辆检测、对焦与照片轮廓 |
 | Android 手机版 | [YOLO11n-seg 640 · 3.4 MB](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/yolo11n_seg_640.onnx) | 拍照和相册图片的精细轮廓 |
 
-**iOS** 在「望尻相机 → 设置 → 离线识车」导入一份或两份 `.vrcar` 文件。车身轮廓由系统提取，无需额外分割模型。
+**iOS** 在「望尻相机 → 设置 → 离线识车」点击模型旁的「下载」，校验编译后即可使用，也保留 `.vrcar` 文件导入。车身轮廓由系统提取，无需额外分割模型。
 
-**Android** 在「望尻相机 → 设置」选择「离线识车」，导入 Android `.onnx`。先试 SigLIP 即可。两款车型模型同时安装时会合并排序，B4 单独使用时还需要 YOLO 384 或 640。两款 YOLO 只用于检测与分割，无法单独识别车型。四份 Android 文件支持多选导入、校验和分别移除。
+**Android** 在「望尻相机 → 设置」点击模型旁的「下载」，安装后选择「离线识车」。也可导入 Android `.onnx`。先试 SigLIP 即可。两款车型模型同时安装时会合并排序，B4 单独使用时还需要 YOLO 384 或 640。两款 YOLO 只用于检测与分割，无法单独识别车型。四份 Android 文件支持多选导入、校验和分别移除。
 
 离线照片留在本机，结果显示品牌、车型、参考年份和备选车型，不请求车标、估价，也不自动切到云端。Android 另修复横拍照片被竖屏裁掉车头车尾的问题，扫描遮罩与照片使用同一比例。
 
@@ -78,8 +88,8 @@ Android 手机 APK 统一为构建 26，支持 ARM 32 / 64 位，沿用原包名
 
 ## 校验与源码
 
-[下载安装包与模型的 SHA-256 校验表](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/SHA256SUMS) · [本次客户端完整源码](https://github.com/PorkLegoGuy/GTA6Radio/tree/40ad62a49c1f68784710c9adf39145080ce41f74) · [完整源码 ZIP](https://github.com/PorkLegoGuy/GTA6Radio/archive/40ad62a49c1f68784710c9adf39145080ce41f74.zip)
+[下载安装包与模型的 SHA-256 校验表](https://github.com/PorkLegoGuy/GTA6Radio/releases/download/v1.0.19/SHA256SUMS) · [本次客户端完整源码](https://github.com/PorkLegoGuy/GTA6Radio/tree/692bd07be3da48210f0337f50194b07a0c19a6c4) · [完整源码 ZIP](https://github.com/PorkLegoGuy/GTA6Radio/archive/692bd07be3da48210f0337f50194b07a0c19a6c4.zip)
 
-本次沿用 Windows 已发布的 v1.0.19 标签和原安装包。GitHub 自动生成的 Source code 对应 Windows 首发提交，编译本次 Mac、iOS 和 Android 手机版请使用上方完整源码。
+本次沿用 v1.0.19 标签，更新 iOS 和 Android 手机版附件、校验表及说明。Windows、Mac、车机版和六份模型均保留原文件。GitHub 自动生成的 Source code 仍对应标签最初的提交，编译本次客户端请使用上方完整源码。
 
 开发者为 [PorkLegoGuy](https://github.com/PorkLegoGuy)。感谢 [ShrikarT](https://github.com/ShrikarT/gta-radio-player) 的开源项目。本项目为非官方、非商业的粉丝作品，与 Rockstar Games 或 Take-Two Interactive 无隶属或背书关系。安装包不含受版权保护的游戏音频，相关商标与素材归各自权利人所有。
